@@ -58,7 +58,7 @@ Setup rewrites `opencode.json` when you run it again, after upgrading AgentVoice
 | A meeting started with `npm run join` | its questions arrive in the session | the same, if you used one of the five tools above in the session since the channel started (writing the shared brief with `set_brief` counts) |
 | `meeting_started`, `presentation` and `meeting_ended` events | `<channel>` events in the session | messages in your session, each starting `[AgentVoice zoom-meeting event]` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | the same |
-| Joining from Telegram | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
+| Joining from Telegram, with slides too | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
 | The meeting-assistant's tools | its six channel tools, and Read, Grep and Glob | its six channel tools and `read`, by exact path; `grep`, `glob` and the shell are denied |
 | Its reading outside this folder | the folders you allow in `settings.local.json` | the folders you give `install-opencode.sh --source` (or `agentvoice setup opencode --source`, which also lets it read the transcripts and minutes) |
 | What asks first | what you allow in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief`, `slides_control` and `npm run slides ...`; everything else runs without asking, as OpenCode does by default |

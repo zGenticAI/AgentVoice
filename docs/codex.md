@@ -57,7 +57,7 @@ Slides can't be prepared from Codex: the floor denies `data/decks` to every comm
 | A meeting started with `npm run join` | its questions arrive in the session | nothing takes them unless you ask the session to start the meeting-assistant; without a meeting key, it takes the first question's meeting (not tried with a real model) |
 | `meeting_started`, `presentation` and `meeting_ended` events | in the session | none: ask the session how a presentation is going, and it calls `slides_status` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | only in the meeting-assistant's report, which reaches you when you next write to the session, not when the meeting ends (from Codex's source; not run) |
-| Joining from Telegram | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
+| Joining from Telegram, with slides too | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
 | The meeting-assistant's tools | its six channel tools, and Read, Grep and Glob | everything the session has (see below) |
 | Which channel tools ask first | what you allow in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief` and `slides_control` ask every time, also when the meeting-assistant calls them; the other eight never ask |
 | The file floor | deny rules on Claude Code's file tools and the shell commands it recognises | Codex's sandbox, on every command Codex runs, but only in this folder and for the credential folders in your home folder |

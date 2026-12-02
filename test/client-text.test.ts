@@ -77,6 +77,17 @@ test("Claude Code's instructions and tools are what they were before, but for ge
   delete tools.find(tool => tool.name === 'get_transcript')!.annotations
   assert.deepEqual(tools, JSON.parse(before('tools.json')))
   assert.equal(plain.stderr().match(/\[client\]/g), null, 'and nothing to say about the client')
+
+  // With a chat named, the slides tools say Sam may ask from it too; every other tool reads as without one.
+  const slidesOf = (tools: typeof plain.tools) => (tools.find(tool => tool.name === 'join_meeting')!.inputSchema.properties as Record<string, { description: string }>).slides.description
+  const controlOf = (tools: typeof plain.tools) => tools.find(tool => tool.name === 'slides_control')!.description
+  const fromChat = "only when Sam asks, in this session or in a Telegram message from Sam's own chat (see the instructions)"
+  assert.equal(slidesOf(telegram.tools), slidesOf(plain.tools).replace('only when Sam asks', fromChat))
+  assert.notEqual(slidesOf(telegram.tools), slidesOf(plain.tools))
+  assert.equal(controlOf(telegram.tools), controlOf(plain.tools)!.replace('only when Sam asks', fromChat))
+  assert.notEqual(controlOf(telegram.tools), controlOf(plain.tools))
+  const rest = (tools: typeof plain.tools) => tools.filter(tool => !['join_meeting', 'slides_control'].includes(tool.name))
+  assert.deepEqual(rest(telegram.tools), rest(plain.tools))
 })
 
 test('AGENTVOICE_CLIENT in .env is ignored, with a line on stderr: .env is shared by every client in the folder', { timeout: 30000 }, async t => {

@@ -25,7 +25,7 @@ import { PROFILE, loadProfile } from '../profile.ts'
 import { OWNER_ACTIONS, type PresentationSummary } from '../slides/presenter.ts'
 import { canonicalText, parseScript, problemsText } from '../slides/script.ts'
 import { CLIENT_NAMES, type Client, clientFrom, clientWords } from './client-text.ts'
-import { joinDescription, joinRule } from './join-rule.ts'
+import { joinDescription, joinRule, slidesAsk } from './join-rule.ts'
 import { type ProfileBrief, profileText, profileToolDescription } from './profile-tool.ts'
 import { clientInfoWarnings, openCodeSink } from './push-opencode.ts'
 import { ATTACH_GRACE_MS, type Delivery, type Question, QuestionDesk } from './questions.ts'
@@ -53,7 +53,7 @@ if (CLIENT_SETTING.inDotenv) {
 const NAME = identity.name
 const OWNER = identity.owner
 const WORDS = clientWords(CLIENT, identity)
-// Joining from Telegram, and minutes sent there, ride on Claude Code's Telegram plugin channel.
+// Joining from Telegram (with slides too), and minutes sent there, ride on Claude Code's Telegram plugin channel.
 const TELEGRAM_CHATS = WORDS.telegram ? config.joinTelegramChats : []
 if (config.joinTelegramChats.length && !WORDS.telegram) {
   console.error(`[client] ZOOM_JOIN_TELEGRAM_CHATS is ignored in ${CLIENT_NAMES[CLIENT]}: joining from Telegram works only in Claude Code.`)
@@ -403,7 +403,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
           slides: {
             type: 'string',
             description:
-              `Optional, only when ${OWNER} asks: the text of a presentation script (<deck>.script.md, ${WORDS.slidesRead}; never a path). ${NAME} presents its prepared deck in this meeting, ` +
+              `Optional, ${slidesAsk(TELEGRAM_CHATS)}: the text of a presentation script (<deck>.script.md, ${WORDS.slidesRead}; never a path). ${NAME} presents its prepared deck in this meeting, ` +
               'saying only the script\'s words. Its comments are stripped before it is sent.',
           },
           slides_from: { type: 'integer', minimum: 1, maximum: 100, description: 'Optional, with slides: the slide (PDF page) to start from.' },
@@ -427,7 +427,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'slides_control',
       description:
-        `Steer the presentation ${NAME} is giving, only when ${OWNER} asks: start, pause (only ${OWNER} can resume it), resume, next, back, goto (with slide), ` +
+        `Steer the presentation ${NAME} is giving, ${slidesAsk(TELEGRAM_CHATS)}: start, pause (only ${OWNER} can resume it), resume, next, back, goto (with slide), ` +
         'restart (the slide on screen), wrap_up (jump to the last slide), stop (stop sharing; the room can start it again) or end (for good in this meeting). ' +
         `${NAME} says "Moving to slide N." for a move, since the meeting did not hear it asked for.`,
       inputSchema: {

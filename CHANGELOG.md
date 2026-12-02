@@ -2,6 +2,12 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
+## Unreleased
+
+### Changed
+
+- With Claude Code and `ZOOM_JOIN_TELEGRAM_CHATS` set, your own Telegram chat can ask for slides too, as it can already send Alex into a meeting: a join with slides, with the link and the deck's name in the same message, and `slides_control`'s actions. It goes by the same chat and user IDs the plugin sets, never by what the message says. The session finds the deck's `<deck>.script.md` itself, in your `decks/` folder (or another you named in the session), never at a path the message gives, and replies in that chat saying which deck Alex is presenting (or why it could not), so a presentation you didn't ask for is seen at once. Text from a meeting, another channel or chat, a message forwarded or quoted into the chat, a file or a web page still never starts, steers or ends one. The rule is in the channel's instructions and in `join_meeting`'s `slides` and `slides_control`'s descriptions; `test/fixtures/claude-code/instructions-telegram.txt` pins the new wording. With no chats set, the instructions and tools are word for word as before.
+
 ## 0.3.0
 
 ### Added

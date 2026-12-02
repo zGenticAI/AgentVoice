@@ -211,7 +211,7 @@ agentvoice join "<meeting link>" --slides decks/q4-roadmap.script.md --from 6
 agentvoice join "<meeting link>" --slides decks/q4-roadmap.script.md --brief decks/acme.md
 ```
 
-Or ask your coding session: "send Alex into this meeting with the Q4 slides: <link>". It reads the script itself and passes its text to `join_meeting` as `slides` (and `slides_from` for `--from`): never a path.
+Or ask your coding session: "send Alex into this meeting with the Q4 slides: <link>". It reads the script itself and passes its text to `join_meeting` as `slides` (and `slides_from` for `--from`): never a path. With Claude Code and `ZOOM_JOIN_TELEGRAM_CHATS`, you can ask from your own Telegram chat too, with the link and the deck's name in the same message: the session finds the script in your `decks/` folder itself, and replies there saying which deck Alex is presenting ([Presentations](claude-code.md#presentations) in docs/claude-code.md).
 
 Before anything is sent, `npm run join` checks the script as `check` does, against its prepared deck (the channel checks the script on its own, and leaves the deck to the service): any error refuses the join, `check: changed` included, so narration written for an old slide is never presented over a new one. Then it sends only the script's canonical text: the front matter, the headings, the keys and the paragraphs, with every comment taken out. Your comments, Marp notes and "On the slide" text never reach the voice service or the meeting; the service refuses a script that still has a comment in it. It checks the script again, reads the slides the script shows (and only those: an excluded slide's image never leaves `data/decks`), and refuses the join before any bot is created when the platform is not in `SLIDES_PLATFORMS`, the deck is gone or can't be used, or the script has an error. A service older than the command says it can't present slides: restart it.
 
@@ -261,7 +261,7 @@ Slide commands are never questions: they are not in the minutes' "Asked of Alex"
 
 ### What you can do
 
-From your coding session (`slides_status` and `slides_control`), or the terminal:
+From your coding session (`slides_status` and `slides_control`; with Claude Code and `ZOOM_JOIN_TELEGRAM_CHATS`, by asking it from your own Telegram chat as well), or the terminal:
 
 ```bash
 npm run slides -- status

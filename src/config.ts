@@ -53,7 +53,7 @@ export function keyterms(
 }
 
 /**
- * The owner's Telegram chats they may send the assistant into a meeting from, comma-separated. Only private
+ * The owner's Telegram chats they may send the assistant into a meeting from (with slides too), comma-separated. Only private
  * chats: a Telegram user's chat ID is a positive number, a group's negative, and anyone in a
  * group could ask. Anything else is left out, with a warning. None means the session only.
  */
