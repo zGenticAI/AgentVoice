@@ -98,7 +98,7 @@ test('profile.example.md has the five sections and nothing else, and its notes a
   for (const [key, heading] of Object.entries(PROFILE_SECTIONS)) {
     assert.ok(profile.sections[key as keyof typeof PROFILE_SECTIONS], `${heading} has example text`)
   }
-  assert.doesNotMatch(Object.values(profile.sections).join('\n'), /<!--|-->/)
+  assert.doesNotMatch(Object.values(profile.sections).join('\n'), /<!--|--!?>/)
   // profile.md is yours: it is never committed.
   assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^profile\.md$/m)
 })

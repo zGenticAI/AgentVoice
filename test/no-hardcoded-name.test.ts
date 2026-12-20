@@ -15,7 +15,7 @@ const namesDefault = (text: string) => DEFAULT_NAMES.test(text)
 
 /** A page with its comments taken out: HTML, CSS and script comments may still name the default. */
 function withoutComments(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+  return html.replace(/<!--(?:-?>|[\s\S]*?--!?>)/g, ' ').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 }
 
 const files = (dir: string, ext: RegExp): string[] =>

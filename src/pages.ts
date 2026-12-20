@@ -43,8 +43,8 @@ export function fillPage(html: string, id: Pick<Names, 'name' | 'owner' | 'compa
 /** What a viewer reads of a page: its markup without comments, scripts, styles and tags. */
 function visibleText(html: string): string {
   return html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<!--(?:-?>|[\s\S]*?--!?>)/g, ' ')
+    .replace(/<(script|style|template)\b[\s\S]*?<\/\1(?=[\s/>])[^>]*>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
 }
 
@@ -53,7 +53,7 @@ function visibleText(html: string): string {
  * and say "AI" in its visible text. `source` names the page in the message.
  */
 export function agentPageProblem(html: string, source: string): string {
-  const scripts = [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map(m => m[1]).join('\n')
+  const scripts = [...html.replace(/<!--(?:-?>|[\s\S]*?--!?>)/g, ' ').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)].map(m => m[1]).join('\n')
   if (!/\bimport\s*\{[^}]*\bstartAgent\b[^}]*\}\s*from\s*['"]\/agent\.js['"]/.test(scripts) || !/\bstartAgent\s*\(/.test(scripts)) {
     return `${source} doesn't import startAgent from /agent.js and call it, so the bot would join the meeting deaf and silent. ` +
       'A bot page must do both: see src/pages.ts, and public/agent.html for an example.'

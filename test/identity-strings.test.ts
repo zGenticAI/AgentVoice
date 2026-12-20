@@ -372,7 +372,7 @@ function afterFallbacks(html: string): { page: string; agentName: string } {
   new Function('document', script)({ querySelectorAll: (selector: string) => (selector === '[data-fallback]' ? elements : []), body })
   let i = 0
   const page = html.replace(pattern, (_all, open: string, _tag, _fallback, _text, close: string) => `${open}${elements[i++].textContent}${close}`)
-  return { page: page.replace(/<script[\s\S]*?<\/script>/g, ''), agentName: body.dataset.agentName }
+  return { page: page.replace(/<script\b[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, ' '), agentName: body.dataset.agentName }
 }
 
 test('a placeholder the server leaves unfilled never shows: the page falls back to plain text', () => {
@@ -411,6 +411,8 @@ test('a bot page of your own must import startAgent from /agent.js and say "AI" 
   assert.equal(agentPageProblem(`<p>Nova, Priya's AI assistant</p>${script}`, 'p'), '')
   assert.match(agentPageProblem(`<p>Nova, Priya's AI assistant</p><script type="module">import x from '/other.js'</script>`, 'p'), /^p doesn't import startAgent from \/agent\.js and call it/)
   assert.match(agentPageProblem(`<p>Nova</p><!-- AI -->${script}`, 'p'), /^p doesn't say the assistant is an AI/, 'not in a comment')
+  assert.match(agentPageProblem(`<p>Nova</p><!-- x --!><!-- AI -->${script}`, 'p'), /^p doesn't say the assistant is an AI/, 'a comment ends at --!>, as a browser ends it')
+  assert.equal(agentPageProblem(`<p>Nova</p><!--><p>Priya's AI assistant</p>-->${script}`, 'p'), '', 'a browser ends <!--> at once, so what follows shows')
   assert.match(agentPageProblem(`<p>Nova</p><script>const AI = 1</script>${script}`, 'p'), /doesn't say the assistant is an AI/, 'nor in a script')
   assert.match(agentPageProblem(`<p>Nova, an OpenAI bot</p>${script}`, 'p'), /doesn't say the assistant is an AI/, 'a word of its own')
   // From a file, filled in first: a page that names the owner through {{owner}} keeps working for any owner.
