@@ -641,6 +641,10 @@ test('words that take the floor count, one each', () => {
   assert.equal(wordsThatCount('Hold on.'), 2)
   assert.equal(wordsThatCount('Thank you.'), 2)
   assert.equal(wordsThatCount('He said no.'), 3, '"he" is not a laugh')
+  // A word that is almost a laugh is a word, and is refused at once, however long it is.
+  const started = performance.now()
+  assert.equal(wordsThatCount(`Heh${'e'.repeat(30)}x.`), 1)
+  assert.ok(performance.now() - started < 1000, 'no backtracking on what is said')
   assert.equal(wordsThatCount('Yeah, but what about pricing?'), 4)
 })
 

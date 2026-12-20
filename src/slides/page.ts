@@ -36,16 +36,16 @@ const visible = (html: string) => html.replace(/<[^>]*>/g, ' ')
 
 /** Why this page and script (the page filled in) can't be the slides page, or '' when they can. */
 export function slidesPageProblem(html: string, script: string): string {
-  const markup = html.replace(/<!--[\s\S]*?-->/g, '')
+  const markup = html.replace(/<!--(?:-?>|[\s\S]*?--!?>)/g, ' ')
   const code = withoutComments(script)
   for (const [pattern, what] of FORBIDDEN) {
     if (pattern.test(markup) || pattern.test(code)) return `The slides page (public/slides.html or slides.js) has ${what}, which it must never have.`
   }
-  const scripts = [...markup.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+  const scripts = [...markup.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)]
   if (scripts.length !== 1 || !/\bsrc\s*=\s*"\/slides\.js"/.test(scripts[0][1]) || scripts[0][2].trim()) {
     return 'public/slides.html must load /slides.js and nothing else, with no inline script.'
   }
-  if (/\son[a-z]+\s*=|\sstyle\s*=/i.test(markup.replace(/<script\b[\s\S]*?<\/script\s*>/gi, ''))) {
+  if (/\son[a-z]+\s*=|\sstyle\s*=/i.test(markup.replace(/<script\b[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, ' '))) {
     return 'public/slides.html must have no event or style attributes.'
   }
   for (const id of ['starting', 'paused', 'ended']) {

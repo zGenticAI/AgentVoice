@@ -54,7 +54,7 @@ process.stdout.write(
     joinDescription: joinDescription([]),
     notes: [LEFT_NOTE, lateAnswerText('q', { spoken: 'a' }), sessionHandlers([]).transcript(undefined, 'm1')],
     // The default bot page as the server sends it (its script and styles left out: only what it shows).
-    page: fillPage(fs.readFileSync(path.join(ROOT, 'public', 'agent.html'), 'utf8'), identity).replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ''),
+    page: fillPage(fs.readFileSync(path.join(ROOT, 'public', 'agent.html'), 'utf8'), identity).replace(/<(script|style)\b[\s\S]*?<\/\1(?=[\s/>])[^>]*>/gi, ' '),
     reads: {
       leave: isLeaveRequest(`${n}, please leave.`),
       leaveByDefaultName: isLeaveRequest('Alex, please leave.'),

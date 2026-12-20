@@ -387,7 +387,7 @@ test('the log names the bot and the platform of a meeting it joins, never the me
   assert.match(joins[0], /^\[join\] bot \S+ is joining a Google Meet meeting$/)
   assert.match(joins[1], /^\[join\] bot \S+ is joining a Zoom meeting$/)
   for (const line of logged) {
-    assert.ok(!line.includes('abc-defg-hij') && !line.includes('123456789') && !line.includes('meet.google.com') && !line.includes('zoom.us'), line)
+    assert.doesNotMatch(line, /abc-defg-hij|123456789|meet\.google\.com|zoom\.us/)
   }
   assert.equal(s.bots.length, 2)
 })

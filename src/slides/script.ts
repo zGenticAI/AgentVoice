@@ -169,7 +169,7 @@ function spoken(lines: string[]): { text: string; problem: string } {
   if (/!\[[^\]]*\]\([^)]*\)/.test(text)) return { text, problem: 'an image is not speech' }
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
   if (/\b(?:https?:\/\/|www\.|mailto:)\S+/i.test(text)) return { text, problem: 'a URL is not speech: say it in words, or leave it out' }
-  if (/<\/?[a-zA-Z][^>]*>|<!|-->/.test(text)) return { text, problem: 'HTML is not speech (comments are fine: <!-- like this -->)' }
+  if (/<\/?[a-zA-Z][^>]*>|<!|--!?>/.test(text)) return { text, problem: 'HTML is not speech (comments are fine: <!-- like this -->)' }
   text = text
     .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2')
     .replace(/(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])/g, '$1')
@@ -311,7 +311,7 @@ export function parseScript(source: string): Parsed {
       if (kv.value.length > MAX_HEADING || /[\p{Cc}\p{Cf}]/u.test(kv.value)) errors.push({ line: n, message: `title: must be one line of at most ${MAX_HEADING} characters` })
       // Comments are stripped by joining what is around them, so "<!<!-- x -->--" leaves a marker: the canonical text
       // must never hold one, or the service would refuse it.
-      else if (/<!--|-->/.test(kv.value)) errors.push({ line: n, message: 'title: a comment must be whole: <!-- like this -->' })
+      else if (/<!--|--!?>/.test(kv.value)) errors.push({ line: n, message: 'title: a comment must be whole: <!-- like this -->' })
       else title = kv.value || null
     }
     if (kv.key === 'minutes') {
@@ -333,7 +333,7 @@ export function parseScript(source: string): Parsed {
       hold: null, pause: null, onRequest: false, exclude: false, check: null, paragraphs: [], sentences: [], todo: false,
     }
     if (raw.heading.length > MAX_HEADING || /[\p{Cc}\p{Cf}]/u.test(raw.heading)) errors.push({ ...at, message: `the heading's title is over ${MAX_HEADING} characters` })
-    else if (/<!--|-->/.test(raw.heading)) errors.push({ ...at, message: "the heading's title has a broken comment: a comment must be whole, <!-- like this -->" })
+    else if (/<!--|--!?>/.test(raw.heading)) errors.push({ ...at, message: "the heading's title has a broken comment: a comment must be whole, <!-- like this -->" })
     const given = new Set<string>()
     for (const { key, value, written, index } of raw.keys) {
       const where = { line: index + 1, page: raw.page }
@@ -569,7 +569,7 @@ function inComment(text: string): string {
 }
 
 /** One line for a heading: the slide's title, or nothing. */
-const headingTitle = (title: string) => title.replace(/<!--|-->/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_HEADING)
+const headingTitle = (title: string) => title.replace(/<!--|--!?>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_HEADING)
 
 /** A new section for a page: a heading, check: yes, TODO, and the slide's text, label and notes as comments. */
 export function skeletonSection(slide: Manifest['slides'][number], notes = ''): string[] {

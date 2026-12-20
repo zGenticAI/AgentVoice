@@ -692,6 +692,10 @@ test('the test page is silent, leaves the camera page alone, and has only its ow
     ['<script src="/x.js"></script><style></style>', /one inline script/],
     ['<script></script><style></style><p style="color:red">x</p>', /no style or event attributes/],
     ['<script>location.reload()</script><style></style>', /reload/],
+    // A comment ends where a browser ends it: at <!--> and <!--->, and at --!>, so nothing hides behind it.
+    ['<script></script><style></style><!--><script>new AudioContext()</script>-->', /AudioContext/],
+    ['<script></script><style></style><!---><script>new AudioContext()</script>-->', /AudioContext/],
+    ['<script></script><style></style><!-- x --!><script>new AudioContext()</script><!-- -->', /AudioContext/],
   ] as const) {
     assert.match(shareTestPageProblem(bad), why, bad)
   }

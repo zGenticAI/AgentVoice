@@ -966,6 +966,9 @@ test('the shipped page passes its checks, and each forbidden thing is caught', (
   assert.match(slidesPageProblem(html.replace('<audio', '').replace('</body>', '<audio></audio></body>'), js), /audio, video/)
   assert.match(slidesPageProblem(html.replace(/(id="paused">[\s\S]*?)AI assistant/, '$1assistant'), js), /"paused" frame .* AI/)
   assert.match(slidesPageProblem(html.replace('<script type="module" src="/slides.js"></script>', '<script>1</script>'), js), /load \/slides\.js/)
+  // A comment ends where a browser ends it (<!-->, and --!>), so a script after one is still seen.
+  assert.match(slidesPageProblem(html.replace('</body>', '<!--><script>1</script>--></body>'), js), /load \/slides\.js/)
+  assert.match(slidesPageProblem(html.replace('</body>', '<!-- x --!><script>1</script><!-- --></body>'), js), /load \/slides\.js/)
 })
 
 test('pieces carry their slide, the image length and their offset', () => {

@@ -342,7 +342,7 @@ test('the skeleton: one section per rendered page, check: yes and TODO, the slid
   assert.match(text, /## 1 · Q4 roadmap\ncheck: yes\n\nTODO\n<!-- On the slide: "Q4 roadmap \/ What ships" -->\n<!-- Your notes: "Say hello first\." -->/)
   assert.match(text, /## 2\ncheck: yes\n\nTODO\n<!-- On the slide: no text \(an image only\)\. -->/)
   assert.ok(!text.includes('Left out'), 'an excluded page leaves nothing')
-  assert.equal(text.match(/-->/g)?.length, text.match(/<!--/g)?.length, 'every comment is closed exactly once')
+  assert.equal(text.match(/--!?>/g)?.length, text.match(/<!--/g)?.length, 'every comment is closed exactly once')
   const parsed = parse(text)
   const checked = checkScript(parsed, manifest)
   assert.deepEqual([...new Set(messages(checked.errors))], ['TODO: write the narration, or add "exclude: yes"'])

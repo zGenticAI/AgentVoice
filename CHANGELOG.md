@@ -8,6 +8,8 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 - `ws` 8.22.0 to 8.23.1: 8.23.0 fixed a remote memory-exhaustion DoS, where a peer floods Ping frames and stops reading (GHSA-37g9-w4hg-h9qr, high). The voice service uses `ws` for its realtime connections.
 - `cross-spawn` 7.0.6 to 7.1.2, in the lockfile only (`@modelcontextprotocol/sdk` asks for `^7.0.5`): two command-injection fixes, which affect Windows only (GHSA-ghv9-86vm-4v8m critical; GHSA-w3gc-668g-rf8f high). AgentVoice runs on a Mac or Linux, so it was not exposed, but `npm audit` is clean again.
+- The checks on a bot page of your own (`AGENT_PAGE_FILE`), the screen-share test page and the slides page now end an HTML comment where a browser ends it: `<!-->` and `<!--->` are whole comments, and `--!>` also ends one. Before, a script after `<!-->` was taken for part of the comment, so a page could hide a script from the check and pass it. Script and style end tags with something before the `>` (`</script foo>`) are matched too. A slides script refuses `--!>` where it refuses `-->`. Found by CodeQL (js/bad-tag-filter, js/incomplete-multi-character-sanitization).
+- A word said over the assistant that is almost a laugh ("Heh", many e's, then another letter) could make the backchannel pattern backtrack exponentially, and stall the voice service: 30 e's took 8 seconds. The pattern now matches the same words with one way each. Found by CodeQL (js/redos).
 
 ### Changed
 

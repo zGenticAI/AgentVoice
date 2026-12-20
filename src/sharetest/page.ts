@@ -26,14 +26,14 @@ const FORBIDDEN: readonly [RegExp, string][] = [
 
 /** Why the page can't be the share-test page, or '' when it can. */
 export function shareTestPageProblem(html: string): string {
-  const text = html.replace(/<!--[\s\S]*?-->/g, '')
+  const text = html.replace(/<!--(?:-?>|[\s\S]*?--!?>)/g, ' ')
   for (const [pattern, what] of FORBIDDEN) if (pattern.test(text)) return `public/share-test.html has ${what}, which the screen-share test page must never have.`
-  const scripts = [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
-  const styles = [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+  const scripts = [...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)]
+  const styles = [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style(?=[\s/>])[^>]*>/gi)]
   if (scripts.length !== 1 || /\bsrc\s*=/i.test(scripts[0][1]) || styles.length !== 1) {
     return 'public/share-test.html must have exactly one inline script and one inline style, and load nothing else.'
   }
-  if (/\sstyle\s*=|\son[a-z]+\s*=/i.test(text.replace(/<script\b[\s\S]*?<\/script\s*>/gi, ''))) {
+  if (/\sstyle\s*=|\son[a-z]+\s*=/i.test(text.replace(/<script\b[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, ' '))) {
     return 'public/share-test.html must have no style or event attributes: its policy allows only its own script and style.'
   }
   return ''
@@ -60,8 +60,8 @@ export function loadShareTestPage(file = SHARE_TEST_PAGE_FILE): ShareTestPage {
   }
   const problem = shareTestPageProblem(html)
   if (problem) return { html: '', scriptHash: '', styleHash: '', problem }
-  const script = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/i.exec(html)![1]
-  const style = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/i.exec(html)![1]
+  const script = /<script\b[^>]*>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/i.exec(html)![1]
+  const style = /<style\b[^>]*>([\s\S]*?)<\/style(?=[\s/>])[^>]*>/i.exec(html)![1]
   return { html, scriptHash: sha256(script), styleHash: sha256(style), problem: '' }
 }
 
