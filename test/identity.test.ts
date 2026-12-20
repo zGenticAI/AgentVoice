@@ -472,7 +472,7 @@ test('the participant-list name has to start with the name on its own: people sa
     assert.deepEqual(errors, [], bot)
     const warning = warnings.find(w => w.startsWith('The participant-list name'))
     assert.ok(warning, bot)
-    assert.match(warning, new RegExp(`will say "${listed.replace(/[()]/g, '\\$&')}, please leave", and that isn't heard`), bot)
+    assert.match(warning, new RegExp(`will say "${listed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, please leave", and that isn't heard`), bot)
     assert.match(warning, /for example "Nova \(AI\)" or "Nova \(Sam's AI assistant\)"/, bot)
     assert.equal(makeNameRules(named('Nova')).isLeaveRequest(`${listed}, please leave`), false, `${bot}: which is why`)
   }
