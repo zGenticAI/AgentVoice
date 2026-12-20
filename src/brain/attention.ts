@@ -144,7 +144,9 @@ const FILLER = /^(?:u+h*m+|u+h+|e+r+m*|h+m+|a+h+)$/
 // "mhm", "mmhmm" ("mm-hmm" is "mm" and "hmm"), "huh" ("uh-huh"), "nuh" ("nuh-uh"), "aha", "ha", "haha", "heh", "oh",
 // "ooh", "wow", "whoa". None of these words are in GRAMMAR_WORDS: a name that is one of them only makes the assistant
 // stop more readily (the name always counts), while refusing them would refuse names that work today, such as True.
-const BACKCHANNEL_SOUND = /^(?:m+(?:h+m+)?|h+u+h+|n+u+h+|a+h+a+|(?:h+a+)+h*|h+e+h+(?:e+h*)*|o+h+|w+o+w+|w+h+o+a+)$/
+// Each sound has one way to match, so a long word that is almost one ("heheeeee…x") is refused at once: what is said
+// in a meeting must never make the pattern backtrack.
+const BACKCHANNEL_SOUND = /^(?:m+(?:h+m+)?|h+u+h+|n+u+h+|a+h+a+|(?:h+a+)+h*|h+e+h[eh]*|o+h+|w+o+w+|w+h+o+a+)$/
 const BACKCHANNEL_WORDS = new Set([
   'yeah', 'yea', 'yah', 'ya', 'yep', 'yup', 'yes', 'ok', 'okay', 'right', 'alright', 'sure', 'cool', 'nice', 'great', 'good',
   'fine', 'true', 'totally', 'exactly', 'absolutely', 'definitely', 'indeed', 'gotcha', 'interesting', 'really', 'perfect',
