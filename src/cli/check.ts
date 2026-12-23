@@ -14,6 +14,7 @@ import { PACKAGE_VERSION, tildePath } from '../home.ts'
 import { serviceKind } from '../service/units.ts'
 import { agentvoiceCommand } from '../setup/node-path.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
+import { PACK } from '../languages.ts'
 import { JOIN_LINE, SLIDES_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
@@ -161,9 +162,11 @@ if (!owned.errors.length && !named.errors.length) {
   console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
   if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true, chat })}`)
-  // A meeting with slides says more: read these before turning presenting on (SLIDES_PLATFORMS).
-  console.log(`  Consent line with slides: ${SLIDES_LINES.join}`)
-  console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true, chat })}`)
+  // A meeting with slides says more: read these before turning presenting on (SLIDES_PLATFORMS). In English only.
+  if (!PACK) {
+    console.log(`  Consent line with slides: ${SLIDES_LINES.join}`)
+    console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true, chat })}`)
+  }
   console.log(`  Spoken answers' rules start: ${rules[0]}\n    ${rules[1]}`)
 }
 
@@ -203,10 +206,14 @@ console.log(
     ? `  Speaker names: the transcript names who spoke on ${config.speakerNames.join(', ')} (SPEAKER_NAMES)`
     : `  Speaker names: off, so everyone but ${identity.name} is "Speaker" (SPEAKER_NAMES: ${WORDS.doc('speaker-names')})`,
 )
+// The language of the meetings: English unless MEETING_LANGUAGE names another.
+console.log(`  Meeting language: ${PACK ? `${PACK.english}, and English` : 'English'} (MEETING_LANGUAGE)`)
+if (PACK) console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line and the chat notice above before you use them.`)
 // Questions typed in the meeting chat: off unless CHAT_QUESTIONS is on.
 console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered there' : 'not read'} (CHAT_QUESTIONS)`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.
-console.log(
+if (PACK) console.log('  Slides: presenting is in English only, so it is off (MEETING_LANGUAGE)')
+else console.log(
   config.slidesPlatforms.length
     ? `  Slides: presenting is on for ${config.slidesPlatforms.join(', ')} (SLIDES_PLATFORMS)`
     : `  Slides: presenting is off on every platform (SLIDES_PLATFORMS: add one once the screen-share test passes there, ${WORDS.doc('share-test')})`,

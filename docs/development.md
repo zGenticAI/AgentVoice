@@ -79,6 +79,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `opencode.json`, `.opencode/agents/meeting-assistant.md`, `scripts/install-opencode.sh` | OpenCode: the channel, what asks first, the floor as policies, the meeting-assistant's rules, and the script that writes your own `.opencode/opencode.json` ([OpenCode](opencode.md)) |
 | `scripts/install-service.sh`, `scripts/agent-voice.plist`, `scripts/agent-voice.service` | Keeping the service running in a clone: launchd on macOS, systemd on Linux. Not in the npm package, which has `agentvoice service` |
 | `src/recall.ts` | Recall.ai bot API, how a bot left its call (read again while it finishes, and after its page drops), and starting and stopping a screen share mid-call (the share test, and a meeting's slides) |
+| `src/languages.ts`, `src/brain/attention-local.ts` | The languages besides English (`MEETING_LANGUAGE`): what Alex says word for word in each and the words that address it, and the rules that read a line by them |
 | `src/chat.ts` | Questions typed in the meeting chat (`CHAT_QUESTIONS`): what a message says without its formatting, and whether it is for the assistant |
 | `src/consent.ts` | The consent wording Alex says and posts, and the lines of a meeting with slides |
 | `public/share-test.html` | The share test's page, which the bot shares as its screen: silent, one file, checked when the service starts |

@@ -16,6 +16,7 @@ import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
 import { sameSecret } from '../network.ts'
 import * as recall from '../recall.ts'
+import { PACK } from '../languages.ts'
 import { IN_CHAT, chatText, ownMessage, typedToAgent } from '../chat.ts'
 import type { RecallChatMessage } from '../speakers/events.ts'
 import type { SpeakerNames, Span } from '../speakers/names.ts'
@@ -232,7 +233,10 @@ const LEFT_EARLIER_NOTE =
 const STOPPED_NOTE = 'The voice service stopped before the minutes were written. The transcript is kept.'
 // Posted in the meeting chat when a meeting reaches MAX_MEETING_MINUTES, just before the bot leaves the call.
 export const timeLimitLine = (minutes: number) =>
+  PACK?.timeLimit(minutes) ??
   `I've reached the time limit for one meeting (${minutes} minutes), so I'm leaving the call now.`
+// Said with each question to the owner's session, whose words Alex says as they are.
+const ANSWER_IN = PACK ? ` (the meeting is in ${PACK.english}: write your answer in ${PACK.english})` : ''
 // How long the bot waits for Recall to post that line before it leaves all the same (ms).
 const TIME_LIMIT_CHAT_WAIT_MS = 10_000
 
@@ -969,7 +973,7 @@ export class MeetingSession {
       if (event.kind === 'say') said.push(event.text)
       else if (event.kind === 'refused') said.push(REFUSAL_LINE)
       else if (event.kind === 'ask_session') {
-        const question = { question: event.question, asked_by: 'meeting participant, in the meeting chat', meeting: this.opts.meetingKey, context: this.handOffContext() }
+        const question = { question: event.question, asked_by: `meeting participant, in the meeting chat${ANSWER_IN}`, meeting: this.opts.meetingKey, context: this.handOffContext() }
         const asking = this.deps.bridge.ask(question, undefined, signal)
         let waiting = true
         const settled = asking.finally(() => (waiting = false))
@@ -1507,7 +1511,7 @@ export class MeetingSession {
         const asking = this.deps.bridge.ask(
           {
             question: event.question,
-            asked_by: 'meeting participant',
+            asked_by: `meeting participant${ANSWER_IN}`,
             meeting: this.opts.meetingKey,
             context: this.handOffContext(),
           },

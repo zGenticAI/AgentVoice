@@ -5,6 +5,7 @@
 // the people they meet are: review it against the recording and consent rules that apply there before use.
 import { config } from './config.ts'
 import { type Names, defaultBotName, identity } from './identity.ts'
+import { type LanguagePack, PACK } from './languages.ts'
 
 /** Everything the assistant says word for word, for one assistant and owner. */
 export interface ConsentLines {
@@ -61,7 +62,10 @@ export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
   opts: { slides?: boolean; names?: boolean; chat?: boolean } = {},
+  pack: LanguagePack | null = PACK,
 ): string {
+  // In a meeting that isn't in English: in its language first, then in English, for whoever doesn't read it.
+  if (pack) return `${pack.notice(id, retentionDays, opts)}\n\n${joinChatMessage(id, retentionDays, opts, null)}`
   const { name, owner } = id
   const names = opts.names ? ', noting who said what by the names shown here,' : ''
   const transcribe = `I transcribe this meeting${names}${opts.chat ? `${names ? '' : ','} and read this chat,` : ''}`
@@ -184,8 +188,8 @@ export function fixedLines(lines: ConsentLines): readonly string[] {
   return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal, lines.slow, lines.failed]
 }
 
-// The lines for the assistant this process is.
-const LINES = consentLines(identity)
+// The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
+const LINES = PACK ? PACK.lines(identity) : consentLines(identity)
 
 export const JOIN_LINE = LINES.join
 export const LEAVE_LINE = LINES.leave

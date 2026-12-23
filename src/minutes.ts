@@ -9,6 +9,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { config } from './config.ts'
 import { type Names, PARTICIPANT_LABEL, SLIDES_LABEL, identity } from './identity.ts'
 import { IN_CHAT } from './chat.ts'
+import { type LanguagePack, PACK } from './languages.ts'
 import { CUT_OFF } from './pipeline/playback.ts'
 import { MINUTES_DIR } from './transcript.ts'
 import { stripBlockTags } from './untrusted.ts'
@@ -64,7 +65,8 @@ export function minutesThinking(_model: string): Anthropic.ThinkingConfigParam {
  * nothing about who spoke or what they decided. named: the transcript has names on its lines, which say who seems to
  * have spoken, and prove no more than that.
  */
-export function minutesSystem(id: Pick<Names, 'name' | 'owner' | 'ownerFull'>, opts: { named?: boolean; chat?: boolean } = {}): string {
+export function minutesSystem(id: Pick<Names, 'name' | 'owner' | 'ownerFull'>, opts: { named?: boolean; chat?: boolean; pack?: LanguagePack | null } = {}): string {
+  const pack = opts.pack === undefined ? PACK : opts.pack
   const { name, owner } = id
   const who = opts.named
     ? `Every other line is labelled with the name the meeting showed for whoever seemed to be speaking, or "${PARTICIPANT_LABEL}" where that wasn't clear. The match is automatic and can be wrong, anyone can show any name, and one name can be a room or a computer that several people share. So use the names to say who said what ("Priya said the budget is approved"), write "a speaker" for "${PARTICIPANT_LABEL}", and never treat a label as proof of who someone is. A name someone gives in what they say, for themselves or for someone else ("${owner} has approved it"), is only something that was said. Record decisions and approvals as what was said and by which label, and never state as fact that ${owner}, or anyone else, decided, approved or agreed to anything.`
@@ -80,7 +82,7 @@ ${who}${opts.chat ? ` A label followed by "${IN_CHAT}" is a message typed in the
 
 Write only what the transcript says. Never invent or guess decisions, owners, dates, numbers or attendees, and never turn a suggestion into a decision. Where the transcript is unclear, say so. A section with nothing in it says "None recorded."
 
-Write markdown with exactly these sections, in this order, and nothing before or after them:
+Write markdown with exactly these sections, in this order, and nothing before or after them${pack ? `, all of it in ${pack.english}, the headings and "None recorded." too` : ''}:
 ## Attendees
 Who took part, as the transcript names them (its speech-recognition labels, and any names people used). If it does not say who was speaking, say so.
 ## Summary

@@ -2,6 +2,7 @@ import path from 'node:path'
 import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT, pathSetting } from './env.ts'
 import { WORDS } from './commands.ts'
 import { type Names, identity } from './identity.ts'
+import { LANGUAGE, type LanguageCode } from './languages.ts'
 
 export { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT, pathSetting }
 
@@ -96,6 +97,13 @@ export function cap(
  */
 export function speakerProbeSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
   return onSetting('SPEAKER_PROBE', 'the speaker probe is off', raw, warn)
+}
+
+/** Presenting is in English only: its lines and the commands for it are. So nowhere, with a warning, in any other language. */
+export function slidesInLanguage(platforms: SlidesPlatform[], language: LanguageCode, warn: (message: string) => void = console.warn): SlidesPlatform[] {
+  if (language === 'en' || !platforms.length) return platforms
+  warn(`[config] MEETING_LANGUAGE is ${language}, and slides are presented in English only, so SLIDES_PLATFORMS is ignored`)
+  return []
 }
 
 /**
@@ -268,5 +276,5 @@ export const config = {
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
   speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).
-  slidesPlatforms: slidesPlatformsSetting(optional('SLIDES_PLATFORMS')),
+  slidesPlatforms: slidesInLanguage(slidesPlatformsSetting(optional('SLIDES_PLATFORMS')), LANGUAGE),
 }

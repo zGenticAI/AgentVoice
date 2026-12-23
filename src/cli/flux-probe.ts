@@ -43,12 +43,13 @@ try {
 
 try {
   await runProbe(args, {
-    url: fluxUrl(),
+    // The clips are English, whatever language the meetings are in.
+    url: fluxUrl({ language: 'en' }),
     deepgramKey: key,
     secrets,
     voice: Boolean(env('ELEVENLABS_API_KEY') && env('ELEVENLABS_VOICE_ID')),
     name: identity.name,
-    speak: (text, model) => synthesize(text, undefined, model),
+    speak: (text, model) => synthesize(text, undefined, model, { language: 'en' }),
     ask: async prompt => {
       const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
       try {

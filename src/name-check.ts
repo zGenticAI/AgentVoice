@@ -22,9 +22,10 @@
 // read first>, please leave", and that is heard only when it is the name.
 // The owner's settings (OWNER_NAME, OWNER_FULL_NAME, COMPANY_NAME) are checked here too (checkOwner): OWNER_NAME
 // must be set, and each goes into prompts and onto the bot page, so it must be one short line of plain name text.
-import { GRAMMAR_WORDS, isFillerOnly, makeAttention } from './brain/attention.ts'
+import { GRAMMAR_WORDS, LOCAL_WORDS, isFillerOnly, makeAttention } from './brain/attention.ts'
 import { LEAVE_AND_CANCEL_WORDS, makeNameRules } from './brain/text.ts'
 import { WORDS } from './commands.ts'
+import { PACK } from './languages.ts'
 import { makeSlideCommands } from './slides/commands.ts'
 import {
   ADDRESS_WORDS, type AgentName, COMMON_FIRST_NAMES, COMMON_WORD_NAMES, IDENTITY_WARNINGS, type Identity, type Names, PARTICIPANT_LABEL,
@@ -107,7 +108,7 @@ const capitalised = (word: string) => word.charAt(0).toUpperCase() + word.slice(
 /** True when the rules already use this word, so it can't be a name. */
 export function isGrammarWord(word: string): boolean {
   const folded = fold(word)
-  return GRAMMAR_WORDS.has(folded) || LEAVE_AND_CANCEL_WORDS.has(folded) || isFillerOnly(folded)
+  return GRAMMAR_WORDS.has(folded) || LEAVE_AND_CANCEL_WORDS.has(folded) || LOCAL_WORDS.has(folded) || isFillerOnly(folded)
 }
 
 /** Why this word can't be the name, a spelling or a mishearing (`what` says which), or '' when it can. */
@@ -186,6 +187,14 @@ export function checkName(agent: AgentName & { readonly botName?: string; readon
     }
     if (grammar.attention(`I asked ${name} yesterday.`) !== 'mentioned') {
       errors.push(`"I asked ${name} yesterday." is not taken as talk about the assistant.`)
+    }
+    // And the words the consent line teaches in the meetings' own language (MEETING_LANGUAGE).
+    if (PACK) {
+      const leave = PACK.leavePhrase(name)
+      const [question, mention] = [PACK.samples.question(name), PACK.samples.mention(name)]
+      if (!rules.isLeaveRequest(leave)) errors.push(`"${leave}" is not taken as a request to leave, but the consent line tells the meeting to say it.`)
+      if (grammar.attention(question) !== 'asked') errors.push(`"${question}" is not taken as a question to the assistant.`)
+      if (grammar.attention(mention) !== 'mentioned') errors.push(`"${mention}" is not taken as talk about the assistant.`)
     }
     // The consent line of a meeting with slides teaches how to start them (so do the hints and the idle stop's line,
     // src/consent.ts), and its chat notice how to pause them.

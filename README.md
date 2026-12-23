@@ -43,7 +43,7 @@ The assistant is called Alex unless you choose another name, and introduces itse
   - **Claude Code,** signed in with a claude.ai account or a Claude Console API key. The link to your session is a Claude Code channel, which is a research preview: it needs a development flag, and isn't available when Claude Code runs on Amazon Bedrock, Google Cloud or Microsoft Foundry. On claude.ai Team and Enterprise plans, an Owner must first enable channels for the organisation. See [Claude Code's channels documentation](https://code.claude.com/docs/en/channels).
   - **Codex CLI** 0.171.0 or later, pull only: no events, and questions only through its meeting-assistant agent, which has your session's shell. See [Codex](docs/codex.md).
   - **OpenCode** 2.3.2 or later, the V2 line (`@opencode/cli`). It can answer while nobody is at the screen, until you stop its background service. See [OpenCode](docs/opencode.md).
-- **Meetings in English.** Speech recognition and the rules for who is being spoken to are English only.
+- **Meetings in English, or one other language you choose.** `MEETING_LANGUAGE` takes Spanish, French, German, Portuguese or Italian, each heard along with English. It has not been tried in a real meeting: see [Meetings in another language](docs/languages.md).
 - Optionally, with Claude Code only, its Telegram plugin, with its channel loaded in the same session, to send Alex into a meeting from your phone, with slides if you want, and steer them.
 
 ## Costs
@@ -225,7 +225,7 @@ See [Ports and security](docs/security.md). To report a vulnerability, see [SECU
 
 ## Limitations
 
-- Meetings in English only, and macOS and Linux only.
+- Meetings in English, Spanish, French, German, Portuguese or Italian ([docs/languages.md](docs/languages.md)), and macOS and Linux only.
 - One owner per install, and one coding session takes the questions.
 - A meeting's own brief is set when Alex joins, and can't be replaced during the meeting: the session adds to it with `add_to_brief`. A brief is at most 16,000 characters: a longer one is refused, never cut, `data/brief.md` edited by hand included.
 - Alex hears the meeting but doesn't see it: it can't see shared screens or video, and it reads the meeting chat only if you turn that on (`CHAT_QUESTIONS`, see [Questions typed in the chat](docs/in-a-meeting.md#questions-typed-in-the-chat)). While it presents slides, it doesn't notice someone else starting to share their screen, and narrates on until told to pause.

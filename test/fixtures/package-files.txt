@@ -17,6 +17,7 @@ docs/codex.md
 docs/development.md
 docs/flux-probe.md
 docs/in-a-meeting.md
+docs/languages.md
 docs/make-it-yours.md
 docs/minutes-and-data.md
 docs/opencode.md
@@ -36,6 +37,7 @@ public/share-test.html
 public/slides.html
 public/slides.js
 src/brain/additions.ts
+src/brain/attention-local.ts
 src/brain/attention.ts
 src/brain/brain.ts
 src/brain/text.ts
@@ -73,6 +75,7 @@ src/control-socket.ts
 src/env.ts
 src/home.ts
 src/identity.ts
+src/languages.ts
 src/live-fetch.ts
 src/local-token.ts
 src/minutes.ts

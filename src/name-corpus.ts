@@ -92,8 +92,9 @@ export function toTemplate(text: string, agent: AgentName): string {
 
 /** Reads lines with the rules for these names. */
 export function reader(agent: AgentName): (line: string) => Result {
-  const grammar = makeAttention(agent)
-  const rules = makeNameRules(agent)
+  // Its lines are English, so they are read by the English rules, whatever language the meetings are in.
+  const grammar = makeAttention(agent, null)
+  const rules = makeNameRules(agent, null)
   return line => ({
     attention: grammar.attention(line),
     leave: rules.isLeaveRequest(line),

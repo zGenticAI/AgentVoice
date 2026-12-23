@@ -22,6 +22,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT } from './env.ts'
 import type { Names } from './identity.ts'
+import { type LanguagePack, PACK, PAGE_PHRASES } from './languages.ts'
 
 /** The default bot page. */
 export const DEFAULT_AGENT_PAGE = path.join(ROOT, 'public', 'agent.html')
@@ -38,6 +39,12 @@ export function fillPage(html: string, id: Pick<Names, 'name' | 'owner' | 'compa
     .replaceAll('{{name}}', escapeHtml(id.name))
     .replaceAll('{{owner}}', escapeHtml(id.owner))
     .replaceAll('{{company}}', escapeHtml(id.company))
+}
+
+/** The default page's own words in the language of the meetings (MEETING_LANGUAGE). A page of your own says what it says. */
+export function translatePage(html: string, pack: LanguagePack | null = PACK): string {
+  if (!pack) return html
+  return PAGE_PHRASES.reduce((page, phrase) => page.replaceAll(phrase, () => pack.page[phrase]), html).replace('<html lang="en"', `<html lang="${pack.code}"`)
 }
 
 /** What a viewer reads of a page: its markup without comments, scripts, styles and tags. */
@@ -81,7 +88,8 @@ export function loadAgentPage(file: string, id: Pick<Names, 'name' | 'owner' | '
   }
   const page = fillPage(html, id)
   const problem = agentPageProblem(page, source)
-  return problem ? { page: '', problem } : { page, problem: '' }
+  if (problem) return { page: '', problem }
+  return { page: file ? page : fillPage(translatePage(html), id), problem: '' }
 }
 
 /** Why the page AGENT_PAGE_FILE names can't be the bot page, or '' when it can (or none is named): for npm run check. */

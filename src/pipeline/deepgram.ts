@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import type { ClientRequest, IncomingMessage } from 'node:http'
 import WebSocket from 'ws'
 import { config, required } from '../config.ts'
+import { LANGUAGE, type LanguageCode } from '../languages.ts'
 
 export const SAMPLE_RATE = 16000
 
@@ -53,16 +54,20 @@ const FINAL_ERROR_CODES = new Set(['UNPARSABLE_CLIENT_MESSAGE'])
  * Improvement Program, and the chat notice says no recording of the meeting is kept. Opted-out audio "is retained only
  * for the duration necessary to process the request". The Console's Usage > Logs show it as true.
  * https://developers.deepgram.com/docs/the-deepgram-model-improvement-partnership-program
+ * language: the meetings' (MEETING_LANGUAGE). Any but English takes the multilingual model, told to expect that language
+ * and English: https://developers.deepgram.com/docs/flux/language-prompting
  */
-export function fluxUrl(opts: { eotThreshold?: number; keyterms?: string[] } = {}): string {
+export function fluxUrl(opts: { eotThreshold?: number; keyterms?: string[]; language?: LanguageCode } = {}): string {
+  const language = opts.language ?? LANGUAGE
   const params = new URLSearchParams({
-    model: 'flux-general-en',
+    model: language === 'en' ? 'flux-general-en' : 'flux-general-multi',
     encoding: 'linear16',
     sample_rate: String(SAMPLE_RATE),
     eot_threshold: String(opts.eotThreshold ?? 0.7),
     mip_opt_out: 'true',
   })
   for (const term of opts.keyterms ?? config.deepgramKeyterms) params.append('keyterm', term)
+  if (language !== 'en') for (const hint of [language, 'en']) params.append('language_hint', hint)
   return `wss://api.deepgram.com/v2/listen?${params}`
 }
 

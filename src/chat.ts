@@ -3,6 +3,7 @@
 // and "@<name>" counts as calling it. Pure: the session (src/pipeline/session.ts) does the answering, and keeps nothing
 // of a message that isn't for the assistant.
 import { attention } from './brain/attention.ts'
+import { joinChatMessage } from './consent.ts'
 import { defaultBotName, fold, identity } from './identity.ts'
 import type { RecallChatMessage } from './speakers/events.ts'
 import { botMatch } from './speakers/probe.ts'
@@ -46,9 +47,12 @@ function withoutHtml(html: string): string {
   return out.replace(/&(#?\w{1,8});/g, (whole, name: string) => ENTITIES[name.toLowerCase()] ?? whole)
 }
 
+// How the notice starts, in the meetings' language: "Alex (Sam's AI assistant) has joined".
+const NOTICE_START = joinChatMessage().slice(0, defaultBotName(identity.name, identity.owner).length + 8)
+
 /** Whether it is the assistant's own, sent back to it: its participant's, or the notice it posts on joining. */
 export function ownMessage(m: Pick<RecallChatMessage, 'name'>, text: string): boolean {
-  return botMatch(m.name, identity.botName) !== 'none' || text.startsWith(`${defaultBotName(identity.name, identity.owner)} has joined.`)
+  return botMatch(m.name, identity.botName) !== 'none' || text.startsWith(NOTICE_START)
 }
 
 /**

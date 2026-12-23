@@ -102,6 +102,8 @@
 //   or has a capital ("Alex. Sarah, what's the status?"), so "Alex, Okta, does it support it?" is missed.
 
 import { type AgentName, fold, identity } from '../identity.ts'
+import { type LanguagePack, PACK } from '../languages.ts'
+import { type LocalRules, localWords, makeLocalRules } from './attention-local.ts'
 
 /**
  * What a line of the meeting is, as far as Alex is concerned:
@@ -1162,7 +1164,7 @@ export function endsOnQuestion(text: string): boolean {
 
 /** True when a line is only "um", "uh", "er", "erm", "hmm" or "ah" (and punctuation): someone thinking, not talking. */
 export function isFillerOnly(text: string): boolean {
-  return wordsOf(text, NO_NAMES).every(isFiller)
+  return wordsOf(text, NO_NAMES).every(isFiller) || (LOCAL?.isFillerOnly(text) ?? false)
 }
 
 /**
@@ -1256,8 +1258,37 @@ export interface AttentionRules {
   goesOn(line: string, next: string): boolean
 }
 
-/** The attention rules for these names. Pure: the tests and npm run check-name make them for any name. */
-export function makeAttention(agent: AgentName): AttentionRules {
+/** The rules of the meetings' language for these names, or null when that is English (src/brain/attention-local.ts). */
+export function localRules(agent: AgentName, pack: LanguagePack | null = PACK): LocalRules | null {
+  return pack && makeLocalRules(pack.words, nameSets(agent), word => wordsThatCountOf(word, NO_NAMES, false) > 0)
+}
+
+/**
+ * The attention rules for these names. Pure: the tests and npm run check-name make them for any name. pack: the language
+ * of the meetings, when it isn't English: a line is then read by its rules and the English ones, since people mix them.
+ */
+export function makeAttention(agent: AgentName, pack: LanguagePack | null = PACK): AttentionRules {
+  const english = englishRules(agent)
+  const local = localRules(agent, pack)
+  if (!local) return english
+  return {
+    // Called or asked by either is; and what the language's own rules know as thanks or "wait" asks nothing.
+    attention: text => {
+      const own = local.attention(text)
+      if (own === 'asked' || own === 'called') return own
+      if (own === 'nothing_asked' && !local.unsure(text)) return own
+      // Not for its question mark alone: "¿Alex va a venir?" is about it, "Alex, can you ..." is not.
+      const how = english.attention(own === 'mentioned' ? text.replace(/[?¿]/g, '') : text)
+      return how === 'called' || how === 'asked' ? how : own
+    },
+    saidAfterName: english.saidAfterName,
+    wordsThatCount: (text, partial = false) => local.wordsThatCount(text, partial),
+    followOn: text => (local.followOn(text) === 'nothing' ? 'nothing' : english.followOn(text)),
+    goesOn: (line, next) => local.goesOn(line, next) || english.goesOn(line, next),
+  }
+}
+
+function englishRules(agent: AgentName): AttentionRules {
   const sets = nameSets(agent)
   return {
     attention: text => attentionOf(text, sets),
@@ -1270,6 +1301,7 @@ export function makeAttention(agent: AgentName): AttentionRules {
 
 // The rules for the assistant this process is (src/identity.ts), as the rest of the service uses them.
 const RULES = makeAttention(identity)
+const LOCAL = localRules(identity)
 
 /** Decides whether a line of the meeting is for the assistant, and if not, why not. */
 export function attention(text: string): Attention {
@@ -1295,6 +1327,9 @@ export function goesOn(line: string, next: string): boolean {
 export function saidAfterName(text: string): string[] {
   return RULES.saidAfterName(text)
 }
+
+/** The words the rules of the meetings' language look for: none when that is English. */
+export const LOCAL_WORDS: ReadonlySet<string> = PACK ? localWords(PACK.words) : new Set()
 
 /**
  * The words in these lists and patterns, in lower case, split at spaces and apostrophes ("don't" gives "don" and
