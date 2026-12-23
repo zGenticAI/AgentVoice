@@ -5,6 +5,7 @@
 // the people they meet are: review it against the recording and consent rules that apply there before use.
 import { config } from './config.ts'
 import { type Names, defaultBotName, identity } from './identity.ts'
+import { type LanguagePack, PACK } from './languages.ts'
 
 /** Everything the assistant says word for word, for one assistant and owner. */
 export interface ConsentLines {
@@ -20,6 +21,10 @@ export interface ConsentLines {
   offline: string
   /** Said when Claude declines to answer. */
   refusal: string
+  /** Said once when Claude is slow to start an answer. */
+  slow: string
+  /** Said when an answer failed (Claude or ElevenLabs), before or partway through it. */
+  failed: string
 }
 
 /** The fixed lines for this assistant and owner. They name the owner, never with a pronoun, so none needs setting. */
@@ -42,31 +47,41 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     progress: 'Still checking. One moment.',
     offline: `I can't reach ${owner}'s notes right now, so I'll pass that question on to ${owner}.`,
     refusal: `Sorry, I can't help with that one. I'll leave it for ${owner}.`,
+    slow: 'One moment.',
+    failed: 'Sorry, something went wrong there. You can ask me again.',
   }
 }
 
 /**
  * The notice posted in the meeting chat when the assistant joins. With slides: the variant for a meeting it has slides
- * to present in, which says so and how to pause them. It is set when the bot is created, so it never changes later.
+ * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. With chat:
+ * it says the assistant reads this chat, and that a leave request may be typed. It is set when the bot is created, so it
+ * never changes later.
  */
 export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
-  opts: { slides?: boolean } = {},
+  opts: { slides?: boolean; names?: boolean; chat?: boolean } = {},
+  pack: LanguagePack | null = PACK,
 ): string {
+  // In a meeting that isn't in English: in its language first, then in English, for whoever doesn't read it.
+  if (pack) return `${pack.notice(id, retentionDays, opts)}\n\n${joinChatMessage(id, retentionDays, opts, null)}`
   const { name, owner } = id
+  const names = opts.names ? ', noting who said what by the names shown here,' : ''
+  const transcribe = `I transcribe this meeting${names}${opts.chat ? `${names ? '' : ','} and read this chat,` : ''}`
+  const say = opts.chat ? 'say or type' : 'say'
   if (opts.slides) {
     return (
-      `${defaultBotName(name, owner)} has joined. I transcribe this meeting to answer questions when asked by name, ` +
+      `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
       `and I'll present slides ${owner} prepared when asked. Afterwards I send ${owner} a summary to keep. I keep no ` +
       `recording of the meeting, and I delete my own transcripts and summaries after ${retentionDays} days. To pause my ` +
-      `slides, say "${name}, pause". To stop me, say "${name}, please leave" or remove me.`
+      `slides, say "${name}, pause". To stop me, ${say} "${name}, please leave" or remove me.`
     )
   }
   return (
-    `${defaultBotName(name, owner)} has joined. I transcribe this meeting to answer questions when asked by name, ` +
+    `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
     `and afterwards I send ${owner} a summary to keep. I keep no recording of the meeting, and I delete my own ` +
-    `transcripts and summaries after ${retentionDays} days. To stop me, say "${name}, please leave" or remove me.`
+    `transcripts and summaries after ${retentionDays} days. To stop me, ${say} "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).
   )
 }
@@ -170,11 +185,11 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal]
+  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal, lines.slow, lines.failed]
 }
 
-// The lines for the assistant this process is.
-const LINES = consentLines(identity)
+// The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
+const LINES = PACK ? PACK.lines(identity) : consentLines(identity)
 
 export const JOIN_LINE = LINES.join
 export const LEAVE_LINE = LINES.leave
@@ -183,6 +198,8 @@ export const CHECKING_LINE = CHECKING_LINES[0]
 export const PROGRESS_LINE = LINES.progress
 export const SESSION_OFFLINE_LINE = LINES.offline
 export const REFUSAL_LINE = LINES.refusal
+export const SLOW_LINE = LINES.slow
+export const FAILED_LINE = LINES.failed
 export const FIXED_LINES: readonly string[] = fixedLines(LINES)
 
 // The lines of a meeting with slides, for the assistant this process is.

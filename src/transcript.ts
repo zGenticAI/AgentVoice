@@ -41,7 +41,10 @@ export type LineKind = 'narration' | 'marker'
 
 export interface Line {
   at: Date
-  /** The label in the transcript: the assistant's name, or "Speaker" for everyone else. */
+  /**
+   * The label in the transcript: the assistant's name, and for everyone else "Speaker", or the name the meeting showed
+   * for them, where SPEAKER_NAMES is on (src/speakers/names.ts).
+   */
   speaker: string
   text: string
   role: Role
@@ -138,6 +141,17 @@ export class Transcript {
     if (this.deleted || at < 0) return
     if (text) line.text = text
     else this.lines.splice(at, 1)
+    this.rewrite()
+  }
+
+  /** Changes who a line says it is from, in memory and in the file, as amend changes its text: for a name known only after the line. */
+  relabel(line: Line, speaker: string): void {
+    if (this.deleted || line.speaker === speaker || !this.lines.includes(line)) return
+    line.speaker = speaker
+    this.rewrite()
+  }
+
+  private rewrite(): void {
     // The file holds the same lines as memory, so it is written again from them, to a file beside it that then takes
     // its place in one step: a crash leaves the old transcript or the new one, never part of one.
     const next = `${this.file}.next`

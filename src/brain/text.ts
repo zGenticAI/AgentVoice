@@ -1,7 +1,8 @@
 // Small pure helpers, kept separate so they are easy to test. The name is the user's choice (src/identity.ts):
 // the notes use the default, Alex, with its spellings (Alec, Alexa, Aleks) and mishearings (Ionics, Elix).
 import { type AgentName, fold, identity, stripAccents } from '../identity.ts'
-import { MISHEARD_AFTER, makeAttention, type AttentionRules, wordsIn } from './attention.ts'
+import { type LanguagePack, PACK } from '../languages.ts'
+import { MISHEARD_AFTER, localRules, makeAttention, type AttentionRules, wordsIn } from './attention.ts'
 
 // Leave requests. Leaving deletes the transcript and the recording, and can't be undone, so a wrong match
 // is far worse than a missed one (a missed request can be said again). Two conditions, both strict:
@@ -53,7 +54,7 @@ const LEAVE_REPLY = new RegExp(
 
 /** True when a line said without the name, in an open reply or called window, asks the assistant to leave. */
 export function isLeaveReply(text: string): boolean {
-  return LEAVE_REPLY.test(text)
+  return LEAVE_REPLY.test(text) || (LOCAL?.isLeaveReply(text) ?? false)
 }
 
 // Cancel requests: "Alex, never mind", "Alex, stop", "Never mind, Alex." The assistant then stops what it is
@@ -143,8 +144,10 @@ export interface NameRules {
 }
 
 /** The rules for these names. Pure: the tests, src/name-check.ts and npm run check-name make them for any name. */
-export function makeNameRules(agent: AgentName): NameRules {
-  const grammar = makeAttention(agent)
+export function makeNameRules(agent: AgentName, pack: LanguagePack | null = PACK): NameRules {
+  const grammar = makeAttention(agent, pack)
+  // In a meeting that isn't in English, a request counts in its language too.
+  const local = localRules(agent, pack)
   const names = anyOf([fold(agent.name), ...agent.variants.map(fold)])
   const misheard = `(?:${anyOf([...MISHEARD_AFTER])}[,.!\\s]+)?${anyOf(agent.misheard.map(fold))}\\b`
   const cancel = new RegExp(
@@ -155,13 +158,14 @@ export function makeNameRules(agent: AgentName): NameRules {
   const named = new RegExp(`\\b${names}\\b`, 'i')
   return {
     isAddressed: text => grammar.attention(text) === 'asked',
-    isLeaveRequest: text => grammar.saidAfterName(text).some(said => ASKED.test(said) || TOLD.test(said)),
-    isCancelRequest: text => cancelRequest(text, cancel, named, grammar),
+    isLeaveRequest: text => grammar.saidAfterName(text).some(said => ASKED.test(said) || TOLD.test(said)) || (local?.isLeaveRequest(text) ?? false),
+    isCancelRequest: text => cancelRequest(text, cancel, named, grammar) || (local?.isCancelRequest(text) ?? false),
   }
 }
 
 // The rules for the assistant this process is (src/identity.ts), as the rest of the service uses them.
 const RULES = makeNameRules(identity)
+const LOCAL = localRules(identity)
 
 /** True when the speaker spoke to the assistant by name and asked something (see attention.ts for the rules). */
 export function isAddressed(text: string): boolean {

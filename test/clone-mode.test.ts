@@ -98,6 +98,8 @@ test("a clone's npm run check says what it said: .env, npm run, docs/ and the pr
     '  Profile: none at profile.md, so every section has its generic default (copy profile.example.md to start one).',
     "✗ Bot link: AGENT_PAGE_TOKEN is not set. Set it in .env to the output of openssl rand -hex 24. PUBLIC_URL is not set. Set it in .env to your tunnel's https address (such as https://assistant.example.com).",
     '  Speaker probe: off (SPEAKER_PROBE, for test meetings only: docs/speaker-probe.md)',
+    '  Speaker names: off, so everyone but Alex is "Speaker" (SPEAKER_NAMES: docs/speaker-names.md)',
+    '  Questions in the meeting chat: not read (CHAT_QUESTIONS)',
     '  Slides: presenting is off on every platform (SLIDES_PLATFORMS: add one once the screen-share test passes there, docs/share-test.md)',
     '✗ Anthropic: ANTHROPIC_API_KEY is empty in .env',
     '✗ ElevenLabs: ELEVENLABS_API_KEY is empty in .env; ELEVENLABS_VOICE_ID is empty in .env',
@@ -206,7 +208,7 @@ test("package.json's scripts are 0.2.0's, with AGENTVOICE_HOME cleared for the t
   const test020 =
     'AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
     'PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ' +
-    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SLIDES_PLATFORMS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
+    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= MEETING_LANGUAGE= SLIDES_PLATFORMS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
   assert.deepEqual(scripts, {
     start: 'tsx src/server.ts',
     join: 'tsx src/cli/join.ts',

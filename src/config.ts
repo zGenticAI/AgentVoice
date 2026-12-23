@@ -2,6 +2,7 @@ import path from 'node:path'
 import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT, pathSetting } from './env.ts'
 import { WORDS } from './commands.ts'
 import { type Names, identity } from './identity.ts'
+import { LANGUAGE, type LanguageCode } from './languages.ts'
 
 export { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT, pathSetting }
 
@@ -95,9 +96,28 @@ export function cap(
  * (docs/speaker-probe.md). Only 1 or true turns it on; anything else is off, with a warning, so a typo never turns it on.
  */
 export function speakerProbeSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  return onSetting('SPEAKER_PROBE', 'the speaker probe is off', raw, warn)
+}
+
+/** Presenting is in English only: its lines and the commands for it are. So nowhere, with a warning, in any other language. */
+export function slidesInLanguage(platforms: SlidesPlatform[], language: LanguageCode, warn: (message: string) => void = console.warn): SlidesPlatform[] {
+  if (language === 'en' || !platforms.length) return platforms
+  warn(`[config] MEETING_LANGUAGE is ${language}, and slides are presented in English only, so SLIDES_PLATFORMS is ignored`)
+  return []
+}
+
+/**
+ * CHAT_QUESTIONS: whether the assistant reads the meeting chat and answers there what is typed to it (src/chat.ts). Off
+ * unless set, as SPEAKER_PROBE is.
+ */
+export function chatQuestionsSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  return onSetting('CHAT_QUESTIONS', 'questions in the meeting chat are not answered', raw, warn)
+}
+
+function onSetting(name: string, off: string, raw: string, warn: (message: string) => void): boolean {
   const value = raw.trim()
   if (value === '1' || value.toLowerCase() === 'true') return true
-  if (value) warn(`[config] SPEAKER_PROBE=${value} is not 1 or true, so the speaker probe is off`)
+  if (value) warn(`[config] ${name}=${value} is not 1 or true, so ${off}`)
   return false
 }
 
@@ -112,13 +132,27 @@ export type SlidesPlatform = (typeof SLIDES_PLATFORM_IDS)[number]
  * that is not one of them is left out, with a warning, so a typo never turns a platform on.
  */
 export function slidesPlatformsSetting(raw: string, warn: (message: string) => void = console.warn): SlidesPlatform[] {
+  return platformsSetting('SLIDES_PLATFORMS', raw, warn)
+}
+
+/**
+ * SPEAKER_NAMES: where the transcript says who spoke, with the names the meeting shows (src/speakers/names.ts), listed as
+ * SLIDES_PLATFORMS is. Empty unless set: how well Recall's events line up with what was said differs by platform, and
+ * is known only from a real meeting (docs/speaker-names.md).
+ */
+export function speakerNamesSetting(raw: string, warn: (message: string) => void = console.warn): SlidesPlatform[] {
+  return platformsSetting('SPEAKER_NAMES', raw, warn)
+}
+
+/** A setting that lists meeting platforms. */
+function platformsSetting(name: string, raw: string, warn: (message: string) => void): SlidesPlatform[] {
   const platforms: SlidesPlatform[] = []
   for (const entry of raw.split(',').map(t => t.trim()).filter(Boolean)) {
     const id = entry.toLowerCase()
     if ((SLIDES_PLATFORM_IDS as readonly string[]).includes(id)) {
       if (!platforms.includes(id as SlidesPlatform)) platforms.push(id as SlidesPlatform)
     } else {
-      warn(`[config] SLIDES_PLATFORMS: "${entry}" is not one of ${SLIDES_PLATFORM_IDS.join(', ')}, so it is left out`)
+      warn(`[config] ${name}: "${entry}" is not one of ${SLIDES_PLATFORM_IDS.join(', ')}, so it is left out`)
     }
   }
   return platforms
@@ -237,6 +271,10 @@ export const config = {
   // For test meetings only: a meeting joined with npm run join -- "<link>" --speaker-probe also measures how Recall's
   // participant events line up with what the assistant hears (src/speakers/probe.ts). Off unless set.
   speakerProbe: speakerProbeSetting(optional('SPEAKER_PROBE')),
+  // Whether questions typed in the meeting chat are answered there: not unless set (chatQuestionsSetting).
+  chatQuestions: chatQuestionsSetting(optional('CHAT_QUESTIONS')),
+  // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
+  speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).
-  slidesPlatforms: slidesPlatformsSetting(optional('SLIDES_PLATFORMS')),
+  slidesPlatforms: slidesInLanguage(slidesPlatformsSetting(optional('SLIDES_PLATFORMS')), LANGUAGE),
 }

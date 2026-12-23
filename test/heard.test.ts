@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import { MeetingSession } from '../src/pipeline/session.ts'
 import { PAGE_LEAD_MS } from '../src/pipeline/playback.ts'
-import { JOIN_LINE } from '../src/consent.ts'
+import { FAILED_LINE, JOIN_LINE } from '../src/consent.ts'
 import type { BrainEvent } from '../src/brain/brain.ts'
 
 class FakeSocket extends EventEmitter {
@@ -155,7 +155,7 @@ test('when ElevenLabs fails partway, the line keeps only the words its audio got
   s.flux.endTurn('Alex, when are the first results?')
   await settle()
   // Half of the 3920 ms the line is reckoned to take went out, and the page plays all of that.
-  assert.deepEqual(s.alex(), ['We expect the first results… (cut off)'])
+  assert.deepEqual(s.alex(), ['We expect the first results… (cut off)', FAILED_LINE], 'and Alex says it failed')
   assert.ok(s.ws.controls().some(c => c.type === 'error'), 'the page says the answer failed')
   assert.equal(s.ws.cleared(), false)
   s.session.transcript.delete()
@@ -165,8 +165,8 @@ test('when ElevenLabs fails before any audio, the line goes: nobody heard it', a
   const s = start([[{ kind: 'say', text: C }]], { [C]: { ms: 0, then: 'fail' } })
   s.flux.endTurn('Alex, when are the first results?')
   await settle()
-  assert.deepEqual(s.alex(), [])
-  assert.doesNotMatch(s.file(), /Alex:/)
+  assert.deepEqual(s.alex(), [FAILED_LINE], 'only that it failed')
+  assert.doesNotMatch(s.file(), /first results… |We expect/)
   s.session.transcript.delete()
 })
 

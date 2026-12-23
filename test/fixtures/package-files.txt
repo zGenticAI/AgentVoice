@@ -17,6 +17,7 @@ docs/codex.md
 docs/development.md
 docs/flux-probe.md
 docs/in-a-meeting.md
+docs/languages.md
 docs/make-it-yours.md
 docs/minutes-and-data.md
 docs/opencode.md
@@ -24,6 +25,7 @@ docs/presenting.md
 docs/security.md
 docs/setup.md
 docs/share-test.md
+docs/speaker-names.md
 docs/speaker-probe.md
 opencode.json
 package.json
@@ -35,6 +37,7 @@ public/share-test.html
 public/slides.html
 public/slides.js
 src/brain/additions.ts
+src/brain/attention-local.ts
 src/brain/attention.ts
 src/brain/brain.ts
 src/brain/text.ts
@@ -47,6 +50,7 @@ src/channel/push-opencode.ts
 src/channel/questions.ts
 src/channel/server.ts
 src/channel/sink.ts
+src/chat.ts
 src/cli/agentvoice.ts
 src/cli/check-folders.ts
 src/cli/check-name.ts
@@ -71,6 +75,7 @@ src/control-socket.ts
 src/env.ts
 src/home.ts
 src/identity.ts
+src/languages.ts
 src/live-fetch.ts
 src/local-token.ts
 src/minutes.ts
@@ -127,6 +132,7 @@ src/slides/surface.ts
 src/speakers/attribute.ts
 src/speakers/connection.ts
 src/speakers/events.ts
+src/speakers/names.ts
 src/speakers/probe.ts
 src/speakers/report.ts
 src/transcript.ts

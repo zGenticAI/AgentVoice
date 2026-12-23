@@ -71,7 +71,7 @@ export function startAgent(options: {
 
 /**
  * Joins the link to the player, and tells onState what the page is doing: 'speaking', 'reconnecting', 'disconnected',
- * 'error: <the service's fixed words>' or 'listening', in that order of precedence.
+ * 'error: <the service's fixed words>', 'thinking', 'go ahead' or 'listening', in that order of precedence.
  */
 export function connectVoice(
   url: string,

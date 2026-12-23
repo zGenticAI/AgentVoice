@@ -5,7 +5,7 @@
 // separate listeners:
 // - public (PORT on HOST, 127.0.0.1 unless set): the tunnel points here. Only what the meeting bot needs: the
 //   agent page and its scripts, /audio for a meeting this process started, and a /health that says only ok. With
-//   SPEAKER_PROBE on, also /recall/: Recall's participant events, for a meeting joined with --speaker-probe. While a
+//   SPEAKER_NAMES, CHAT_QUESTIONS or SPEAKER_PROBE on, also /recall/: Recall's participant events. While a
 //   meeting joined with --share-test is sharing, also its test page and that page's link, with the share's token.
 //   While a meeting with slides is sharing them, also the slides page, its script and its link (src/slides/share.ts),
 //   with the share's id and token; while none is, they are not found, as any other path.
@@ -55,6 +55,8 @@ import {
 } from './sharetest/protocol.ts'
 import { type Share, ShareTest, ShareTestOver } from './sharetest/share-test.ts'
 import { MAX_RECALL_MESSAGE_BYTES, RecallEvents } from './speakers/connection.ts'
+import type { RecallChatMessage } from './speakers/events.ts'
+import { SpeakerNames } from './speakers/names.ts'
 import { PROBE_OFF, PROBE_ON, SpeakerProbe } from './speakers/probe.ts'
 import { RECORD_DIRS, sweepOldRecords } from './transcript.ts'
 
@@ -270,6 +272,10 @@ export interface ServiceConfig {
    * and /recall/ takes its participant events. Off unless set.
    */
   speakerProbe?: boolean
+  /** SPEAKER_NAMES: the platforms on which the transcript says who spoke (config.speakerNames unless a test passes one). */
+  speakerNames?: readonly string[]
+  /** CHAT_QUESTIONS: questions typed in the meeting chat are answered there. Off unless set. */
+  chatQuestions?: boolean
   /** How long Recall's events connection may stay unheard before it is cut, and how often it is pinged (ms). */
   recallSilenceMs?: number
   recallPingMs?: number
@@ -297,6 +303,8 @@ export interface ServiceSession extends LiveSession {
   resumes(secret: string): boolean
   /** The meeting's page came back (or replaces a connection that stopped answering); got: the voice bytes it says it had. */
   attach(ws: WebSocket, from: { got?: number }): void
+  /** A message from the meeting chat, for a meeting that answers what is typed there (CHAT_QUESTIONS). */
+  chatMessage?(m: RecallChatMessage): void
   /** For the screen-share test: whether the consent line has been said in full. */
   readonly consentDone?: boolean
   /** For the screen-share test: says a fixed line through the normal speech path, and how it went. */
@@ -325,7 +333,7 @@ export interface ServiceDeps<S extends ServiceSession> {
   startSession(
     ws: WebSocket,
     opts: SessionOptions,
-    ctx: { bridge: SessionBridge; brief: () => string; reconnectMs: number; speakerProbe?: SpeakerProbe; slides?: SessionSlides },
+    ctx: { bridge: SessionBridge; brief: () => string; reconnectMs: number; speakerProbe?: SpeakerProbe; speakerNames?: SpeakerNames; slides?: SessionSlides },
   ): S
   /**
    * Starts and stops a bot's screen share, resolving with Recall's HTTP status (recall.startScreenshare and
@@ -403,8 +411,12 @@ interface Meeting<S> {
   brief?: string
   /** Its session is over, or its bot is being asked to leave: get_brief says it has no brief, not even the shared one. */
   over?: boolean
-  /** Joined with the speaker probe: its participant events from Recall, and what its probe measures (in memory). */
+  /** Its participant events from Recall: for its speaker names, the questions typed in its chat, or its speaker probe alone. */
   events?: RecallEvents
+  /** Joined with the speaker probe: what it measures (in memory). */
+  probe?: SpeakerProbe
+  /** On a platform SPEAKER_NAMES lists: who is in it, and when each of them spoke (in memory). */
+  names?: SpeakerNames
   /** Joined with the screen-share test (npm run join --share-test): its shares, and what its camera page did (in memory). */
   shareTest?: ShareTest
   /**
@@ -734,13 +746,21 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     }
     const key = randomUUID()
     const pageUrl = `${cfg.publicUrl}/agent?key=${key}&token=${cfg.agentPageToken}`
-    // The speaker probe's events connection has a token of its own, new for each meeting: never the page token, and
-    // never logged. Without the probe, the bot is asked for exactly what it always was.
-    const eventsToken = probing ? randomBytes(32).toString('base64url') : ''
+    // Speaker names, where SPEAKER_NAMES is on. Never beside the speaker probe, which changes nothing of a meeting.
+    const naming = !probing && (cfg.speakerNames ?? config.speakerNames).includes(platform)
+    // Nor are questions typed in the chat answered in a meeting with the probe.
+    const chatting = !probing && cfg.chatQuestions === true
+    // The connection for Recall's participant events has a token of its own, new for each meeting: never the page token,
+    // and never logged. Without names, chat questions or the probe, the bot is asked for exactly what it always was.
+    const eventsToken = probing || naming || chatting ? randomBytes(32).toString('base64url') : ''
     // With slides, the chat notice that says so and a silence timer that allows for a presentation; without, exactly
     // what it always was.
     const plan: recall.BotPlan = {
-      ...(probing ? { meetingUrl, pageUrl, eventsUrl: recall.recallEventsUrl(cfg.publicUrl, key, eventsToken) } : { meetingUrl, pageUrl }),
+      meetingUrl,
+      pageUrl,
+      ...(eventsToken ? { eventsUrl: recall.recallEventsUrl(cfg.publicUrl, key, eventsToken) } : {}),
+      ...(naming ? { names: true } : {}),
+      ...(chatting ? { chat: true } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
     const creation = deps.createBot(plan)
@@ -753,7 +773,19 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     }
     const pageWait = cfg.pageWaitMs ?? PAGE_WAIT_MS
     const meeting: Meeting<S> = { key, botId: bot.id, platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own }
-    if (probing) meeting.events = recallEvents(meeting, platform, eventsToken)
+    if (eventsToken) {
+      // "Please leave", or a removal: Recall's connection goes at once, and takes nothing more.
+      const onDiscard = () => meeting.events?.terminate()
+      if (probing) meeting.probe = new SpeakerProbe({ platform, botName: identity.botName, onDiscard })
+      if (naming) meeting.names = new SpeakerNames({ platform, onDiscard })
+      meeting.events = new RecallEvents({
+        botId: bot.id,
+        token: eventsToken,
+        sink: meeting.probe ?? meeting.names,
+        ...(chatting ? { onChat: m => meeting.session?.chatMessage?.(m) } : {}),
+        timing: { silenceMs: cfg.recallSilenceMs, pingMs: cfg.recallPingMs },
+      })
+    }
     if (sharing) meeting.shareTest = newShareTest(bot.id)
     if (deck) {
       const botId = bot.id
@@ -811,17 +843,6 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   function shareTestMeeting(botId: unknown): (Meeting<S> & { shareTest: ShareTest }) | undefined {
     if (typeof botId !== 'string' || !botId) return undefined
     return [...meetings.values()].find((m): m is Meeting<S> & { shareTest: ShareTest } => m.botId === botId && m.shareTest !== undefined)
-  }
-
-  /** A meeting's participant events and the probe that measures them, for a meeting joined with the speaker probe. */
-  function recallEvents(meeting: Meeting<S>, platform: recall.Platform, token: string): RecallEvents {
-    const probe = new SpeakerProbe({
-      platform,
-      botName: identity.botName,
-      // "Please leave", or a removal: Recall's connection goes at once, and takes nothing more.
-      onDiscard: () => meeting.events?.terminate(),
-    })
-    return new RecallEvents({ botId: meeting.botId, token, probe, timing: { silenceMs: cfg.recallSilenceMs, pingMs: cfg.recallPingMs } })
   }
 
   /** What the owner is told about the brief a meeting just joined uses. */
@@ -910,7 +931,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ? { slides: { surface: deck.share, slides: deck.deck.slides, platform: deck.platform, from: deck.deck.from, title: deck.deck.name } }
       : {}
     try {
-      session = deps.startSession(ws, opts, { bridge, brief, reconnectMs: cfg.reconnectMs ?? RECONNECT_MS, speakerProbe: meeting.events?.probe, ...slidesCtx })
+      session = deps.startSession(ws, opts, { bridge, brief, reconnectMs: cfg.reconnectMs ?? RECONNECT_MS, speakerProbe: meeting.probe, speakerNames: meeting.names, ...slidesCtx })
     } catch (err) {
       console.error('[audio]', (err as Error).message)
       ws.send(JSON.stringify({ type: 'error', message: PAGE_ERRORS.start }))
@@ -948,8 +969,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const handOver = destroyOnError(socket)
     const url = requestUrl(req)
     if (!url) return refuse(socket, 400, 'bad request')
-    // Recall's participant events, only with SPEAKER_PROBE on: otherwise not found, as any other path.
-    if (cfg.speakerProbe && url.pathname === recall.RECALL_EVENTS_PATH) return onRecallUpgrade(req, socket, head, url, handOver)
+    // Recall's participant events, only with SPEAKER_NAMES, CHAT_QUESTIONS or SPEAKER_PROBE on: otherwise not found, as any other path.
+    if ((cfg.speakerProbe || cfg.chatQuestions || (cfg.speakerNames ?? config.speakerNames).length) && url.pathname === recall.RECALL_EVENTS_PATH) return onRecallUpgrade(req, socket, head, url, handOver)
     if (url.pathname === SHARE_TEST_LINK_PATH) return onShareTestUpgrade(req, socket, head, url, handOver)
     // A slides page's link, only while a meeting's slide share is live: otherwise not found, as any other path.
     if (slides.upgrade(req, socket, head, url, { handOver, refuse })) return
@@ -1021,7 +1042,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
         // MAX_MEETING_MINUTES caps what one meeting can cost: from when its page first connected, whether or not a
         // page is connected when it runs out.
         meeting.startedAt = Date.now()
-        meeting.events?.probe.pageConnected(meeting.startedAt)
+        meeting.probe?.pageConnected(meeting.startedAt)
         meeting.deadline = meeting.startedAt + cfg.maxMeetingMinutes * 60_000
         meeting.limit = setTimeout(() => timeUp(meeting), cfg.maxMeetingMinutes * 60_000)
         meeting.limit.unref()
@@ -1048,7 +1069,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   }
 
   /**
-   * Recall's participant events for a meeting joined with the speaker probe. In this order: no Origin (Recall is not a
+   * Recall's participant events for a meeting with speaker names, chat questions or the speaker probe. In this order: no Origin (Recall is not a
    * browser, and browsers always send one), the key of a meeting this service started with its own events token (in
    * constant time), the service not stopping (after those, so a stranger learns nothing from it), the meeting not over,
    * and at most one connection let in a second. The newest one wins (src/speakers/connection.ts).
@@ -1059,7 +1080,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const events = meeting?.events
     if (!meeting || !events || !sameSecret(url.searchParams.get('token') ?? '', events.token)) return refuseEvents(socket, 403, 'forbidden')
     if (stopping) return refuse(socket, 503, 'the voice service is stopping')
-    if (meeting.state === 'leaving' || !events.probe.accepting) return refuseEvents(socket, 403, 'forbidden')
+    if (meeting.state === 'leaving' || !events.accepting) return refuseEvents(socket, 403, 'forbidden')
     if (Date.now() - events.lastAcceptedAt < RECALL_UPGRADE_GAP_MS) return refuseEvents(socket, 429, 'too many connections')
     events.lastAcceptedAt = Date.now()
     handOver()
@@ -1472,12 +1493,14 @@ async function main(): Promise<void> {
       maxMeetings: config.maxMeetings,
       maxMeetingMinutes: config.maxMeetingMinutes,
       speakerProbe: config.speakerProbe,
+      speakerNames: config.speakerNames,
+      chatQuestions: config.chatQuestions,
     },
     {
       createBot: recall.createBot,
       leaveCall: recall.leaveCall,
-      startSession: (ws, opts, { bridge, brief, reconnectMs, speakerProbe, slides }) =>
-        new MeetingSession(ws, opts, { brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, slides }),
+      startSession: (ws, opts, { bridge, brief, reconnectMs, speakerProbe, speakerNames, slides }) =>
+        new MeetingSession(ws, opts, { brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, speakerNames, slides }),
       screenshare: { start: recall.startScreenshare, stop: recall.stopScreenshare },
     },
   )

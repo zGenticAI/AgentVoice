@@ -1,6 +1,7 @@
 // ElevenLabs streaming text-to-speech, returned as 16 kHz mono PCM16 to match the page's playback.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { config, required } from '../config.ts'
+import { LANGUAGE, type LanguageCode } from '../languages.ts'
 import { liveFetch } from '../live-fetch.ts'
 
 export const TTS_MODEL = 'eleven_flash_v2_5'
@@ -70,6 +71,8 @@ export interface TtsOptions {
   fetch?: typeof fetch
   firstAudioMs?: number
   retryWaitMs?: number
+  /** The language of the text: the meetings', unless given. Flux probe clips are English. */
+  language?: LanguageCode
 }
 
 /**
@@ -79,6 +82,7 @@ export interface TtsOptions {
  * clips only: the service uses TTS_MODEL.
  */
 export async function* synthesize(text: string, signal?: AbortSignal, model = TTS_MODEL, opts: TtsOptions = {}): AsyncGenerator<Buffer> {
+  const language = opts.language ?? LANGUAGE
   for (let again = false; ; again = true) {
     let heard = false
     const late = new AbortController()
@@ -93,7 +97,7 @@ export async function* synthesize(text: string, signal?: AbortSignal, model = TT
           'content-type': 'application/json',
           accept: 'audio/pcm',
         },
-        body: JSON.stringify({ text, model_id: model }),
+        body: JSON.stringify({ text, model_id: model, ...(language === 'en' ? {} : { language_code: language }) }),
       })
       if (!res.ok || !res.body) throw new RefusedError(res.status, await res.text().catch(() => ''))
       for await (const chunk of wholeSamples(res.body as unknown as AsyncIterable<Uint8Array>)) {
