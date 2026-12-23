@@ -29,6 +29,10 @@ class FakeFlux extends EventEmitter {
 const Q = "Alex, what's the timeline?"
 const ANSWER = 'The pilot starts in March and runs through to the end of May.'
 const settle = (ms = 25) => new Promise(r => setTimeout(r, ms))
+/** Waits until something has happened, however slow the machine's timers are. What it waited for is asserted after. */
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 300 && !done(); i++) await settle(10)
+}
 let n = 0
 
 interface Options {
@@ -38,6 +42,8 @@ interface Options {
   claude?: () => Promise<void>
   ask?: (q: unknown, ms: unknown, signal: AbortSignal) => Promise<SessionAnswer | null>
   greetDelayMs?: number
+  /** How long a noise holds an answer back. */
+  pauseMaxMs?: number
 }
 
 /** A session on a clock the test moves (at). Every line plays for 5 s on the page, and goes out at once. */
@@ -58,9 +64,9 @@ function start(opts: Options = {}) {
     brief: () => '',
     flux: () => flux as any,
     speak: async function* (text: string) {
-      yield Buffer.alloc((text === JOIN_LINE ? 100 : 5000) * 32)
+      yield Buffer.alloc((text === JOIN_LINE ? 400 : 5000) * 32)
     },
-    greetDelayMs: opts.greetDelayMs ?? 60_000, sttFlushMs: 0, leaveDelayMs: 0, pauseMaxMs: 40,
+    greetDelayMs: opts.greetDelayMs ?? 60_000, sttFlushMs: 0, leaveDelayMs: 0, pauseMaxMs: opts.pauseMaxMs ?? 40,
     clock: () => now,
   })
   return {
@@ -134,12 +140,12 @@ test('no answer starts over someone who is still talking, and it starts at once 
 })
 
 test('a noise before the answer holds it for a moment only, and words after it still stop Alex', async () => {
-  const s = start()
+  const s = start({ pauseMaxMs: 400 })
   s.flux.turn('EndOfTurn', Q)
   s.flux.turn('StartOfTurn', '')
   await settle(20)
   assert.equal(s.ws.audio, 0)
-  await settle(60)
+  await until(() => s.ws.audio === 1)
   assert.equal(s.ws.audio, 1, 'the turn is still open, but no words came')
   s.at(300)
   s.flux.turn('Update', 'for the second')
@@ -359,10 +365,11 @@ test("the rest of a question already handed over goes to Sam's session with it, 
 
 test('questions asked during the consent line are all answered after it', async () => {
   const s = start({ greetDelayMs: 0 })
-  await settle(5)
+  await until(() => (s.session as any).greeting !== null)
   s.talk(Q)
   s.talk('Alex, who is on the team?')
-  await settle(300)
+  await until(() => s.lines().length > 0)
+  await settle()
   assert.deepEqual(s.lines(), [`${Q} Alex, who is on the team?`])
   assert.deepEqual(s.verdicts(), ['asked/joined', 'asked/answered'])
   s.done()

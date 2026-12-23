@@ -74,6 +74,10 @@ function setup(opts: {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const settle = () => sleep(30)
+/** Waits until something has happened, however slow the machine's timers are. What it waited for is asserted after. */
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 300 && !done(); i++) await sleep(10)
+}
 
 /** An answer from Sam's session that comes when the test says so. */
 function later() {
@@ -183,10 +187,10 @@ test('talked over while saying he is checking, Alex stops that line, goes on wai
   assert.equal(session.asked.length, 1, 'the question had already gone')
   assert.ok(ws.sent.some(d => typeof d === 'string' && JSON.parse(d).type === 'clear'))
   flux.endTurn('Okay, thanks.')
-  await sleep(150)
+  await until(() => spoken.length === 2)
   assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINE])
   session.answer({ spoken: 'Here is more on the rollout checks.' })
-  await sleep(250) // the "still checking" line is said to its end first
+  await until(() => spoken.length === 3) // the "still checking" line is said to its end first
   assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINE, 'Here is more on the rollout checks.'])
   s.transcript.delete()
 })
