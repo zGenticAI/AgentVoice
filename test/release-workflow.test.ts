@@ -410,6 +410,12 @@ test("docs/development.md's Releasing names the workflow, its environment and th
   }
   // The trusted publisher expires unless it publishes within 2 days of being saved.
   assert.match(releasing, /2 days/)
+  // It allows only `npm stage publish` unless told otherwise, and the workflow runs `npm publish`.
+  assert.match(stepNamed('publish', 'Publish to npm')!, /^npm publish /)
+  assert.match(releasing, /also allow `npm publish`/)
+  // The tarball a re-run of the publish job needs is kept as long as the page says.
+  assert.match(releasing, /within the 7 days its tarball is kept/)
+  assert.match(RELEASE_TEXT, /retention-days: 7\n/)
 })
 
 test('the YAML reader reads what the workflows use, and refuses what it does not take rather than guess', () => {
