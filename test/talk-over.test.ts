@@ -13,7 +13,7 @@ class FakeSocket extends EventEmitter {
   sent: (Buffer | string)[] = []
   send(data: Buffer | string) { this.sent.push(data) }
   close() { this.readyState = 3 }
-  controls() { return this.sent.filter(d => typeof d === 'string').map(d => JSON.parse(d as string)).filter(c => c.type !== 'speaking' && c.type !== 'ready') }
+  controls() { return this.sent.filter(d => typeof d === 'string').map(d => JSON.parse(d as string)).filter(c => c.type !== 'speaking' && c.type !== 'doing' && c.type !== 'ready') }
   kinds() { return this.controls().map(c => c.type) }
   audio() { return this.sent.filter(d => typeof d !== 'string') }
 }
@@ -275,7 +275,7 @@ test('a pause under way when the consent line is due ends first, so the consent 
   s.at(500)
   s.flux.turn('StartOfTurn', 'Uh')
   await settle(80)
-  const sent = s.ws.sent.map(d => (typeof d === 'string' ? JSON.parse(d).type : 'audio')).filter(k => k !== 'speaking' && k !== 'ready')
+  const sent = s.ws.sent.map(d => (typeof d === 'string' ? JSON.parse(d).type : 'audio')).filter(k => k !== 'speaking' && k !== 'doing' && k !== 'ready')
   assert.deepEqual(sent, ['audio', 'pause', 'resume', 'audio'])
   s.session.transcript.delete()
 })

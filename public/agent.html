@@ -36,7 +36,7 @@
 
   footer { display: flex; align-items: center; gap: 16px; font-size: 32px; color: var(--muted); }
   footer::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--rest); flex: none; }
-  .speaking footer { color: var(--ink); }
+  .speaking footer, .attending footer { color: var(--ink); }
   .speaking footer::before { background: var(--voice); }
 </style>
 </head>
@@ -73,6 +73,8 @@
   const name = document.body.dataset.agentName
   const label = {
     listening: name ? 'Listening. Say "' + name + '" to ask a question.' : 'Listening.',
+    thinking: 'Thinking…',
+    'go ahead': 'Go ahead, I\'m listening.',
     speaking: 'Speaking…',
     reconnecting: 'Reconnecting…',
     disconnected: 'Disconnected',
@@ -82,6 +84,7 @@
   function show(s) {
     speaking = s === 'speaking'
     document.body.classList.toggle('speaking', speaking)
+    document.body.classList.toggle('attending', s === 'thinking' || s === 'go ahead')
     stateLine.textContent = label[s] || s
   }
 

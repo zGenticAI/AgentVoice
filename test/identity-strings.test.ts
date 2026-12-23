@@ -11,7 +11,7 @@ import { makeNameRules } from '../src/brain/text.ts'
 import { joinDescription, joinRule, slidesAsk, slidesRule } from '../src/channel/join-rule.ts'
 import { ROOT } from '../src/config.ts'
 import {
-  CHECKING_LINES, FIXED_LINES, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, consentLines, fixedLines, joinChatMessage,
+  CHECKING_LINES, FAILED_LINE, FIXED_LINES, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLOW_LINE, consentLines, fixedLines, joinChatMessage,
 } from '../src/consent.ts'
 import type { AgentName, Names } from '../src/identity.ts'
 import { minutesRequest, minutesSystem } from '../src/minutes.ts'
@@ -62,7 +62,9 @@ test('with the identity npm test pins, the fixed lines are the approved wording 
   assert.equal(PROGRESS_LINE, 'Still checking. One moment.')
   assert.equal(SESSION_OFFLINE_LINE, "I can't reach Sam's notes right now, so I'll pass that question on to Sam.")
   assert.equal(REFUSAL_LINE, "Sorry, I can't help with that one. I'll leave it for Sam.")
-  assert.equal(FIXED_LINES.length, 8)
+  assert.equal(SLOW_LINE, 'One moment.')
+  assert.equal(FAILED_LINE, 'Sorry, something went wrong there. You can ask me again.')
+  assert.equal(FIXED_LINES.length, 10)
   assert.match(joinChatMessage(), /^Alex \(Sam's AI assistant\) has joined\. .* afterwards I send Sam a summary to keep\. .* To stop me, say "Alex, please leave" or remove me\.$/)
   for (const line of [...FIXED_LINES, joinChatMessage()]) assert.doesNotMatch(line, PRONOUNS, line)
 })

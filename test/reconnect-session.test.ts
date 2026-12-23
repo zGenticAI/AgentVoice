@@ -45,9 +45,9 @@ class FakeSocket extends EventEmitter {
   controls() {
     return this.sent.filter(d => typeof d === 'string').map(d => JSON.parse(d as string))
   }
-  /** The controls, without 'speaking' (which the page ignores). */
+  /** The controls, without 'speaking' (which the page ignores) and 'doing' (test/doing.test.ts). */
   kinds() {
-    return this.controls().map(c => c.type).filter(k => k !== 'speaking')
+    return this.controls().map(c => c.type).filter(k => k !== 'speaking' && k !== 'doing')
   }
   audioBytes() {
     return this.sent.reduce((sum, d) => sum + (typeof d === 'string' ? 0 : d.length), 0)

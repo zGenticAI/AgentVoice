@@ -395,6 +395,25 @@ test("the page says 'speaking' while the voice plays, then the link's state whil
   ])
 })
 
+test("under all of those, the page says what the service says Alex is doing, and a new question clears an answer's error", () => {
+  const { sockets, states } = voice()
+  sockets.last.ready()
+  sockets.last.say({ type: 'doing', state: 'thinking' })
+  sockets.last.say({ type: 'error', message: PAGE_ERRORS.answer })
+  sockets.last.say({ type: 'doing', state: '' })
+  assert.deepEqual(states, ['listening', 'thinking', "error: couldn't answer that"], 'the end of the question leaves the error up')
+  sockets.last.say({ type: 'doing', state: 'go ahead' })
+  assert.equal(states.at(-1), 'go ahead')
+  sockets.last.say({ type: 'error', message: PAGE_ERRORS.hearing })
+  sockets.last.say({ type: 'doing', state: 'thinking' })
+  assert.equal(states.at(-1), "error: can't hear the meeting", 'a question is no news of that')
+  sockets.last.say({ type: 'hearing' })
+  assert.equal(states.at(-1), 'thinking')
+  // A connection that comes back says it again, or it is over.
+  sockets.last.drop()
+  assert.equal(states.at(-1), 'reconnecting')
+})
+
 test('an error about an answer goes once the voice plays again', () => {
   const { sockets, states, at } = voice()
   sockets.last.ready()

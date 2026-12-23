@@ -15,6 +15,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 ### Added
 
 - The service's log has a `[timing]` line for each question: how long Deepgram took to end the speaker's turn, Claude to give a first sentence, ElevenLabs to start speaking and your session to answer, and whether Claude's prompt cache was used. Only times, never what was said. See [If Alex is slow](docs/in-a-meeting.md#if-alex-is-slow).
+- The meeting can tell what Alex is doing. Its camera shows "Thinking…" while it works on an answer, and "Go ahead, I'm listening." after just "Alex?" or an answer that ended on a question. When an answer fails, Alex says "Sorry, something went wrong there. You can ask me again."; before, it said nothing. When Claude takes more than 4 seconds to start, it says "One moment." once. Both lines are made once and kept, like the other fixed lines. A bot page of your own gets two new states, `'thinking'` and `'go ahead'` (see [The bot page](docs/make-it-yours.md#the-bot-page)).
 
 ### Changed
 

@@ -73,8 +73,9 @@ const HEARING_LOST = "can't hear the meeting"
 /**
  * Joins the link to the service (createLink) to the player (createPlayer), and tells onState what the page is doing,
  * by what matters most: 'speaking' while the voice plays, then 'reconnecting' or 'disconnected' while the link is down,
- * then the last error the service sent ('error: ' and its fixed words), then 'listening'. Nothing until the service
- * first says 'ready', or the link first fails. send(frame) sends a frame of the meeting's audio, or drops it (false)
+ * then the last error the service sent ('error: ' and its fixed words), then what the service says the assistant is doing
+ * ('thinking' while it answers a question, 'go ahead' while the next thing said goes to it without its name), then
+ * 'listening'. Nothing until the service first says 'ready', or the link first fails. send(frame) sends a frame of the meeting's audio, or drops it (false)
  * while the link is not ready. env goes to createLink.
  */
 export function connectVoice(url, { ctx, output, onState }, env) {
@@ -82,9 +83,10 @@ export function connectVoice(url, { ctx, output, onState }, env) {
   // The link's state while it is down: '' once the service has said 'ready'.
   let down = ''
   let error = ''
+  let doing = ''
   let shown = ''
   function render() {
-    const state = speaking ? 'speaking' : down || (error ? 'error: ' + error : 'listening')
+    const state = speaking ? 'speaking' : down || (error ? 'error: ' + error : doing || 'listening')
     if (state === shown) return
     shown = state
     onState?.(state)
@@ -102,7 +104,12 @@ export function connectVoice(url, { ctx, output, onState }, env) {
     {
       onAudio: data => player.play(data),
       onControl(msg) {
-        if (msg.type === 'ready') down = ''
+        if (msg.type === 'ready') down = doing = '' // it says again what it is doing
+        else if (msg.type === 'doing') {
+          doing = String(msg.state ?? '')
+          // An answer that failed is behind the page once the assistant takes the next question.
+          if (doing && error !== HEARING_LOST) error = ''
+        }
         else if (msg.type === 'clear') player.clear()
         else if (msg.type === 'pause') player.pause()
         else if (msg.type === 'resume') player.resume()

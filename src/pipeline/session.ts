@@ -5,11 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { BriefAdditions } from '../brain/additions.ts'
-import type { Brain } from '../brain/brain.ts'
+import type { Brain, BrainEvent } from '../brain/brain.ts'
 import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import type { GaveUp, LineVerdict, SessionAnswer, SessionBridge, ToSession } from '../bridge.ts'
-import { CHECKING_LINES, type HintPlatform, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES } from '../consent.ts'
+import {
+  CHECKING_LINES, FAILED_LINE, type HintPlatform, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINE,
+} from '../consent.ts'
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
 import { sameSecret } from '../network.ts'
@@ -56,6 +58,8 @@ export interface SessionDeps {
   calledWindowMs?: number
   /** How long Alex waits for the owner's session before saying, once, that it is still checking (ms). */
   progressAfterMs?: number
+  /** How long Claude may take to start an answer before Alex says, once, that it needs a moment (ms). */
+  slowAfterMs?: number
   /** The time (epoch ms) for following what the page has played of Alex's voice: Date.now unless a test passes one. */
   clock?: () => number
   /** How long the page stays paused for someone who started talking over Alex, with no words yet that stop it (ms). */
@@ -118,6 +122,9 @@ const CALLED_WINDOW_MS = 10_000
 // When the owner's session takes longer than this to answer, Alex says it is still checking, so the meeting
 // doesn't think it forgot the question.
 const PROGRESS_AFTER_MS = 15_000
+// When Claude has not given a first sentence by then, Alex says "One moment.", so the meeting knows it heard. Usually it
+// takes one or two seconds; a request that is made again (REPLY_STARTS_MS in src/brain/brain.ts) takes over ten.
+const SLOW_AFTER_MS = 4000
 // A session that can take questions only through its meeting-assistant (Codex; OpenCode before its channel knows the
 // owner's session) says within milliseconds that nobody there is taking them. Alex gives it this long before saying it
 // is checking, so it then says at once that it can't reach the owner's notes, rather than first that it is checking.
@@ -260,6 +267,8 @@ interface OpenQuestion {
   signal: AbortSignal | null
   /** When the page plays its answer, from the first of it to the last sent so far (by the clock). Null before any. */
   sound: { from: number; to: number } | null
+  /** Alex has said that it needs a moment: that is no part of the answer, so sound leaves it out. */
+  slow?: boolean
   timer: AnswerTimer
 }
 
@@ -368,7 +377,10 @@ export class MeetingSession {
   private lastSaid = ''
   // Until when (epoch ms) the next thing said goes to Alex without the name: after Alex ended an answer
   // on a question, or someone said just "Alex?". 0 when no window is open.
-  private awaitingUntil = 0
+  private awaitingEnds = 0
+  // What the bot page was last told Alex is doing (see showDoing), and the timer that ends 'go ahead' with its window.
+  private doingShown = ''
+  private goAheadTimer: NodeJS.Timeout | null = null
   // Which window awaitingUntil is for: the reply to a question Alex ended on, or the line after a call. Only for
   // why_not_answered.
   private windowKind: 'reply' | 'called' = 'called'
@@ -711,6 +723,8 @@ export class MeetingSession {
     this.control({ type: 'ready', sampleRate: SAMPLE_RATE, rejoin: this.rejoin })
     // Either way: a 'hearing' lost in the drop would leave the page showing "can't hear the meeting" for good.
     this.control(this.deaf ? { type: 'error', message: PAGE_ERRORS.hearing } : { type: 'hearing' })
+    this.doingShown = ''
+    this.showDoing()
     if (this.clearOnReturn) {
       this.clearOnReturn = false
       this.clearPage()
@@ -916,6 +930,32 @@ export class MeetingSession {
     if (said) this.additions.add(`${identity.owner}'s session answered "${question}": ${said}`)
   }
 
+  /** Until when the next line goes to Alex without the name (see awaitingEnds). The page shows it. */
+  private get awaitingUntil(): number {
+    return this.awaitingEnds
+  }
+
+  private set awaitingUntil(until: number) {
+    this.awaitingEnds = until
+    this.showDoing()
+  }
+
+  /**
+   * Tells the page, which the meeting sees, what Alex is doing when it is not speaking: 'thinking' while it answers a
+   * question, 'go ahead' while the next line goes to it without the name, or ''. Only when that changes.
+   */
+  private showDoing(): void {
+    if (this.goAheadTimer) clearTimeout(this.goAheadTimer)
+    this.goAheadTimer = null
+    const left = this.awaitingEnds - Date.now()
+    const over = this.ended || this.leaving
+    const doing = over ? '' : this.answeringNow() ? 'thinking' : left > 0 ? 'go ahead' : ''
+    if (doing === 'go ahead') this.goAheadTimer = setTimeout(() => this.showDoing(), left + 1).unref()
+    if (doing === this.doingShown) return
+    this.doingShown = doing
+    this.control({ type: 'doing', state: doing })
+  }
+
   private control(msg: object): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
   }
@@ -1001,7 +1041,7 @@ export class MeetingSession {
       verdict(how)
       const { question } = follows
       question.verdict.outcome = 'answering'
-      return this.take({ ...question, added: question.added + 1, at: this.clock(), signal: null, sound: null, timer: new AnswerTimer(turnEnd) })
+      return this.take({ ...question, added: question.added + 1, at: this.clock(), signal: null, sound: null, slow: false, timer: new AnswerTimer(turnEnd) })
     }
     // A question said in two goes, only one for Alex once both are heard: "Alex, about the budget" ... "how much is left?",
     // or "What's the timeline?" ... "Alex?".
@@ -1070,11 +1110,13 @@ export class MeetingSession {
       question.signal = signal
       this.question = question
       question.timer.mark('started')
+      let failed: { err: unknown } | null = null
       try {
         await this.answer(question, signal, heard)
       } catch (err) {
-        if (!signal.aborted) heard.outcome = 'failed'
-        throw err
+        if (signal.aborted) throw err
+        heard.outcome = 'failed'
+        failed = { err }
       } finally {
         // Not once the next line took it with it, or it is being answered again: its verdict follows that one now.
         const again = this.question !== question && this.question?.verdict === heard
@@ -1082,11 +1124,12 @@ export class MeetingSession {
           if (signal.aborted) heard.outcome = 'cut_off'
           else if (heard.outcome === 'answering') heard.outcome = 'nothing'
         }
-        // Nothing was said (it failed, or Claude had nothing to say), and nothing will be: the next line is a new one.
-        if (!signal.aborted && !question.sound && this.question === question) this.question = null
+        // It failed, or Claude had nothing to say, and nothing more of it will be: the next line is a new one.
+        if (!signal.aborted && (failed || !question.sound) && this.question === question) this.question = null
         // Times and what came of it: never what was said.
         if (!this.leaving) console.log(`[timing] ${question.timer.line(again ? 'cut_off' : heard.outcome)}`)
       }
+      if (failed) return this.turnFailed(failed.err, signal)
       // An answer that ends on a question hands the turn back, so the reply needn't say "Alex". Not when
       // someone talked over it: they have moved on.
       if (!signal.aborted && endsOnQuestion(this.lastSaid)) {
@@ -1160,6 +1203,7 @@ export class MeetingSession {
     this.untaken = null
     this.talk = null
     this.freeVoice()
+    this.showDoing()
   }
 
   /** For the timing log: how long after its last new word a turn ended, and what ended it. */
@@ -1211,14 +1255,61 @@ export class MeetingSession {
     // A question's own turn sets it again as it starts (take).
     this.question = null
     try {
-      await work(turn.signal)
+      const working = work(turn.signal)
+      this.showDoing()
+      await working
     } catch (err) {
-      if (!turn.signal.aborted) {
-        console.error('[turn]', (err as Error).message)
-        this.control({ type: 'error', message: PAGE_ERRORS.answer })
-      }
+      if (!turn.signal.aborted) this.showFailed(err)
     } finally {
       if (this.turn === turn) this.turn = null
+      this.showDoing()
+    }
+  }
+
+  /** A turn failed: the error goes to the log, and the page says only that Alex couldn't answer. */
+  private showFailed(err: unknown): void {
+    console.error('[turn]', (err as Error).message)
+    this.control({ type: 'error', message: PAGE_ERRORS.answer })
+  }
+
+  /**
+   * An answer failed. Alex says so, so nobody waits for it: a kept line, which plays even when ElevenLabs is what
+   * failed. The page shows it too, until Alex's voice plays. Not over someone who is talking.
+   */
+  private async turnFailed(err: unknown, signal: AbortSignal): Promise<void> {
+    this.showFailed(err)
+    while (this.voiceHeld && !signal.aborted) await this.voiceFree(signal)
+    if (signal.aborted) return
+    try {
+      await this.say(FAILED_LINE, signal)
+    } catch (again) {
+      if (!signal.aborted) console.error('[turn] could not say that the answer failed:', (again as Error).message)
+    }
+  }
+
+  /**
+   * What the brain gives for a question, as it comes. When the first of it takes longer than slowAfterMs, Alex says once
+   * that it needs a moment. Not over someone who is talking.
+   */
+  private async *unlessSlow(events: AsyncIterable<BrainEvent>, question: OpenQuestion, signal: AbortSignal): AsyncGenerator<BrainEvent> {
+    const from = events[Symbol.asyncIterator]()
+    try {
+      let next = from.next()
+      // Awaited below: one that fails while Alex says the line must not count as unhandled.
+      next.catch(() => {})
+      let timer: NodeJS.Timeout | undefined
+      const slow = new Promise<'slow'>(resolve => (timer = setTimeout(() => resolve('slow'), this.deps.slowAfterMs ?? SLOW_AFTER_MS)))
+      const first = await Promise.race([next, slow]).finally(() => clearTimeout(timer))
+      if (first === 'slow' && !signal.aborted && !this.roomTurnOpen && !this.voiceHeld && this.attached()) {
+        question.slow = true
+        await this.sayChecking(SLOW_LINE, signal, 'slow')
+      }
+      for (let event = await next; !event.done; event = await next) {
+        yield event.value
+        next = from.next()
+      }
+    } finally {
+      await from.return?.()
     }
   }
 
@@ -1237,7 +1328,7 @@ export class MeetingSession {
       signal,
       ...slides,
     })
-    for await (const event of events) {
+    for await (const event of this.unlessSlow(events, question, signal)) {
       if (signal.aborted) return
       timer.mark('to_say')
       if (event.kind === 'say') {
@@ -1336,8 +1427,8 @@ export class MeetingSession {
     this.speaking = true
     this.control({ type: 'speaking', on: true })
     const either = stop ? AbortSignal.any([signal, stop]) : signal
-    // The question this line answers, if any.
-    const question = this.question?.signal === signal ? this.question : null
+    // The question this line answers, if any: "One moment." is no answer.
+    const question = this.question?.signal === signal && text !== SLOW_LINE ? this.question : null
     try {
       let skipped = false
       let started = false
@@ -1382,11 +1473,11 @@ export class MeetingSession {
   }
 
   /**
-   * Says that Alex is checking, or still checking. Talking over it stops the line and nothing else: the owner's session
-   * still has the question. Nor does a line that fails to play (ElevenLabs busy, the line not kept yet) lose the answer
+   * Says that Alex is checking, still checking, or needs a moment. Talking over it stops the line and nothing else: the
+   * question stays with the owner's session, or with Claude. Nor does a line that fails to play (ElevenLabs busy, the line not kept yet) lose the answer
    * already on its way.
    */
-  private async sayChecking(text: string, signal: AbortSignal, which: 'checking' | 'progress'): Promise<void> {
+  private async sayChecking(text: string, signal: AbortSignal, which: 'checking' | 'progress' | 'slow'): Promise<void> {
     const checking = new AbortController()
     this.checking = checking
     try {
@@ -1613,9 +1704,9 @@ export class MeetingSession {
   private talkedOver(): void {
     this.watching = false
     if (!this.audible() && !this.turn) return this.dropPause()
-    // Over "let me check", or while Alex checks: the line stops, and the question stays with the owner's session, as it
-    // does for talk between the two lines. Its answer waits for them to finish.
-    if (this.withSession()) {
+    // Over "let me check" or "One moment.", or while Alex checks: the line stops, and the question stays with the owner's
+    // session or with Claude, as it does for talk between the two lines. Its answer waits for them to finish.
+    if (this.withSession() || (this.silent() && this.question!.slow)) {
       this.clearPage()
       this.checking?.abort()
       this.holdVoice()
@@ -1823,6 +1914,8 @@ export class MeetingSession {
     this.verdicts.clear()
     this.stopWaiting()
     // Nothing more goes to the page, a resume included.
+    if (this.goAheadTimer) clearTimeout(this.goAheadTimer)
+    this.goAheadTimer = null
     this.watching = false
     this.dropPause()
     // The page has gone, or goes now: what it had not played of Alex's voice was not heard (a paused page, nothing

@@ -20,6 +20,10 @@ export interface ConsentLines {
   offline: string
   /** Said when Claude declines to answer. */
   refusal: string
+  /** Said once when Claude is slow to start an answer. */
+  slow: string
+  /** Said when an answer failed (Claude or ElevenLabs), before or partway through it. */
+  failed: string
 }
 
 /** The fixed lines for this assistant and owner. They name the owner, never with a pronoun, so none needs setting. */
@@ -42,6 +46,8 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     progress: 'Still checking. One moment.',
     offline: `I can't reach ${owner}'s notes right now, so I'll pass that question on to ${owner}.`,
     refusal: `Sorry, I can't help with that one. I'll leave it for ${owner}.`,
+    slow: 'One moment.',
+    failed: 'Sorry, something went wrong there. You can ask me again.',
   }
 }
 
@@ -170,7 +176,7 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal]
+  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal, lines.slow, lines.failed]
 }
 
 // The lines for the assistant this process is.
@@ -183,6 +189,8 @@ export const CHECKING_LINE = CHECKING_LINES[0]
 export const PROGRESS_LINE = LINES.progress
 export const SESSION_OFFLINE_LINE = LINES.offline
 export const REFUSAL_LINE = LINES.refusal
+export const SLOW_LINE = LINES.slow
+export const FAILED_LINE = LINES.failed
 export const FIXED_LINES: readonly string[] = fixedLines(LINES)
 
 // The lines of a meeting with slides, for the assistant this process is.
