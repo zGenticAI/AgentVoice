@@ -2,6 +2,7 @@
 // Questions that need the owner's work context are handed to the owner's coding session instead.
 import Anthropic from '@anthropic-ai/sdk'
 import { config } from '../config.ts'
+import { liveFetch } from '../live-fetch.ts'
 import { type Names, identity } from '../identity.ts'
 import { DEFAULT_HAND_OFF, type OwnerProfile, PROFILE, inlineList, paragraph } from '../profile.ts'
 import { CUT_OFF } from '../pipeline/playback.ts'
@@ -178,9 +179,15 @@ const IN_PARTS =
   'It was said in more than one go. The later part may finish the question, ask you another one, or be people talking to each other. ' +
   'Answer everything in it that you were asked, in one reply, and nothing that was meant for someone else.'
 
+/**
+ * How long Claude may take to begin its reply (ms) before the request is made again, on a new connection (the SDK tries
+ * twice more). It usually takes about a second; the SDK's own limit is 10 minutes, far longer than a meeting would wait.
+ */
+export const REPLY_STARTS_MS = 10_000
+
 export class Brain {
   /** A test can pass a fake client, to see the request without the network. */
-  constructor(private client: Pick<Anthropic, 'messages'> = new Anthropic()) {}
+  constructor(private client: Pick<Anthropic, 'messages'> = new Anthropic({ fetch: liveFetch })) {}
 
   /**
    * additions: what the owner's session added during this meeting, as BriefAdditions.text() gives it. slides: in a
@@ -202,10 +209,13 @@ export class Brain {
     if (opts.brief.trim()) system.push({ type: 'text', text: `${BRIEF_HEADING}\n${opts.brief.trim()}` })
     // The slides' outline is the same all meeting: cached with the rules and the brief, before the additions.
     if (opts.slides) system.push({ type: 'text', text: slidesBlock(opts.slides, identity) })
-    system[system.length - 1].cache_control = { type: 'ephemeral' }
+    // For an hour, not the usual 5 minutes: questions in a meeting often come further apart than that. Each use starts
+    // the hour again.
+    system[system.length - 1].cache_control = { type: 'ephemeral', ttl: '1h' }
     const onScreen = opts.slides?.current ? `${slideSection(opts.slides.current, identity.owner)}\n\n` : ''
     // A block of its own after the brief, cached on its own: the additions change during the meeting,
-    // and each change must not cost the cached rules and brief before them.
+    // and each change must not cost the cached rules and brief before them. Only for 5 minutes: keeping something for an
+    // hour costs more, and these are written again with each change.
     const additions = opts.additions?.trim()
     if (additions) system.push({ type: 'text', text: `${ADDITIONS_HEADING}\n${additions}`, cache_control: { type: 'ephemeral' } })
 
@@ -228,7 +238,7 @@ export class Brain {
           },
         ],
       },
-      { signal: opts.signal },
+      { signal: opts.signal, timeout: REPLY_STARTS_MS },
     )
 
     const splitter = new SentenceSplitter()

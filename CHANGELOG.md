@@ -18,6 +18,11 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 ### Changed
 
+- Answers can start sooner, and survive more failures:
+  - Connections to Claude and ElevenLabs stay open for up to 5 minutes between questions. Before, they closed after about 4 seconds, so nearly every question began by connecting again. This adds a dependency, `undici` (the library Node's own `fetch` is made from; it has no dependencies of its own). With `NODE_USE_ENV_PROXY=1`, Node's own `fetch` is used as before.
+  - Claude keeps the rules, the brief and the slides' outline in its prompt cache for an hour, not 5 minutes, so a question after a longer gap no longer waits for them to be read again. Storing them costs twice the usual input price instead of 1.25 times, so a meeting with questions always less than 5 minutes apart costs slightly more, and one with longer gaps usually less.
+  - When ElevenLabs is busy, fails or drops the connection before any sound came, or sends none in 5 seconds, the voice is asked for once more. Before, that sentence and the rest of the answer were lost. A wrong key or no credit left is still reported at once.
+  - A request to Claude that gets no reply in 10 seconds is made again. Before, Alex could wait up to 10 minutes.
 - Fewer questions are missed:
   - A question with a pause in it ("Alex, can you tell us" ... "what the timeline is?") is answered as one. Before, Alex answered the first half and ignored the rest, which has no name in it. The name can also come in the second half ("What's the timeline?" ... "Alex?").
   - Two questions close together are both answered. Before, the second took the place of the first, also for questions asked during the consent line.

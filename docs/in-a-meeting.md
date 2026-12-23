@@ -94,6 +94,7 @@ The service's log has one line for each question, once Alex has dealt with it:
 - **Claude** is the time to the first whole sentence, which is when Alex can start to speak. **voice** is ElevenLabs's time for the first of it.
 - **waited for someone talking** and **waited for the consent line** are Alex holding back on purpose.
 - **the owner's session answered at ...** is on a question handed to your coding session, usually the slowest kind. What the brief already says never goes there, so a fuller brief is the best cure.
-- **prompt cache miss** on most lines means the questions come more than 5 minutes apart, and Claude reads the brief afresh each time.
+- **prompt cache miss** means Claude read the rules, the brief and any slides afresh. That is normal for the first question of a meeting, after an hour with none, and after the brief changes. On most lines, it means something is wrong.
+- A `[tts]` line ending in "trying once more" just before it means ElevenLabs failed or was too slow, and the voice was asked for again. That time is counted in **voice**.
 
 The first word is what came of the question, as `why_not_answered` has it: `joined` was read with the line after it, which has a line of its own.

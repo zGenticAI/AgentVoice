@@ -228,7 +228,7 @@ test("package.json's scripts are 0.2.0's, with AGENTVOICE_HOME cleared for the t
 test("package.json's runtime dependencies are exact versions, each the one package-lock.json installs, so npm users run what a clone tested", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'))
-  assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['@anthropic-ai/sdk', '@modelcontextprotocol/sdk', 'dotenv', 'pdfjs-dist', 'tsx', 'ws'])
+  assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['@anthropic-ai/sdk', '@modelcontextprotocol/sdk', 'dotenv', 'pdfjs-dist', 'tsx', 'undici', 'ws'])
   for (const [name, version] of Object.entries(pkg.dependencies)) {
     assert.match(version as string, /^\d+\.\d+\.\d+$/, name)
     assert.equal(lock.packages[`node_modules/${name}`].version, version, `${name}: the version the lock installs`)

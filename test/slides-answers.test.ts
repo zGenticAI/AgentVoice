@@ -75,7 +75,7 @@ test('the slides go in a cached block after the brief and before the additions, 
       'While you present, answer in at most three short sentences; the presentation resumes after your answer. ' +
       'You can\'t change slides yourself: people say "Alex, next slide" or "Alex, go to slide N".',
   )
-  assert.deepEqual(system[2].cache_control, { type: 'ephemeral' })
+  assert.deepEqual(system[2].cache_control, { type: 'ephemeral', ttl: '1h' })
   assert.equal(system[3].text, `${ADDITIONS_HEADING}\n- The pilot starts in March.`)
   assert.deepEqual(system[3].cache_control, { type: 'ephemeral' })
   const user = requests[0].messages[0].content
@@ -100,7 +100,7 @@ test('without slides the request is exactly as before; with no slide on screen, 
   await ask(brain, { brief: 'Meeting with Bob.' })
   await ask(brain, { brief: 'Meeting with Bob.', slides: { ...SLIDES, current: null } })
   assert.equal(requests[0].system.length, 2)
-  assert.deepEqual(requests[0].system[1].cache_control, { type: 'ephemeral' })
+  assert.deepEqual(requests[0].system[1].cache_control, { type: 'ephemeral', ttl: '1h' })
   assert.doesNotMatch(JSON.stringify(requests[0]), /slides|slide_text|On screen/i)
   assert.equal(
     requests[0].messages[0].content,
@@ -123,7 +123,7 @@ test('before the presentation starts, the block says it has not, and which words
       'You can\'t start it by answering: people say "Alex, start the presentation" to start it.',
   )
   assert.doesNotMatch(block.split('\n</slides>\n')[0], /not started|start the presentation/, 'not in the block labelled content')
-  assert.deepEqual(requests[0].system[1].cache_control, { type: 'ephemeral' })
+  assert.deepEqual(requests[0].system[1].cache_control, { type: 'ephemeral', ttl: '1h' })
   // Another name: the words that start it are said with that name.
   const nova = slidesBlock({ outline: SLIDES.outline, notStarted: true }, { name: 'Nova', owner: 'Sam' })
   assert.match(nova, /people say "Nova, start the presentation" to start it\.$/)
