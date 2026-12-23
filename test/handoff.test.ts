@@ -74,6 +74,10 @@ function setup(opts: {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const settle = () => sleep(30)
+/** Waits until something has happened, however slow the machine's timers are. What it waited for is asserted after. */
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 300 && !done(); i++) await sleep(10)
+}
 
 /** An answer from Sam's session that comes when the test says so. */
 function later() {
@@ -167,7 +171,7 @@ test('no "still checking" line once a new question has stopped the turn that was
   s.transcript.delete()
 })
 
-test('no "still checking" line when Alex was talked over while saying he is checking', async () => {
+test('talked over while saying he is checking, Alex stops that line, goes on waiting, and says the answer', async () => {
   const session = later()
   const slow = async function* (_text: string, signal?: AbortSignal) {
     for (let i = 0; i < 20 && !signal?.aborted; i++) {
@@ -182,10 +186,12 @@ test('no "still checking" line when Alex was talked over while saying he is chec
   await sleep(150)
   assert.equal(session.asked.length, 1, 'the question had already gone')
   assert.ok(ws.sent.some(d => typeof d === 'string' && JSON.parse(d).type === 'clear'))
-  assert.deepEqual(spoken, [CHECKING_LINES[0]])
+  flux.endTurn('Okay, thanks.')
+  await until(() => spoken.length === 2)
+  assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINE])
   session.answer({ spoken: 'Here is more on the rollout checks.' })
-  await settle()
-  assert.deepEqual(spoken, [CHECKING_LINES[0]])
+  await until(() => spoken.length === 3) // the "still checking" line is said to its end first
+  assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINE, 'Here is more on the rollout checks.'])
   s.transcript.delete()
 })
 
@@ -244,7 +250,6 @@ const slowly = async function* (_text: string, signal?: AbortSignal) {
 }
 
 const movedOn: [string, (s: ReturnType<typeof setup>, sessions: Set<MeetingSession>) => void, { kept: boolean; note?: string }][] = [
-  ['Alex is talked over', s => s.flux.startTurn(), { kept: true }],
   ['someone says "Alex, never mind"', s => s.flux.endTurn('Alex, never mind.'), { kept: true }],
   ['someone asks Alex something else', s => s.flux.endTurn('Alex, what time is it?'), { kept: true }],
   ['someone asks Alex to leave', s => s.flux.endTurn('Alex, please leave.'), { kept: false, note: 'Alex has been asked to leave this meeting' }],

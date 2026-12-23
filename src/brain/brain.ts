@@ -170,6 +170,14 @@ export function slideSection(current: NonNullable<SlidesForBrain['current']>, ow
   return capped(parts.join('\n'), SLIDE_SECTION_CHARS)
 }
 
+/**
+ * After a question said in more than one go: a pause split it, a second question came before the first was answered, or
+ * someone else spoke straight after it. Speech recognition doesn't say who spoke, so Claude reads which it was.
+ */
+const IN_PARTS =
+  'It was said in more than one go. The later part may finish the question, ask you another one, or be people talking to each other. ' +
+  'Answer everything in it that you were asked, in one reply, and nothing that was meant for someone else.'
+
 export class Brain {
   /** A test can pass a fake client, to see the request without the network. */
   constructor(private client: Pick<Anthropic, 'messages'> = new Anthropic()) {}
@@ -177,7 +185,8 @@ export class Brain {
   /**
    * additions: what the owner's session added during this meeting, as BriefAdditions.text() gives it. slides: in a
    * meeting with slides only, what it presents (the outline goes in a cached block after the brief, the slide on screen
-   * into the request). Without them, the request is exactly what it always was.
+   * into the request). inParts: latest is more than one line, said one straight after the other. Without them, the
+   * request is exactly what it always was. timing: told when Claude's first words come, and whether it used the cache.
    */
   async *respond(opts: {
     transcript: string
@@ -185,6 +194,8 @@ export class Brain {
     brief: string
     additions?: string
     slides?: SlidesForBrain
+    inParts?: boolean
+    timing?: { firstWords(): void; cached(hit: boolean): void }
     signal: AbortSignal
   }): AsyncGenerator<BrainEvent> {
     const system: Anthropic.TextBlockParam[] = [{ type: 'text', text: SYSTEM }]
@@ -213,7 +224,7 @@ export class Brain {
             content:
               `Meeting transcript so far, most recent last:\n<transcript>\n${opts.transcript}\n</transcript>\n\n` +
               onScreen +
-              `The latest line addressed you:\n<latest>${opts.latest}</latest>\n\nReply now.`,
+              `The latest line addressed you:\n<latest>${opts.latest}</latest>\n\n${opts.inParts ? `${IN_PARTS}\n\n` : ''}Reply now.`,
           },
         ],
       },
@@ -222,7 +233,10 @@ export class Brain {
 
     const splitter = new SentenceSplitter()
     const sentences: string[] = []
-    stream.on('text', delta => sentences.push(...splitter.push(delta)))
+    stream.on('text', delta => {
+      opts.timing?.firstWords()
+      sentences.push(...splitter.push(delta))
+    })
 
     // Drain sentences as they complete, so speech starts before Claude finishes.
     const done = stream.finalMessage()
@@ -235,6 +249,8 @@ export class Brain {
     while (sentences.length) yield { kind: 'say', text: sentences.shift()! }
 
     const message = await done
+    const read = message.usage?.cache_read_input_tokens
+    if (typeof read === 'number') opts.timing?.cached(read > 0)
     for (const text of splitter.flush()) yield { kind: 'say', text }
 
     if (message.stop_reason === 'refusal') {

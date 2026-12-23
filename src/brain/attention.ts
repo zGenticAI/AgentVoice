@@ -25,7 +25,12 @@
 // - Or the name ends the sentence after a comma ("So what do you think, Alex?"), or sits in it set off by commas
 //   ("Before we start, Alex, introduce yourself."). A name in the middle with no comma after it is talked about:
 //   "By the way, Alex is recording this, is that OK?". So is Alex introduced between commas: "Alex, Sam's
-//   assistant, is recording this, is that OK?", "Alex, the AI, is listening. Shall we start?".
+//   assistant, is recording this, is that OK?", "Alex, the AI, is listening. Shall we start?". But a question straight
+//   after the name and a comma before it is to Alex: "Moving on to pricing, Alex can you give us the numbers?".
+// - Or the name ends a question that is whole without it, with its question mark and no comma: "Can you hear me Alex?",
+//   "So what is the plan Alex?". Not "Did you try Alex?" or "Who is the new Alex?" (closesQuestion).
+// - "Could Alex summarise that for us?" asks Alex, in the third person: only with a verb for saying something, since "Can
+//   Alex join tomorrow?" is about it. "I have a question for Alex." is a call, like "Alex, I have a question.".
 // - Asking is: a question mark; a question word ("what", "how", but not "what a great answer"); a word like
 //   "can", "is" or "did" followed by who or what it asks about ("can you", "is it", "did we"); a request verb
 //   ("tell", "check", "summarise"); "please" with a request; "you" in a question shape ("your thoughts", "you there",
@@ -77,7 +82,8 @@
 //   ready" reads like "alex is the best".
 // - A name at the end with no comma before it counts only after "think", "say" and the like ("what do you
 //   think alex"). Otherwise it is usually the object of the sentence ("did you try Alex", "ping Alex"),
-//   so "whats the timeline alex" stays quiet. With the comma ("What's the timeline, Alex?") it counts.
+//   so "whats the timeline alex" stays quiet. With the comma ("What's the timeline, Alex?") it counts, and with the
+//   question mark alone when the question is whole without the name (see the rules above).
 // - A capitalised word after the last comma is taken as someone else's name ("Alex, what do you think, Sarah?"),
 //   so "Alex, what about the other one, Globex?" is missed. So is a capitalised word on its own after thanks or a
 //   greeting ("Thanks Alex, Sarah?"), so "Thanks Alex, Okta?" is missed; "Alex, Okta?" asks. Unpunctuated, nothing
@@ -247,11 +253,21 @@ for (const leads of LEAD_INS.values()) leads.sort((a, b) => b[0].length - a[0].l
 // Verbs that start a request: "Alex, tell us about the project", "alex check that". A closed list on purpose:
 // guessing at what looks like a verb makes Alex answer remarks.
 const REQUESTS = new Set([
-  'add', 'answer', 'break', 'brief', 'calculate', 'check', 'clarify', 'compare', 'confirm', 'continue', 'define', 'describe',
-  'draft', 'elaborate', 'estimate', 'expand', 'explain', 'find', 'give', 'go', 'help', 'introduce', 'list', 'look', 'note',
-  'outline', 'pull', 'quote', 'read', 'recap', 'remember', 'remind', 'repeat', 'review', 'run', 'say', 'share',
+  'add', 'analyse', 'analyze', 'answer', 'break', 'brief', 'bring', 'calculate', 'check', 'clarify', 'compare', 'confirm', 'continue',
+  'create', 'define', 'describe', 'draft', 'elaborate', 'estimate', 'expand', 'explain', 'find', 'generate', 'give', 'go', 'help',
+  'introduce', 'list', 'look', 'note', 'outline', 'prepare', 'provide', 'pull', 'quote', 'read', 'recap', 'remember', 'remind',
+  'repeat', 'review', 'run', 'say', 'schedule', 'send', 'share',
   'show', 'spell', 'start', 'suggest', 'sum', 'summarise', 'summarize', 'take', 'talk', 'tell', 'translate', 'walk', 'write',
 ])
+
+// Requests whose first word alone could start a remark ("let me see", "get well soon", "open question", "we need to move
+// on"), so they count only with what follows. Not after a greeting or thanks: "Thanks Alex, let us know." is a goodbye.
+const REQUEST_PHRASES = new RegExp(`^ (?:${[
+  'let (?:me|us) know', 'get (?:me|us) ', 'update (?:me|us|everyone|everybody|the)', 'open (?:the|up the)', 'put together',
+  'set (?:out|up) (?:the|a|an|our|your)', 'speak (?:up|louder|slower|more|a (?:bit|little))',
+  "(?:i|we) need (?:the|an?|some|your) ", "(?:i|we)(?:'?d| would) like (?:the|an?|some|your) ",
+  "let'?s (?:hear|have|get) your",
+].join('|')})`)
 
 // Words that open a question. Contractions are here because people say "what's" far more than "what is",
 // and speech recognition may drop the apostrophe.
@@ -446,6 +462,36 @@ const DETERMINERS = new Set([
 // The only verbs after which a name at the end counts with no comma: nobody thinks or recommends a person,
 // so "what do you think alex" can only be said to Alex.
 const OPINIONS = new Set(['think', 'reckon', 'feel', 'suggest', 'recommend', 'advise', 'say'])
+
+// "Could Alex summarise that for us?": asked about in the third person, but only Alex can do it. Only with a verb for
+// saying something: "Can Alex join tomorrow?" and "Can Alex see this?" are about Alex.
+const THIRD_PERSON = new Set(['can', 'could', 'would', 'will'])
+const SAY_VERBS = new Set([
+  'answer', 'clarify', 'confirm', 'describe', 'elaborate', 'explain', 'give', 'recap', 'remind', 'repeat', 'summarise', 'summarize',
+  'tell', 'walk',
+])
+// "I have a question for Alex.", "Quick question for Alex": the question is coming, and it is Alex's.
+const QUESTION_FOR = new RegExp(` (?:(?:i|we) (?:have|had|got)|(?:i|we)'?ve got|here'?s|quick|one|another|next|my) (?:\\S+ ){0,4}?questions? (?:is )?for $`)
+
+// A name that ends a question with no comma is said to Alex when it can't be what the sentence is about: "Can you hear
+// me Alex?", "So what is the plan Alex?", but not "Did you try Alex?" or "Who is the new Alex?". So the words before it
+// have to close the question on their own: an object pronoun, or a thing with its "the" or "our".
+const CLOSING_PRONOUNS = new Set(['me', 'us', 'it'])
+// After these, a pronoun and a name go together: "Can you give me Alex?", "Can you call me Alex?", "Is it Alex?".
+const TAKES_A_NAME = new Set([
+  'give', 'get', 'send', 'show', 'find', 'call', 'name', 'pass', 'lend', 'leave', 'bring', 'hand', 'is', 'was', "isn't", "wasn't",
+])
+const NAMES_A_THING = new Set(['the', 'our', 'your', 'my', 'their', 'this', 'that'])
+// "The new Alex", "our friend Alex", "the team behind Alex": the name belongs to what comes before it.
+const NOT_A_THING = new Set([
+  'new', 'old', 'real', 'other', 'same', 'actual', 'famous', 'next', 'wrong', 'right', 'only', 'first', 'second', 'last', 'great',
+  'good', 'best', 'poor', 'young', 'original', 'current', 'former', 'whole', 'entire', 'and', 'or', 'like', 'named', 'called', 'about',
+  'with', 'for', 'from', 'to', 'of', 'behind', 'by', 'than', 'as', 'at', 'on', 'in', 'is', 'was', 'are', 'were', 'did', 'does', 'do',
+  'has', 'have', 'had', 'we', 'you', 'they', 'i', 'he', 'she', 'call', 'ask', 'asked', 'tell', 'told', 'give', 'gave', 'use', 'used',
+  'try', 'tried', 'invite', 'invited', 'add', 'added', 'ping', 'email', 'not', 'just', 'mr', 'ms', 'mrs', 'doctor', 'dr',
+  'assistant', 'ai', 'bot', 'agent', 'friend', 'colleague', 'teammate', 'guy', 'manager', 'boss', 'engineer', 'developer', 'designer',
+  'client', 'customer', 'partner', 'intern', 'consultant', 'contact', 'speaker', 'host', 'one',
+])
 
 interface Word {
   /** The word in lower case, with curly apostrophes made straight. */
@@ -813,6 +859,7 @@ function asks(said: Word[], question: boolean, named: boolean, room = false, gre
   const asking = (QUESTION_WORDS.has(first) && !(first === 'what' && (second === 'a' || second === 'an'))) || inQuestionOrder(said)
   if (named && (asking || youAsks(said) || (ANY.has(first) && !greeted))) return true
   if (greeted) return false
+  if (REQUEST_PHRASES.test(line)) return true
   if (/ (?:(?:can|could|would|will) you|go ahead|over to you|your turn)\b/.test(line)) return true
   // "Alex, the numbers please": "please" later on, with a request rather than "stop" after it.
   const please = said.findIndex(w => w.text === 'please')
@@ -936,6 +983,25 @@ function introduces(rest: Word[]): boolean {
   return clauseEnd < 0 || !rest[clauseEnd].after.includes('?')
 }
 
+/**
+ * True when these words, up to a name that ends the question with no comma, are a whole question on their own, so the
+ * name is who it is said to: "can you hear me", "so what is the plan", "how much is the enterprise tier".
+ */
+function closesQuestion(before: Word[]): boolean {
+  const said = before.slice(opening(before).end)
+  if (said.length < 3 || said.some(w => /[.!?]/.test(w.after))) return false
+  const [first, second] = said.map(w => w.text)
+  const toYou = second === 'you' && inQuestionOrder(said)
+  if (!toYou && !(QUESTION_WORDS.has(first) && !['who', 'whos', "who's", 'whose', 'whom'].includes(first))) return false
+  const last = said.length - 1
+  if (CLOSING_PRONOUNS.has(said[last].text)) return toYou && !TAKES_A_NAME.has(said[last - 1].text)
+  // The thing, two or three words with its "the": none of them one the name could belong to.
+  for (let i = last - 1; i >= Math.max(1, last - 3); i--) {
+    if (NAMES_A_THING.has(said[i].text)) return !said.slice(i + 1).some(w => NOT_A_THING.has(w.text) || /^\p{Lu}\p{Ll}/u.test(w.raw))
+  }
+  return false
+}
+
 /** How the name at this position in the sentence is used. */
 function nameUse(sentence: Word[], at: number): Use {
   const name = sentence[at]
@@ -984,6 +1050,17 @@ function nameUse(sentence: Word[], at: number): Use {
   // "So what do you think, Alex?", "Before we start, Alex, introduce yourself.". In "By the way, Alex is recording
   // this", it is talked about. With no comma, a name at the end counts only after "think" and the like.
   const previous = before[before.length - 1]
+  if (rest.length === 0) {
+    if (question && closesQuestion(before)) return { how: 'asked', carries: false }
+    if (!question && QUESTION_FOR.test(textOf(before))) return { how: 'called', carries: true }
+  }
+  // "Moving on to the pricing, Alex can you give us the numbers?": a pause, the name, and a question to "you".
+  if (/[,;—–]/.test(previous.after) && rest[1]?.text === 'you' && inQuestionOrder(rest) && asks(rest, question, true)) {
+    return { how: 'asked', carries: false }
+  }
+  if (question && before.length === opening(before).end + 1 && THIRD_PERSON.has(previous.text) && SAY_VERBS.has(rest[0]?.text)) {
+    return { how: 'asked', carries: false }
+  }
   if ((previous.after.includes(',') && (setOff || rest.length === 0)) || (rest.length === 0 && OPINIONS.has(previous.text))) {
     if (rest.length > 0) {
       const post = opening(rest)
@@ -1118,6 +1195,45 @@ function wordsThatCountOf(text: string, sets: NameSets, partial: boolean): numbe
 }
 
 /**
+ * What a line is that came straight after one Alex is about to answer, with no name of its own (session.ts):
+ * - more: it may be the rest of the question ("Alex, can you tell us" ... "what the timeline is for the pilot?").
+ * - aside: said to someone else by name ("Can you see my screen, Bob?", "Sarah, can you share?", "Go ahead, Sarah").
+ * - nothing: thanks, praise, "hold on", a backchannel or a filler, or someone taking the floor to talk to the room ("No,
+ *   we need to move on."): it adds nothing to the question.
+ * Speech recognition doesn't say who spoke, so talk between other people reads as more: Claude is told it may be.
+ */
+export type FollowOn = 'more' | 'aside' | 'nothing'
+
+function followOnOf(text: string, sets: NameSets): FollowOn {
+  const words = wordsOf(text, sets)
+  if (wordsThatCountOf(text, sets, false) === 0) return 'nothing'
+  const open = opening(words)
+  const said = words.slice(open.end)
+  if (said.length === 0) return 'nothing'
+  const head = headOf(said)
+  // "Hold on, what about April?" asks; "Hold on, that is wrong." only stops Alex.
+  if (open.holds && !asks(said, endsOnMark(words), true)) return 'nothing'
+  if (said.some(w => ROOM.has(w.text)) || TO_THE_ROOM.test(textOf(said)) || ROOM_QUESTION.test(textOf(said))) return 'nothing'
+  if (PLEASANTRY.test(textOf(said)) || STOP.test(head) || HOLD.test(head) || PUT_OFF.test(head)) return 'nothing'
+  const [first, , third] = said
+  const toAnother = /^\s*,/.test(first.after) && !NOT_A_NAME.has(first.text) && third?.text === 'you' && inQuestionOrder(said.slice(1))
+  return toAnother || endsOnAnotherName(said) || handsOver(said) ? 'aside' : 'more'
+}
+
+/**
+ * True when a line said to Alex that asked nothing yet goes on into the line straight after it: "Alex, about the budget"
+ * ... "how much is left?". As the rules read the two in one line, but never after a hello, thanks or praise: the next
+ * speaker may well be someone else, talking to someone else ("Hi Alex." ... "How was your weekend?").
+ */
+function goesOnInto(line: string, next: string, sets: NameSets): boolean {
+  const sentence = sentencesOf(wordsOf(line, sets)).at(-1) ?? []
+  const at = sentence.findIndex(w => w.name)
+  if (at < 0) return false
+  const use = nameUse(sentence, at)
+  return use.how === 'nothing_asked' && use.carries && !use.greets && attentionOf(`${line} ${next}`, sets) === 'asked'
+}
+
+/**
  * For the slide commands: whether to read on into the next sentence, given what was said after the name so far, and
  * whether only openers came before the name in its sentence (see saidAfterNameOf()).
  */
@@ -1134,6 +1250,10 @@ export interface AttentionRules {
   saidAfterName(text: string, readOn?: ReadOn): string[]
   /** For talking over the assistant (session.ts): how many words count as taking the floor (see wordsThatCountOf()). */
   wordsThatCount(text: string, partial?: boolean): number
+  /** For a line straight after one the assistant is about to answer (session.ts): see FollowOn. */
+  followOn(text: string): FollowOn
+  /** Whether a line said to the assistant that asked nothing goes on into the next one (see goesOnInto()). */
+  goesOn(line: string, next: string): boolean
 }
 
 /** The attention rules for these names. Pure: the tests and npm run check-name make them for any name. */
@@ -1143,6 +1263,8 @@ export function makeAttention(agent: AgentName): AttentionRules {
     attention: text => attentionOf(text, sets),
     saidAfterName: (text, readOn) => saidAfterNameOf(text, sets, readOn),
     wordsThatCount: (text, partial = false) => wordsThatCountOf(text, sets, partial),
+    followOn: text => followOnOf(text, sets),
+    goesOn: (line, next) => goesOnInto(line, next, sets),
   }
 }
 
@@ -1157,6 +1279,16 @@ export function attention(text: string): Attention {
 /** How many words of a line said over the assistant count as taking the floor; partial while the turn goes on. */
 export function wordsThatCount(text: string, partial = false): number {
   return RULES.wordsThatCount(text, partial)
+}
+
+/** What a line straight after one the assistant is about to answer is: more of the question, or not (see FollowOn). */
+export function followOn(text: string): FollowOn {
+  return RULES.followOn(text)
+}
+
+/** Whether a line said to the assistant that asked nothing goes on into the next one (see goesOnInto()). */
+export function goesOn(line: string, next: string): boolean {
+  return RULES.goesOn(line, next)
 }
 
 /** For the leave rule (text.ts): what was said to the assistant right after its name (see saidAfterNameOf()). */
@@ -1188,6 +1320,8 @@ export const GRAMMAR_WORDS: ReadonlySet<string> = wordsIn(
   YOU_NOT_ASKED, ROOM, NOT_A_NAME, NOT_A_NAME_AT_THE_END, CALL_OFF, CALLED_OFF.flat(), STATEMENTS, MODALS, SUBJECTS, AFTER_THERE,
   BARE_VERBS, ADVERBS, PRONOUNS, DETERMINERS, OPINIONS, NOT_POSSESSIVE, DESCRIBES, ASKED_AFTER_VERB,
   TO_THE_ROOM, ROOM_QUESTION, STOP, DONE, HOLD, POLITE_HOLD, TAG, PUT_OFF, PLEASANTRY, REPEAT, WONDER,
+  // Not NAMES_A_THING or NOT_A_THING: they only look at the words before the name, so a name that is one (Guy) breaks nothing.
+  REQUEST_PHRASES, QUESTION_FOR, THIRD_PERSON, SAY_VERBS, CLOSING_PRONOUNS, TAKES_A_NAME,
   // Words the functions above look for themselves.
   [
     'thank', 'please', 'just', 'no', 'not', 'one', 'more', 'last', 'to', 'but', 'both', 'and', 'or', 'over', 'go', 'ahead', 'there',

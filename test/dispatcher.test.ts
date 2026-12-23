@@ -250,7 +250,7 @@ test('each command runs its own module with its own arguments, from the folder i
   const name = run('check-name', 'Alex')
   assert.equal(name.status, 0, name.stderr)
   assert.match(name.stdout, /^Name: "Alex" /)
-  assert.match(name.stdout, /Read 1,859 meeting lines with it/, 'the shipped corpus')
+  assert.match(name.stdout, /Read 1,900 meeting lines with it/, 'the shipped corpus')
 
   const report = run('speaker-report', '--json')
   assert.equal(report.status, 0, report.stderr)

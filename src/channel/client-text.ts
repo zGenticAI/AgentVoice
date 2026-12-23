@@ -57,7 +57,7 @@ function answering(name: string, owner: string): string {
   return (
     '"spoken" is read aloud to the meeting: one or two short, plain sentences. Put any longer detail (links, lists, numbers) in "detail", ' +
     `which is posted in the meeting chat. Reply within about 30 seconds; people are waiting. ${name} waits about 60 seconds for your reply, ` +
-    `then tells the meeting it couldn't reach ${owner}'s notes. If the meeting moves on first (${name} is talked over, told never mind, ` +
+    `then tells the meeting it couldn't reach ${owner}'s notes. If the meeting moves on first (${name} is told never mind, ` +
     'asked something else or asked to leave), it stops waiting at once. A reply after either is not said, and the reply tool tells you so; ' +
     `it is still kept for the rest of the meeting (see "Getting ahead of questions"), unless ${name} was asked to leave or the meeting is ` +
     'over, and then the reply tool says nothing is kept.'

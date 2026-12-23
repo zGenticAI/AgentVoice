@@ -302,7 +302,7 @@ for (const [n, c] of CASES.entries()) {
 
     const name = run(['check-name', 'Alex'])
     assert.equal(name.status, 0, name.stderr)
-    assert.match(name.stdout, /Read 1,859 meeting lines with it/)
+    assert.match(name.stdout, /Read 1,900 meeting lines with it/)
 
     const input = { label: 'local.agent-voice', home: c.home, node: stableNodePath(process.execPath), bin: path.join(fs.realpathSync(PKG), 'bin/agentvoice.js'), version: VERSION }
     const systemd = run(['service', 'print', 'systemd'])

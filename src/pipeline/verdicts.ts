@@ -21,10 +21,11 @@ export const CLOSED_WINDOW_SHOWN_MS = 60_000
 /**
  * How Alex read a line: the attention rules' verdict (asked, called, nothing_asked, mentioned, no_name), or what the
  * session decided before asking them. reply and after_call: taken without the name, in the window an answer that
- * ended on a question, or a call ("Alex?"), opened. filler: only "um" or "uh". cancel: "Alex, never mind".
+ * ended on a question, or a call ("Alex?"), opened. follow_on: read as one with the line just before it, a question to
+ * Alex said in two goes. filler: only "um" or "uh". cancel: "Alex, never mind".
  * page_away: heard while the bot page was reconnecting. slides: a slide command, in a meeting with slides to present.
  */
-export type Reading = Attention | 'reply' | 'after_call' | 'filler' | 'cancel' | 'page_away' | 'slides'
+export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides'
 
 /** What Alex did with a line. Those taken change as the answer goes on (waiting, answering, handed, then the end). */
 export type Outcome =
@@ -40,6 +41,7 @@ export type Outcome =
   | 'no_taker'
   | 'cut_off'
   | 'replaced'
+  | 'joined'
   | 'failed'
   | 'slide_command'
 
@@ -74,6 +76,8 @@ const READINGS: Record<Reading, (v: Verdict) => string> = {
   asked: () => `Said to ${NAME} by name, with a question or a request.`,
   reply: () => `Taken as the reply to the question ${NAME} had just ended its answer on: that window takes the next line, without the name.`,
   after_call: () => `Taken as the line after a call: someone had just said only "${NAME}?" or announced a question, so the next line went to ${NAME} without the name.`,
+  follow_on: () =>
+    `Read as one with the line just before it: said straight after it, before the meeting had heard more than a moment of an answer, so the two were taken as a question to ${NAME} said in two goes.`,
   called: v =>
     `Only called ${NAME}: the name alone, or a question announced ("${NAME}, quick question."). ${NAME} says nothing, and takes the next line said within 10 seconds` +
     `${v.duringConsent ? ', counted from the end of the consent line' : ''}.`,
@@ -82,7 +86,7 @@ const READINGS: Record<Reading, (v: Verdict) => string> = {
     `asking ${NAME} to wait, or putting it off; the host moving on ("Thanks ${NAME}, who's next?") ` +
     'or a question for someone else; or a question the rules cannot tell from a remark without its question mark ("is the API ready.").',
   mentioned: () =>
-    `Read as talk about ${NAME}, not to it: the name inside or at the end of a sentence without a comma before it ("I asked ${NAME} yesterday"), ` +
+    `Read as talk about ${NAME}, not to it: the name inside a sentence, or at the end of one with no comma before it ("I asked ${NAME} yesterday", "Did you try ${NAME}?"), ` +
     `introduced between commas ("${NAME}, the AI, is listening."), or with no comma after it before "is", "did", "has" and the like ("${NAME} is great at this"). ` +
     `Said to ${NAME}, the name starts the sentence or is set off by commas.`,
   no_name: v => `${NAME}'s name was not in it, as speech recognition wrote it${v.window ? '.' : `, and ${NAME} was not waiting for a reply.`}`,
@@ -117,6 +121,7 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
   replaced: () =>
     'Asked during the consent line, and dropped before the line was over: something said after it took its place (another question, or never mind), ' +
     `or ${NAME}'s bot page went.`,
+  joined: () => `Taken together with the line said straight after it: what came of the two is told there.`,
   failed: () => `${NAME} could not answer: Claude or ElevenLabs failed (the service log has the error).`,
   slide_command: () => `${NAME} did what the command asked of the slides, if it could then.`,
 }
