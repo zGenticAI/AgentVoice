@@ -95,6 +95,7 @@
     "dotenv": "18.0.8",
     "pdfjs-dist": "6.5.438",
     "tsx": "4.23.15",
+    "undici": "8.14.1",
     "ws": "8.23.1"
   },
   "devDependencies": {

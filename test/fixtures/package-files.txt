@@ -71,6 +71,7 @@ src/control-socket.ts
 src/env.ts
 src/home.ts
 src/identity.ts
+src/live-fetch.ts
 src/local-token.ts
 src/minutes.ts
 src/name-check.ts

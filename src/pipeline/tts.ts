@@ -1,7 +1,14 @@
 // ElevenLabs streaming text-to-speech, returned as 16 kHz mono PCM16 to match the page's playback.
+import { setTimeout as sleep } from 'node:timers/promises'
 import { config, required } from '../config.ts'
+import { liveFetch } from '../live-fetch.ts'
 
 export const TTS_MODEL = 'eleven_flash_v2_5'
+
+/** ElevenLabs starts to speak well within a second. With no audio after this long (ms), the request is given up. */
+export const FIRST_AUDIO_MS = 5_000
+/** How long to wait before asking again when ElevenLabs said it is busy or failing (ms). */
+export const RETRY_WAIT_MS = 250
 
 /**
  * The streaming address. By default ElevenLabs keeps each request, Alex's spoken audio included, in
@@ -48,18 +55,61 @@ export async function* wholeSamples(source: AsyncIterable<Uint8Array>): AsyncGen
   }
 }
 
-/** Speaks text in the configured voice. `model` is for npm run flux-probe's other clips only: the service uses TTS_MODEL. */
-export async function* synthesize(text: string, signal?: AbortSignal, model = TTS_MODEL): AsyncGenerator<Buffer> {
-  const res = await fetch(ttsUrl(required('ELEVENLABS_VOICE_ID')), {
-    method: 'POST',
-    signal,
-    headers: {
-      'xi-api-key': required('ELEVENLABS_API_KEY'),
-      'content-type': 'application/json',
-      accept: 'audio/pcm',
-    },
-    body: JSON.stringify({ text, model_id: model }),
-  })
-  if (!res.ok || !res.body) throw new Error(ttsError(res.status, await res.text().catch(() => '')))
-  yield* wholeSamples(res.body as unknown as AsyncIterable<Uint8Array>)
+/** ElevenLabs answered with an error. */
+class RefusedError extends Error {
+  constructor(
+    readonly status: number,
+    body: string,
+  ) {
+    super(ttsError(status, body))
+  }
+}
+
+/** What a test can replace. */
+export interface TtsOptions {
+  fetch?: typeof fetch
+  firstAudioMs?: number
+  retryWaitMs?: number
+}
+
+/**
+ * Speaks text in the configured voice. A request that fails before any audio came is made once more: a busy or failing
+ * ElevenLabs, a dropped connection, or no audio in FIRST_AUDIO_MS. Not one it refused for what it is (a wrong key, no
+ * credit left), nor one that failed partway: the meeting has heard its start. `model` is for npm run flux-probe's other
+ * clips only: the service uses TTS_MODEL.
+ */
+export async function* synthesize(text: string, signal?: AbortSignal, model = TTS_MODEL, opts: TtsOptions = {}): AsyncGenerator<Buffer> {
+  for (let again = false; ; again = true) {
+    let heard = false
+    const late = new AbortController()
+    const firstAudioMs = opts.firstAudioMs ?? FIRST_AUDIO_MS
+    const timer = setTimeout(() => late.abort(new Error(`ElevenLabs sent no audio in ${firstAudioMs / 1000} s`)), firstAudioMs)
+    try {
+      const res = await (opts.fetch ?? liveFetch)(ttsUrl(required('ELEVENLABS_VOICE_ID')), {
+        method: 'POST',
+        signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal,
+        headers: {
+          'xi-api-key': required('ELEVENLABS_API_KEY'),
+          'content-type': 'application/json',
+          accept: 'audio/pcm',
+        },
+        body: JSON.stringify({ text, model_id: model }),
+      })
+      if (!res.ok || !res.body) throw new RefusedError(res.status, await res.text().catch(() => ''))
+      for await (const chunk of wholeSamples(res.body as unknown as AsyncIterable<Uint8Array>)) {
+        heard = true
+        clearTimeout(timer)
+        yield chunk
+      }
+      return
+    } catch (err) {
+      const refused = err instanceof RefusedError
+      if (again || heard || signal?.aborted || (refused && err.status !== 429 && err.status < 500)) throw err
+      // Never the text it was to speak: only what failed.
+      console.warn(`[tts] ${late.signal.aborted ? (late.signal.reason as Error).message : (err as Error).message}: trying once more`)
+      if (refused) await sleep(opts.retryWaitMs ?? RETRY_WAIT_MS, undefined, { signal }).catch(() => {})
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 }

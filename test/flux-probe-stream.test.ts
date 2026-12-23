@@ -77,16 +77,24 @@ test('when the turn ended before the clip did, silence still goes on for minTail
 
 test('audio never goes faster than real time: each chunk once its 80 ms have passed', async () => {
   await withFlux({ turns: false }, async fake => {
-    const run = await streamClip({ url: fluxUrl(), key: KEY, audio: tone(800), connect: connectTo(fake.origin), timing: { leadMs: 160, minTailMs: 80, tailMaxMs: 240, closeWaitMs: 300 } })
+    // Real time counts from when the stream opened. Not from the first chunk's arrival: when that one is late, as on a
+    // busy machine, those after it would seem to come too soon.
+    let opened = 0
+    const connect: Connect = (url, headers) => {
+      const ws = connectTo(fake.origin)(url, headers)
+      ws.on('open', () => (opened = performance.now()))
+      return ws
+    }
+    const run = await streamClip({ url: fluxUrl(), key: KEY, audio: tone(800), connect, timing: { leadMs: 160, minTailMs: 80, tailMaxMs: 240, closeWaitMs: 300 } })
     const audio = audioOf(fake.connections[0])
     let sent = 0
     for (const a of audio) {
       sent += a.ms
-      // By the time a chunk arrives, at most the time since the first one arrived, plus that first chunk, has gone.
-      assert.ok(sent <= a.at - audio[0].at + 80 + 5, `${sent} ms of audio ${Math.round(a.at - audio[0].at)} ms after the first chunk`)
+      // A timer can fire a millisecond early.
+      assert.ok(sent <= a.at - opened + 2, `${sent} ms of audio ${Math.round(a.at - opened)} ms after the stream opened`)
     }
-    const span = audio.at(-1)!.at - audio[0].at
-    between(span, sent - 80 - 5, sent + 400, 'and not much slower either')
+    assert.ok(sent >= 960, 'the lead silence and the clip')
+    between(audio.at(-1)!.at - opened, sent - 2, sent + 400, 'and not much slower either')
     assert.ok(run.lateMs < 100, `late by ${run.lateMs} ms`)
   })
 })
