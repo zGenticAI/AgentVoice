@@ -48,7 +48,18 @@ export interface RecallParticipantEvent {
   botId: string
 }
 
-export type ParsedEvent = { event: RecallParticipantEvent } | { dropped: 'malformed' | 'unknown_event' }
+/** A message in the meeting chat (participant_events.chat_message), only for a meeting that asked for them. */
+export interface RecallChatMessage {
+  pid: number
+  /** As a participant event's name. */
+  name: string | null
+  text: string
+  /** Sent to everyone in the meeting, not to the bot alone. */
+  toEveryone: boolean
+  botId: string
+}
+
+export type ParsedEvent = { event: RecallParticipantEvent } | { chat: RecallChatMessage } | { dropped: 'malformed' | 'unknown_event' }
 
 const MALFORMED = { dropped: 'malformed' } as const
 
@@ -89,7 +100,8 @@ export function parseParticipantEvent(raw: Buffer | string): ParsedEvent {
   const m = /^participant_events\.([a-z_]{1,40})$/.exec(msg.event)
   if (!m) return /^[a-z_]{1,40}\.[a-z_.]{1,40}$/.test(msg.event) ? { dropped: 'unknown_event' } : MALFORMED
   const kind = m[1] as EventKind
-  if (!EVENT_KINDS.includes(kind)) return { dropped: 'unknown_event' }
+  const isChat = m[1] === 'chat_message'
+  if (!isChat && !EVENT_KINDS.includes(kind)) return { dropped: 'unknown_event' }
 
   const data = msg.data
   if (!isObject(data) || !isObject(data.data) || !isObject(data.bot)) return MALFORMED
@@ -106,6 +118,12 @@ export function parseParticipantEvent(raw: Buffer | string): ParsedEvent {
   const extra = optional(participant.extra_data, isObject)
   const email = optional(participant.email, isString)
   if (name === undefined || isHost === undefined || platform === undefined || extra === undefined || email === undefined) return MALFORMED
+  if (isChat) {
+    const said = data.data.data
+    if (!isObject(said) || typeof said.text !== 'string') return MALFORMED
+    const toEveryone = typeof said.to === 'string' && said.to.trim().toLowerCase() === 'everyone'
+    return { chat: { pid, name: name === null ? null : cleanName(name), text: said.text, toEveryone, botId } }
+  }
 
   const { absolute, relative } = timestamp
   if (typeof absolute !== 'string' || absolute.length > 40) return MALFORMED

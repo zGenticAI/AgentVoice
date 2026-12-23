@@ -4,7 +4,7 @@ A test mode, for test meetings whose participants have agreed to it. These pages
 
 Installed from npm, each `npm run <command> -- …` on this page is `agentvoice <command> …` (a file you name in it is found from the folder you run it in), and `.env` and `data/` are in your AgentVoice folder: `~/.agentvoice/.env` and `~/.agentvoice/data/`.
 
-[Naming speakers](speaker-names.md) in the transcript and the minutes goes by Recall's participant events: who joined, who left, and who started and stopped speaking. How well those events line up with the turns Alex hears isn't documented anywhere, and differs by platform. The speaker probe measures it, in meetings set up for the test, and keeps only numbers. A meeting with the probe has no names, whatever `SPEAKER_NAMES` says: everyone but Alex is "Speaker" in it.
+[Naming speakers](speaker-names.md) in the transcript and the minutes goes by Recall's participant events: who joined, who left, and who started and stopped speaking. How well those events line up with the turns Alex hears isn't documented anywhere, and differs by platform. The speaker probe measures it, in meetings set up for the test, and keeps only numbers. A meeting with the probe has no names and reads no chat, whatever `SPEAKER_NAMES` and `CHAT_QUESTIONS` say: everyone but Alex is "Speaker" in it.
 
 ## Two keys
 

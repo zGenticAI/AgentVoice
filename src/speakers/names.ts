@@ -46,7 +46,8 @@ export function speakerLabel(name: string, own: readonly string[] = [identity.na
   const clean = [...name.normalize('NFC').replace(/[\p{Cc}\p{Cf}<>[\]{}|\\`":]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, MAX_LABEL).join('').trim()
   if (!/[\p{L}\p{N}]/u.test(clean)) return ''
   const letters = (s: string) => fold(s).replace(/[^\p{L}\p{N}]/gu, '')
-  const reserved = [...own, PARTICIPANT_LABEL, SLIDES_LABEL].map(letters)
+  // Nor with "(in chat)" after it, which marks what was typed (src/chat.ts).
+  const reserved = [...own, PARTICIPANT_LABEL, SLIDES_LABEL].flatMap(l => [letters(l), letters(`${l} in chat`)])
   return reserved.includes(letters(clean)) ? `${clean} (participant)` : clean
 }
 
@@ -124,6 +125,12 @@ export class SpeakerNames {
       exclude: new Set(people.filter(([, p]) => p.self).map(([pid]) => pid)),
     })
     return found ? this.people.get(found.pid)!.label : null
+  }
+
+  /** The name of someone who typed in the meeting chat, or null. */
+  nameOf(pid: number): string | null {
+    const person = this.people.get(pid)
+    return person && !person.self ? person.label : null
   }
 
   /** "Please leave", or a removal: every name goes, and Recall's connection is closed (onDiscard). */

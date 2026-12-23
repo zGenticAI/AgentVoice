@@ -30,6 +30,17 @@ To stop Alex without making it leave, say "Alex, never mind" (or "Alex, stop", "
 
 Removing Alex from the meeting (from the participant list, or from the waiting room) counts the same as "Alex, please leave": once Recall says the host removed the bot, the transcript and any minutes of the meeting are deleted and no minutes are written. See "How it ended" under [Minutes](minutes-and-data.md#minutes).
 
+## Questions typed in the chat
+
+Off unless you turn it on: `CHAT_QUESTIONS=1` in `.env`, then restart the service. Someone can then ask without interrupting: "Alex, what's the timeline?" or "@Alex timeline please" in the meeting chat, and Alex answers in the chat, not aloud. It has not been tried in a real meeting yet, so try it in one you host first.
+
+- **What it answers:** a message that would count as a question for Alex said aloud, or two words or more after "@Alex" (or its full name in the participant list). Just "Alex?" gets nothing. Alex drops every other message at once: it isn't in the transcript, the minutes or the log.
+- **Where it goes:** the question and the answer are in the transcript and the minutes, marked "(in chat)". A question Alex can't answer itself goes to your coding session, as one said aloud does; the chat gets "Let me check that with Sam's notes." (with your name) if that takes more than 3 seconds.
+- **"Alex, please leave"** typed in the chat does what it does said aloud, also when it was sent to Alex alone, and "Alex, never mind" stops the answer it is writing.
+- **What it doesn't do:** it doesn't answer a private message, since it could only answer in front of everyone. It answers one question at a time, and with five waiting it leaves out more. Slide commands work only said aloud, and `why_not_answered` lists only what was said.
+- **On Teams,** the bot gets chat messages only when the meeting chat is open to anonymous participants, and never in a channel meeting ([Recall's page](https://docs.recall.ai/docs/receiving-chat-messages)). An edited message arrives as a new one, so it can be answered again.
+- **What people are told:** the chat notice says "I transcribe this meeting, and read this chat, to answer questions when asked by name", and that the leave request can be typed. The spoken line doesn't change.
+
 ## When Alex presents
 
 In a meeting Sam sent it into with slides ([Presenting slides](presenting.md)), Alex's consent line also says it has slides to present, and how to start them. Nothing is shared until someone says "Alex, start the presentation" (or Sam starts it): Alex can't start it by answering, and when asked about it before then, it knows the presentation hasn't started and which words start it. Then Alex shares its slides as a screen, asks once whether everyone can see them, and says Sam's script, word for word, changing slides between sentences when the room is quiet. Its camera tile is unchanged.

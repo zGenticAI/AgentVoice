@@ -95,9 +95,21 @@ export function cap(
  * (docs/speaker-probe.md). Only 1 or true turns it on; anything else is off, with a warning, so a typo never turns it on.
  */
 export function speakerProbeSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  return onSetting('SPEAKER_PROBE', 'the speaker probe is off', raw, warn)
+}
+
+/**
+ * CHAT_QUESTIONS: whether the assistant reads the meeting chat and answers there what is typed to it (src/chat.ts). Off
+ * unless set, as SPEAKER_PROBE is.
+ */
+export function chatQuestionsSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  return onSetting('CHAT_QUESTIONS', 'questions in the meeting chat are not answered', raw, warn)
+}
+
+function onSetting(name: string, off: string, raw: string, warn: (message: string) => void): boolean {
   const value = raw.trim()
   if (value === '1' || value.toLowerCase() === 'true') return true
-  if (value) warn(`[config] SPEAKER_PROBE=${value} is not 1 or true, so the speaker probe is off`)
+  if (value) warn(`[config] ${name}=${value} is not 1 or true, so ${off}`)
   return false
 }
 
@@ -251,6 +263,8 @@ export const config = {
   // For test meetings only: a meeting joined with npm run join -- "<link>" --speaker-probe also measures how Recall's
   // participant events line up with what the assistant hears (src/speakers/probe.ts). Off unless set.
   speakerProbe: speakerProbeSetting(optional('SPEAKER_PROBE')),
+  // Whether questions typed in the meeting chat are answered there: not unless set (chatQuestionsSetting).
+  chatQuestions: chatQuestionsSetting(optional('CHAT_QUESTIONS')),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
   speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).

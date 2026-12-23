@@ -155,14 +155,15 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 
 // What the meeting hears and the model is told, with these settings: read them before a meeting does.
 if (!owned.errors.length && !named.errors.length) {
-  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0 }).split('\n')
+  const chat = config.chatQuestions
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, chat }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
-  console.log(`  Chat notice: ${joinChatMessage()}`)
+  console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
-  if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true })}`)
+  if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true, chat })}`)
   // A meeting with slides says more: read these before turning presenting on (SLIDES_PLATFORMS).
   console.log(`  Consent line with slides: ${SLIDES_LINES.join}`)
-  console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true })}`)
+  console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true, chat })}`)
   console.log(`  Spoken answers' rules start: ${rules[0]}\n    ${rules[1]}`)
 }
 
@@ -202,6 +203,8 @@ console.log(
     ? `  Speaker names: the transcript names who spoke on ${config.speakerNames.join(', ')} (SPEAKER_NAMES)`
     : `  Speaker names: off, so everyone but ${identity.name} is "Speaker" (SPEAKER_NAMES: ${WORDS.doc('speaker-names')})`,
 )
+// Questions typed in the meeting chat: off unless CHAT_QUESTIONS is on.
+console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered there' : 'not read'} (CHAT_QUESTIONS)`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.
 console.log(
   config.slidesPlatforms.length

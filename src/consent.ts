@@ -53,28 +53,31 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
 
 /**
  * The notice posted in the meeting chat when the assistant joins. With slides: the variant for a meeting it has slides
- * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. It is set when
- * the bot is created, so it never changes later.
+ * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. With chat:
+ * it says the assistant reads this chat, and that a leave request may be typed. It is set when the bot is created, so it
+ * never changes later.
  */
 export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
-  opts: { slides?: boolean; names?: boolean } = {},
+  opts: { slides?: boolean; names?: boolean; chat?: boolean } = {},
 ): string {
   const { name, owner } = id
-  const transcribe = opts.names ? 'I transcribe this meeting, noting who said what by the names shown here,' : 'I transcribe this meeting'
+  const names = opts.names ? ', noting who said what by the names shown here,' : ''
+  const transcribe = `I transcribe this meeting${names}${opts.chat ? `${names ? '' : ','} and read this chat,` : ''}`
+  const say = opts.chat ? 'say or type' : 'say'
   if (opts.slides) {
     return (
       `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
       `and I'll present slides ${owner} prepared when asked. Afterwards I send ${owner} a summary to keep. I keep no ` +
       `recording of the meeting, and I delete my own transcripts and summaries after ${retentionDays} days. To pause my ` +
-      `slides, say "${name}, pause". To stop me, say "${name}, please leave" or remove me.`
+      `slides, say "${name}, pause". To stop me, ${say} "${name}, please leave" or remove me.`
     )
   }
   return (
     `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
     `and afterwards I send ${owner} a summary to keep. I keep no recording of the meeting, and I delete my own ` +
-    `transcripts and summaries after ${retentionDays} days. To stop me, say "${name}, please leave" or remove me.`
+    `transcripts and summaries after ${retentionDays} days. To stop me, ${say} "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).
   )
 }

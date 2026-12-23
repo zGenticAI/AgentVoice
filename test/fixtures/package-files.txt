@@ -48,6 +48,7 @@ src/channel/push-opencode.ts
 src/channel/questions.ts
 src/channel/server.ts
 src/channel/sink.ts
+src/chat.ts
 src/cli/agentvoice.ts
 src/cli/check-folders.ts
 src/cli/check-name.ts
