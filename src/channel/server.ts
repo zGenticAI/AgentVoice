@@ -577,7 +577,7 @@ function replyText(r: ToSession | null): string {
   // than the reason sends none, and only timed out.
   const late =
     r.why === 'stopped'
-      ? `Too late: the meeting moved on before the answer came (${NAME} was talked over, told never mind, asked something else ` +
+      ? `Too late: the meeting moved on before the answer came (${NAME} was told never mind, asked something else ` +
         `or asked to leave, or its page went), so ${NAME} will not say it.`
       : `Too late: ${NAME} had already told the meeting it couldn't reach ${OWNER}'s notes, so it will not say it.`
   if (r.kept) return `${late} It is kept with the meeting's additions, so ${NAME} answers from it if it comes up again.${r.note ? ` ${r.note}` : ''}`

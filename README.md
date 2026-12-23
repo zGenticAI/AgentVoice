@@ -137,7 +137,8 @@ From npm: `agentvoice service uninstall` if you installed the service, then `npm
 | --- | --- |
 | "Alex, what's the timeline?" | It answers, from the brief or after checking with your session. |
 | "Alex, never mind" or "Alex, stop" | It stops talking, and drops the question. |
-| Talking over it while it answers | It pauses at once. It stops for real words, and carries on for "mm-hm", "yeah", "okay" or a cough. It can be talked over until the bot page has played the end of the answer. The transcript keeps only the words the meeting heard, ending in "(cut off)". |
+| A question with a pause in it, or two in a row | It reads them together, and answers all of it. |
+| Talking over it while it answers | It pauses at once. It stops for real words, and carries on for "mm-hm", "yeah", "okay" or a cough. Over "let me check", it stops that line only and still brings the answer. It can be talked over until the bot page has played the end of the answer. The transcript keeps only the words the meeting heard, ending in "(cut off)". |
 | "Alex, please leave" | It says goodbye and leaves. It deletes its transcript of the meeting (in `data/`, or `~/.agentvoice/data/` from npm), and writes no minutes. |
 | Removing it from the participant list | The same as "Alex, please leave", once Recall confirms the removal. |
 | "Alex, start the presentation" (in a meeting it has slides for) | It shares its slides and presents them. "Alex, next slide", "go back", "go to slide 5", "pause", "carry on" and "stop presenting" steer it ([When Alex presents](docs/in-a-meeting.md#when-alex-presents)). |

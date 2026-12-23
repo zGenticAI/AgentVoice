@@ -19,7 +19,7 @@
 // when it links, and again when that changes; an older channel never says, and counts as one that can, as before.
 //
 // Alex waits 60 seconds for a reply, then tells the meeting it couldn't reach the owner's notes. It also stops
-// waiting at once when the meeting moves on first: it was talked over, told never mind, asked something
+// waiting at once when the meeting moves on first: it was told never mind, asked something
 // else or asked to leave, or its page went (the session passes its turn's signal to ask). A reply that
 // comes after either is not said, but the bridge remembers recent questions for a while, so it can still
 // be kept with that meeting's additions (see lateReply), and the session is told which happened.
@@ -155,7 +155,7 @@ export type Ack = Extract<ToSession, { type: 'ack' }>
 /**
  * Why Alex stopped waiting for a question. 'timeout': no answer came in time (or the only session it went
  * to unlinked), and it told the meeting it couldn't reach the owner's notes. 'stopped': the meeting moved on
- * first (it was talked over, told never mind, asked something else or asked to leave, or its page went),
+ * first (it was told never mind, asked something else or asked to leave, or its page went),
  * so it never said anything about it. 'no_taker': no linked session could take it (none had its meeting-assistant
  * taking questions, and none could be sent one), so it told the meeting at once that it couldn't reach the notes.
  */

@@ -32,6 +32,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/network.ts`, `src/local-token.ts`, `src/control-socket.ts` | Who may reach what: the `Origin` and token checks, the local token, the data folder's permissions, and the control socket |
 | `src/sessions.ts` | Which meeting a request from your session is for (`get_transcript`, `add_to_brief`, `post_chat`, `why_not_answered`, a late answer, and the slide controls) |
 | `src/pipeline/session.ts` | One conversation: speech to text, deciding when to answer, pausing and stopping when talked over, speaking, and carrying on while the page is away (`test/reconnect-session.test.ts`) |
+| `src/pipeline/timing.ts` | How long each answer took, stage by stage, for the log's `[timing]` line (`test/timing.test.ts`): times only, never words |
 | `src/pipeline/verdicts.ts` | What Alex did with the latest lines of a meeting, and why, for `why_not_answered` (`test/why-not-answered.test.ts`): in memory only, gone with the transcript |
 | `src/pipeline/playback.ts` | How much of each line the page had played when Alex was cut off, through pauses and drops (what a page that came back says it never got), so the transcript keeps only what was heard |
 | `src/pipeline/deepgram.ts`, `tts.ts` | Deepgram Flux and ElevenLabs streaming clients. The Flux stream opens again by itself when Deepgram drops it, and says when it can't hear. With `trackAudio` (the speaker probe only) it keeps when each piece of audio came in, for three minutes, so `audioTime()` can say when a word's audio arrived |

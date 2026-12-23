@@ -6,7 +6,7 @@ import path from 'node:path'
 import WebSocket from 'ws'
 import { BriefAdditions } from '../brain/additions.ts'
 import type { Brain } from '../brain/brain.ts'
-import { attention, endsOnQuestion, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
+import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import type { GaveUp, LineVerdict, SessionAnswer, SessionBridge, ToSession } from '../bridge.ts'
 import { CHECKING_LINES, type HintPlatform, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES } from '../consent.ts'
@@ -20,7 +20,8 @@ import { type NarrationTag, Presenter, type PresenterHost, type PresenterSlide, 
 import type { SlideSurface } from '../slides/surface.ts'
 import { type Line, Transcript } from '../transcript.ts'
 import { FluxStream, SAMPLE_RATE, type TurnInfo } from './deepgram.ts'
-import { Playback } from './playback.ts'
+import { PAGE_LEAD_MS, Playback } from './playback.ts'
+import { AnswerTimer, type TurnEnd } from './timing.ts'
 import { synthesize } from './tts.ts'
 import { type Outcome, type Reading, type Verdict, Verdicts } from './verdicts.ts'
 
@@ -144,6 +145,16 @@ export const TAIL_MS = 400
 // stray word is often noise.
 export const STOP_WORDS_PARTIAL = 2
 export const STOP_WORDS_FINAL = 1
+// People pause in the middle of a question, and speech recognition ends their turn there. A line that starts within this
+// long of a line Alex is answering, before the meeting has heard much of the answer, is read with it: Alex answers the two
+// as one (see follows).
+export const FOLLOW_ON_MS = 4000
+// "Much of the answer": this much of Alex's voice, played (ms). Someone going on with their question talks over the first
+// word or two. Later than that, they are talking over an answer they have heard.
+export const FOLLOW_ON_HEARD_MS = 1000
+// How many lines without the name are read into one question or make Alex start its answer again, so a room that talks on
+// can't keep it starting over.
+export const FOLLOW_ON_MAX = 3
 // When the page drops, a turn someone is in the middle of is left open this long, so a page back within it keeps the
 // turn whole. Then it is ended on the words heard so far (ForceEndTurn): Deepgram drops a turn left open when it closes
 // a stream that gets no audio (after about 10 s).
@@ -229,6 +240,39 @@ interface MeetingRecords {
   reported: boolean
   /** What the owner's session added to the brief during the meeting, for every session of it. */
   additions: BriefAdditions
+}
+
+/** A question Alex is answering, or was stopped from answering, for the lines that follow straight on (see follows). */
+interface OpenQuestion {
+  /** All of it: every line read into it so far. */
+  text: string
+  /** The last of those lines. */
+  last: string
+  /** How many lines without the name were read into it, or made Alex start its answer again. */
+  added: number
+  /** It is more than one line. */
+  inParts: boolean
+  /** The verdict of its last line, which follows what comes of it. */
+  verdict: Verdict
+  /** When its last line ended (by the clock). */
+  at: number
+  /** The turn it is answered in. Null while it waits for the consent line. */
+  signal: AbortSignal | null
+  /** When the page plays its answer, from the first of it to the last sent so far (by the clock). Null before any. */
+  sound: { from: number; to: number } | null
+  timer: AnswerTimer
+}
+
+/** The turn someone is in the middle of, as it stood when it started. */
+interface Talk {
+  /** When it started (by the clock). */
+  from: number
+  /** The question it follows on from: one the meeting had heard little or nothing of the answer to. */
+  question: OpenQuestion | null
+  /** It started within FOLLOW_ON_MS of that question. */
+  soon: boolean
+  /** It stopped that question's answer. */
+  cut: boolean
 }
 
 const MEETINGS_KEPT = 100
@@ -390,6 +434,21 @@ export class MeetingSession {
   // presenter, which changes slides and resumes only in a quiet room. Only timings.
   private roomTurnOpen = false
   private roomQuietSince = Date.now()
+  // The question being answered, until the meeting has heard the answer, something else is said to Alex, or it is stopped.
+  // Only in memory.
+  private question: OpenQuestion | null = null
+  // The turn someone is in the middle of, and the latest line Alex did not take, with when it ended: a question said in
+  // two goes may only be one for Alex once both are heard (see onUtterance). Only in memory.
+  private talk: Talk | null = null
+  private untaken: { text: string; how: Attention; at: number; verdict: Verdict } | null = null
+  // While someone talks before any of an answer has been heard: Alex waits for them to finish before it starts to speak
+  // (holdVoice). The timer lets it speak if no words come.
+  private voiceHeld: { free: Promise<void>; release: () => void; timer: NodeJS.Timeout | null } | null = null
+  // Stops the "let me check" line being said, and nothing else: the question stays with the owner's session.
+  private checking: AbortController | null = null
+  // For the timing log: when the turn under way last had new words, and how many letters it has. Never the words.
+  private wordsAt = 0
+  private letters = 0
   // The turn now under way talked over the narration and held the slides: its line's verdict says so (why_not_answered).
   private heldDeck = false
 
@@ -411,7 +470,7 @@ export class MeetingSession {
       // While the line's own turn still runs, how that turn ends says what came of it: stopped, it is cut off; failed,
       // it failed; and a checking line ElevenLabs failed partway leaves the question waiting for the owner's session.
       const running = this.turn !== null && !this.turn.signal.aborted && this.turnVerdicts.get(this.turn.signal) === heard
-      if (heard && !running && heard.outcome !== 'failed') heard.outcome = 'cut_off'
+      if (heard && !running && heard.outcome !== 'failed' && heard.outcome !== 'joined') heard.outcome = 'cut_off'
       // A narration sentence the meeting did not hear to the end: the presenter resumes at it.
       const tag = this.lineTags.get(line)
       if (tag) this.presenter?.cut(tag)
@@ -437,7 +496,10 @@ export class MeetingSession {
       if (turn.event === 'StartOfTurn') {
         this.roomTurnOpen = true
         this.heldDeck = false
+        this.letters = 0
+        this.wordsAt = 0
       }
+      const turnEnd = this.newWords(turn, text)
       if (turn.event === 'EndOfTurn') {
         this.roomTurnOpen = false
         this.roomQuietSince = Date.now()
@@ -446,7 +508,10 @@ export class MeetingSession {
       if (turn.event !== 'EndOfTurn') return this.turnGoesOn(text)
       // The verdict first: a stop clears the page and stops the turn before the line can start an answer.
       this.turnEnded(text)
-      if (text) void this.onUtterance(text)
+      if (text) void this.onUtterance(text, turnEnd)
+      // Only now: a line that goes on with the question has stopped the answer that was waiting to be said.
+      this.talk = null
+      this.freeVoice()
     })
     // For the log only: a stream that fails is opened again (see FluxStream), and the page hears of it once
     // hearing is lost.
@@ -459,6 +524,8 @@ export class MeetingSession {
       this.roomQuietSince = Date.now()
       // Nor does a turn that talked over the slides: the watch ends, or the presenter would wait for it for good.
       if (this.presenter && this.watching) this.endWatch()
+      this.talk = null
+      this.freeVoice()
       this.control({ type: 'error', message: PAGE_ERRORS.hearing })
       // Alex never talks on when it can't hear "please leave": the slides stop at the end of the sentence.
       this.presenter?.hearing(false)
@@ -579,6 +646,7 @@ export class MeetingSession {
     // turn stops and closes its line.
     this.dropPause()
     this.watching = false
+    this.forgetQuestion()
     if (this.playback.paused) this.playback.stop()
     // A consent line cut off is said again, in full, once the page is back.
     if (this.consent === 'saying') this.consent = 'due'
@@ -857,7 +925,8 @@ export class MeetingSession {
    * new return needs one too, except where nothing of the meeting may be kept: once Alex is leaving, for a request to
    * leave, and once the session has ended.
    */
-  private async onUtterance(text: string): Promise<void> {
+  private async onUtterance(text: string, turnEnd: TurnEnd = {}): Promise<void> {
+    const talk = this.talk
     // Whether this line's turn held the slides: told once, with its own verdict.
     const heldDeck = this.heldDeck
     this.heldDeck = false
@@ -905,7 +974,11 @@ export class MeetingSession {
     }
     // "Alex, never mind" stops what Alex is doing, and is not a question for it. In an open window the name may
     // be left out ("Never mind."), so the line is also read as if it had been said with the name.
-    if (isCancelRequest(text) || (awaiting && isCancelRequest(`${identity.name}, ${text}`))) {
+    // So it may be straight after a question, before the answer: not while the owner's session has it, when "that's fine"
+    // answers "let me check".
+    const straightAfter = talk?.soon === true && talk.question === this.question && !this.withSession()
+    if (isCancelRequest(text) || ((awaiting || straightAfter) && isCancelRequest(`${identity.name}, ${text}`))) {
+      this.untaken = null
       verdict('cancel', 'stopped')
       return this.cancel()
     }
@@ -921,7 +994,21 @@ export class MeetingSession {
     const command = filler ? null : (this.presenter?.hear(text, { awaiting: nameless }) ?? null)
     if (command) return void verdict('slides', 'slide_command', command)
     const how = attention(text)
-    const addressed = how === 'asked' || awaiting
+    // Said straight after a question Alex has not answered yet: more of it, another one, or talk that stopped the answer.
+    const follows = filler ? null : this.follows(text, how, talk)
+    if (follows?.again) {
+      // Someone else's talk stopped the answer before the meeting had heard much of it: Alex says it again, from the start.
+      verdict(how)
+      const { question } = follows
+      question.verdict.outcome = 'answering'
+      return this.take({ ...question, added: question.added + 1, at: this.clock(), signal: null, sound: null, timer: new AnswerTimer(turnEnd) })
+    }
+    // A question said in two goes, only one for Alex once both are heard: "Alex, about the budget" ... "how much is left?",
+    // or "What's the timeline?" ... "Alex?".
+    const before = this.untaken
+    if (!filler) this.untaken = null
+    const whole = !follows && !awaiting && before && talk && talk.from - before.at <= FOLLOW_ON_MS && this.completes(before, text, how) ? before : null
+    const addressed = how === 'asked' || awaiting || follows !== null || whole !== null
     if (!addressed && how === 'called') {
       this.awaitingUntil = Date.now() + (this.deps.calledWindowMs ?? CALLED_WINDOW_MS)
       this.windowKind = 'called'
@@ -932,31 +1019,73 @@ export class MeetingSession {
     // slides stay up, as they do for a question (hold, below).
     if (!filler && (how === 'called' || how === 'nothing_asked')) this.presenter?.addressed()
     // Not for Alex: with its verdict.
-    if (!addressed) return void verdict(filler ? 'filler' : how)
+    if (!addressed) {
+      const left = verdict(filler ? 'filler' : how)
+      if (!filler) this.untaken = { text, how, at: this.clock(), verdict: left }
+      return
+    }
     // For Alex: its verdict follows what comes of it, to the end of the turn.
-    const heard = verdict(how === 'asked' ? 'asked' : window?.kind === 'reply' ? 'reply' : 'after_call', this.greeting ? 'waiting' : 'answering')
+    const reading = how === 'asked' ? 'asked' : follows || whole ? 'follow_on' : window?.kind === 'reply' ? 'reply' : 'after_call'
+    const heard = verdict(reading, this.greeting ? 'waiting' : 'answering')
+    const earlier = follows?.question.text ?? whole?.text
+    if (follows) follows.question.verdict.outcome = 'joined'
+    if (whole) whole.verdict.outcome = 'joined'
     // The slides hold where they were, before the answer stops the narration: "Back to <title>." once it is over.
     this.presenter?.hold('question')
-    this.questions.push(text)
+    // Two questions are two in the minutes. The rest of one goes with it.
+    const last = follows && how !== 'asked' ? `${follows.question.last} ${text}` : whole ? `${whole.text} ${text}` : text
+    if (follows && how !== 'asked') this.questions[this.questions.length - 1] = last
+    else this.questions.push(last)
+    await this.take({
+      text: earlier === undefined ? text : `${earlier} ${text}`,
+      last,
+      added: follows ? follows.question.added + (how === 'asked' ? 0 : 1) : 0,
+      inParts: earlier !== undefined,
+      verdict: heard,
+      at: this.clock(),
+      signal: null,
+      sound: null,
+      timer: new AnswerTimer(turnEnd),
+    })
+  }
+
+  /** Answers a question, once the consent line is over if it is being said. */
+  private async take(question: OpenQuestion): Promise<void> {
+    const heard = question.verdict
     const line = ++this.lineCount
     if (this.greeting) {
+      this.question = question
       // The consent line is said in full: a question asked during it is answered once it is over, unless
       // Alex was asked to leave meanwhile, or something said since has taken its place (or the page went).
       await this.greeting
-      if (line !== this.lineCount || this.leaving || this.ended) return void (heard.outcome = 'replaced')
+      if (line !== this.lineCount || this.leaving || this.ended) {
+        if (heard.outcome !== 'joined') heard.outcome = 'replaced'
+        return
+      }
       heard.outcome = 'answering'
     }
     await this.runTurn(async signal => {
       this.lastSaid = ''
       this.turnVerdicts.set(signal, heard)
+      question.signal = signal
+      this.question = question
+      question.timer.mark('started')
       try {
-        await this.answer(text, signal, heard)
+        await this.answer(question, signal, heard)
       } catch (err) {
         if (!signal.aborted) heard.outcome = 'failed'
         throw err
       } finally {
-        if (signal.aborted) heard.outcome = 'cut_off'
-        else if (heard.outcome === 'answering') heard.outcome = 'nothing'
+        // Not once the next line took it with it, or it is being answered again: its verdict follows that one now.
+        const again = this.question !== question && this.question?.verdict === heard
+        if (heard.outcome !== 'joined' && !again) {
+          if (signal.aborted) heard.outcome = 'cut_off'
+          else if (heard.outcome === 'answering') heard.outcome = 'nothing'
+        }
+        // Nothing was said (it failed, or Claude had nothing to say), and nothing will be: the next line is a new one.
+        if (!signal.aborted && !question.sound && this.question === question) this.question = null
+        // Times and what came of it: never what was said.
+        if (!this.leaving) console.log(`[timing] ${question.timer.line(again ? 'cut_off' : heard.outcome)}`)
       }
       // An answer that ends on a question hands the turn back, so the reply needn't say "Alex". Not when
       // someone talked over it: they have moved on.
@@ -969,6 +1098,83 @@ export class MeetingSession {
   }
 
   /**
+   * The question a turn that starts now would follow on from: the one Alex is answering, while the meeting has heard
+   * nothing of the answer or only its first word or two (FOLLOW_ON_HEARD_MS). A short answer heard to its end is over.
+   */
+  private unheard(): OpenQuestion | null {
+    const question = this.question
+    if (!question || !this.attached() || this.leaving || this.ended) return null
+    const { sound } = question
+    if (!sound) return question
+    const now = this.clock()
+    if (now - sound.from > FOLLOW_ON_HEARD_MS) return null
+    return this.answeringNow() || now < sound.to ? question : null
+  }
+
+  /** Whether the turn running is the open question's. */
+  private answeringNow(): boolean {
+    return this.question !== null && this.turn !== null && !this.turn.signal.aborted && this.question.signal === this.turn.signal
+  }
+
+  /** Whether the owner's session has the question, and Alex waits for its answer. */
+  private withSession(): boolean {
+    return this.answeringNow() && this.question!.verdict.outcome === 'handed'
+  }
+
+  /**
+   * Whether a line goes with the question before it, which Alex has not answered yet:
+   * - said to Alex by name, it is another question, and Alex answers both;
+   * - without the name, started straight after, it may be the rest of the question ("Alex, can you tell us" ... "what the
+   *   timeline is for the pilot?"), so Alex answers the two as one. While the owner's session has the question, only
+   *   words that ask something are: anything else is talk while Alex checks.
+   * again: it is not, but it stopped the answer before the meeting had heard much of it, so Alex starts it again. Not for
+   * thanks or "hold on". After FOLLOW_ON_MAX such lines, only the name counts.
+   * An answer that has all gone out and plays on goes with nothing: the next line is a new one.
+   * Speech recognition doesn't say who spoke, so this goes by the time and the words alone.
+   */
+  private follows(text: string, how: Attention, talk: Talk | null): { question: OpenQuestion; again: boolean } | null {
+    const question = talk ? talk.question : how === 'asked' ? this.unheard() : null
+    if (!question || this.question !== question) return null
+    // Waiting for the consent line, being answered, or stopped by this line.
+    if (question.signal && !this.answeringNow() && !talk?.cut) return null
+    const soon = talk?.soon === true
+    if (how === 'asked') return soon || !this.withSession() ? { question, again: false } : null
+    if (!soon || (how !== 'no_name' && how !== 'mentioned')) return null
+    if (question.added >= FOLLOW_ON_MAX) return null
+    const kind = followOn(text)
+    if (kind === 'more' && (!this.withSession() || attention(`${identity.name}, ${text}`) === 'asked')) {
+      return { question, again: false }
+    }
+    return kind !== 'nothing' && talk!.cut ? { question, again: true } : null
+  }
+
+  /** Whether a line makes the one before it, which Alex did not take, a question for Alex (see onUtterance). */
+  private completes(before: { text: string; how: Attention }, text: string, how: Attention): boolean {
+    if (how === 'no_name') return before.how === 'nothing_asked' && goesOn(before.text, text)
+    return how === 'called' && before.how === 'no_name' && attention(`${before.text} ${text}`) === 'asked'
+  }
+
+  /** Nothing follows on from the question any more: it was stopped, or its page went. */
+  private forgetQuestion(): void {
+    this.question = null
+    this.untaken = null
+    this.talk = null
+    this.freeVoice()
+  }
+
+  /** For the timing log: how long after its last new word a turn ended, and what ended it. */
+  private newWords(turn: TurnInfo, text: string): TurnEnd {
+    // Letters alone: the last event can add only the punctuation.
+    const letters = text.replace(/[^\p{L}\p{N}]/gu, '').length
+    if (turn.event === 'EndOfTurn') {
+      return { ...(this.wordsAt ? { afterWordsMs: performance.now() - this.wordsAt } : {}), ...(turn.trigger ? { trigger: turn.trigger } : {}) }
+    }
+    if (letters !== this.letters) this.wordsAt = performance.now()
+    this.letters = letters
+    return {}
+  }
+
+  /**
    * Someone told Alex never mind, or to stop. Whatever it is doing stops: an answer it is saying or the page
    * is still playing, or a question still waiting for the owner's session (the bridge stops waiting for it with
    * the turn, and keeps its answer when it comes, as a late one). It says nothing, and no window stays open.
@@ -977,6 +1183,7 @@ export class MeetingSession {
   private cancel(): void {
     // The slides hold, until someone says carry on.
     this.presenter?.hold('asked')
+    this.forgetQuestion()
     // A question waiting for the consent line to end is dropped too.
     this.lineCount++
     this.awaitingUntil = 0
@@ -1001,6 +1208,8 @@ export class MeetingSession {
     this.turn?.abort()
     const turn = new AbortController()
     this.turn = turn
+    // A question's own turn sets it again as it starts (take).
+    this.question = null
     try {
       await work(turn.signal)
     } catch (err) {
@@ -1014,12 +1223,23 @@ export class MeetingSession {
   }
 
   /** Answers a line. heard: its verdict for why_not_answered, which follows what Alex does with it. */
-  private async answer(latest: string, signal: AbortSignal, heard: Verdict): Promise<void> {
+  private async answer(question: OpenQuestion, signal: AbortSignal, heard: Verdict): Promise<void> {
+    const { timer } = question
     // In a meeting with slides: what it presents, for answers about them (an outline, and the slide on screen).
     const slides = this.presenter ? { slides: this.presenter.forBrain() } : {}
-    const events = this.deps.brain.respond({ transcript: this.window(), latest, brief: this.deps.brief(), additions: this.additions.text(), signal, ...slides })
+    const events = this.deps.brain.respond({
+      transcript: this.window(),
+      latest: question.text,
+      ...(question.inParts ? { inParts: true } : {}),
+      brief: this.deps.brief(),
+      additions: this.additions.text(),
+      timing: { firstWords: () => timer.mark('first_words'), cached: hit => timer.cached(hit) },
+      signal,
+      ...slides,
+    })
     for await (const event of events) {
       if (signal.aborted) return
+      timer.mark('to_say')
       if (event.kind === 'say') {
         heard.outcome = 'answered'
         await this.say(event.text, signal)
@@ -1030,7 +1250,7 @@ export class MeetingSession {
         heard.outcome = 'handed'
         heard.handed = true
         // The question goes first, so the owner's session is already on it while Alex says it is checking. The
-        // turn's signal goes with it: when the meeting moves on (Alex is talked over, told never mind, asked
+        // turn's signal goes with it: when the meeting moves on (Alex is told never mind, asked
         // something else or to leave, or its page goes), the bridge stops waiting at once, tells the owner's
         // session that Alex won't say its answer, and keeps the answer with the meeting's additions as a
         // late one (see SessionBridge.lateReply), so asking again still gets it at once. When no session can take it
@@ -1050,14 +1270,11 @@ export class MeetingSession {
         // Only when no linked session can be sent the question (never with Claude Code, which always can): a
         // session that can't take it says so within milliseconds, and Alex then says only that it can't reach the notes.
         if (this.deps.bridge.pullOnly?.()) await this.settledWithin(asking, NO_TAKER_WAIT_MS)
-        // A checking line that fails to play (ElevenLabs busy, the line not kept yet) must not lose the answer
-        // already on its way: Alex goes on waiting for it.
         if (gaveUp !== 'no_taker') {
-          await this.say(CHECKING_LINES[this.handoffs++ % CHECKING_LINES.length], signal).catch(err => {
-            if (!signal.aborted) console.error('[turn] could not say the checking line:', (err as Error).message)
-          })
+          await this.sayChecking(CHECKING_LINES[this.handoffs++ % CHECKING_LINES.length], signal, 'checking')
         }
         const answer = await this.waitForAnswer(asking, signal)
+        if (answer) timer.mark('session')
         // An answer that came before the turn stopped (it was cut off while saying "still checking", say) is
         // kept here, though it is not said. One that comes after never reaches here: the bridge gave the
         // question up with the turn, so it is kept the late way instead, once.
@@ -1096,9 +1313,9 @@ export class MeetingSession {
   /**
    * Says a line: into the transcript, then out to the page as ElevenLabs makes it. The transcript has the whole line
    * from the start, and keeps only what the meeting heard of it if it is cut off (see Playback). Resolves with whether
-   * all of it went out to the page.
+   * all of it went out to the page. stop: stops this line alone, and not the turn it is said in.
    */
-  private async say(text: string, signal: AbortSignal, tag?: NarrationTag): Promise<boolean> {
+  private async say(text: string, signal: AbortSignal, tag?: NarrationTag, stop?: AbortSignal): Promise<boolean> {
     if (!text.trim()) return false
     // A sentence of the owner's script is narration, of its slide: the brain's window folds it once the slide is gone.
     const page = tag ? this.deps.slides?.slides[tag.i]?.page : undefined
@@ -1118,10 +1335,20 @@ export class MeetingSession {
     this.lastSaid = text
     this.speaking = true
     this.control({ type: 'speaking', on: true })
+    const either = stop ? AbortSignal.any([signal, stop]) : signal
+    // The question this line answers, if any.
+    const question = this.question?.signal === signal ? this.question : null
     try {
       let skipped = false
-      for await (const chunk of (this.deps.speak ?? synthesize)(text, signal)) {
-        if (signal.aborted) break
+      let started = false
+      for await (const chunk of (this.deps.speak ?? synthesize)(text, either)) {
+        if (either.aborted) break
+        // An answer never starts over someone who is still talking: they may be finishing the question.
+        if (question && !started) {
+          question.timer.mark('voice')
+          while (this.voiceHeld && !either.aborted) await this.voiceFree(either)
+          if (either.aborted) break
+        }
         const ws = this.ws
         if (ws?.readyState !== WebSocket.OPEN) {
           skipped = true
@@ -1130,9 +1357,19 @@ export class MeetingSession {
         ws.send(chunk)
         this.pageBytes += chunk.length
         this.playback.sent(playing, chunk.length / BYTES_PER_MS)
+        if (question) {
+          const to = this.playback.playsUntil
+          question.sound ??= { from: Math.max(this.clock() + PAGE_LEAD_MS, to - chunk.length / BYTES_PER_MS), to }
+          question.sound.to = to
+          if (!started) {
+            question.timer.mark('sound')
+            if (question.verdict.outcome === 'session_answered') question.timer.mark('session_sound')
+          }
+        }
+        started = true
         this.alexPlays()
       }
-      complete = !signal.aborted && !skipped
+      complete = !either.aborted && !skipped
       return complete
     } finally {
       signal.removeEventListener('abort', stopped)
@@ -1141,6 +1378,23 @@ export class MeetingSession {
       if (playing) this.playback.close(playing, complete)
       this.speaking = false
       this.control({ type: 'speaking', on: false })
+    }
+  }
+
+  /**
+   * Says that Alex is checking, or still checking. Talking over it stops the line and nothing else: the owner's session
+   * still has the question. Nor does a line that fails to play (ElevenLabs busy, the line not kept yet) lose the answer
+   * already on its way.
+   */
+  private async sayChecking(text: string, signal: AbortSignal, which: 'checking' | 'progress'): Promise<void> {
+    const checking = new AbortController()
+    this.checking = checking
+    try {
+      await this.say(text, signal, undefined, checking.signal)
+    } catch (err) {
+      if (!signal.aborted && !checking.signal.aborted) console.error(`[turn] could not say the ${which} line:`, (err as Error).message)
+    } finally {
+      if (this.checking === checking) this.checking = null
     }
   }
 
@@ -1263,15 +1517,69 @@ export class MeetingSession {
     if (!this.attached() || this.leaving || this.ended || this.greeting) return false
     // The end of a consent line the page had all of when it came back from a drop: the drop stopped the greeting early.
     if (Date.now() < this.consentPlaysUntil) return false
-    return this.speaking || this.playback.paused || this.playback.playsUntil - this.clock() > TAIL_MS
+    // An answer whose first audio has not come yet is not heard: there is nothing to pause or stop (see turnStarted).
+    return (this.speaking && !this.silent()) || this.playback.paused || this.playback.playsUntil - this.clock() > TAIL_MS
+  }
+
+  /** Whether Alex is answering, and the meeting has heard nothing of it yet. */
+  private silent(): boolean {
+    return this.answeringNow() && !this.question!.sound
+  }
+
+  /**
+   * Alex waits to speak until freeVoice: someone is talking, and no answer starts over them. The answer is still made
+   * meanwhile, so it starts at once when they finish.
+   */
+  private holdVoice(): NonNullable<MeetingSession['voiceHeld']> {
+    if (!this.voiceHeld) {
+      let release!: () => void
+      const free = new Promise<void>(resolve => (release = resolve))
+      this.voiceHeld = { free, release, timer: null }
+    }
+    return this.voiceHeld
+  }
+
+  /** Whoever was talking has finished (or it was only a noise): an answer that waited starts. */
+  private freeVoice(): void {
+    const held = this.voiceHeld
+    if (!held) return
+    this.voiceHeld = null
+    if (held.timer) clearTimeout(held.timer)
+    held.release()
+  }
+
+  /** Resolves once Alex may speak, or the line is stopped. */
+  private voiceFree(signal: AbortSignal): Promise<void> {
+    return new Promise(resolve => {
+      const done = () => {
+        signal.removeEventListener('abort', done)
+        resolve()
+      }
+      signal.addEventListener('abort', done, { once: true })
+      void this.voiceHeld?.free.then(done)
+    })
   }
 
   /**
    * Someone started talking. Over Alex, the page pauses at once, and their turn is watched until it ends: two words
-   * that count stop Alex at once. Fewer leave it paused, to see what comes next.
+   * that count stop Alex at once. Fewer leave it paused, to see what comes next. Before any of an answer has been heard,
+   * Alex waits for them to finish instead, or for PAUSE_MAX_MS when no words come: then the turn is watched, as if it
+   * had started over the answer.
    */
   private turnStarted(text: string): void {
-    if (!this.watching && !this.audible()) return
+    const question = this.unheard()
+    const now = this.clock()
+    this.talk = { from: now, question, soon: question !== null && now - question.at <= FOLLOW_ON_MS, cut: false }
+    if (!this.watching && !this.audible()) {
+      if (!this.silent()) return
+      const held = this.holdVoice()
+      if (wordsThatCount(text, true) > 0) return
+      held.timer ??= setTimeout(() => {
+        this.watching = true
+        this.freeVoice()
+      }, this.deps.pauseMaxMs ?? PAUSE_MAX_MS).unref()
+      return
+    }
     this.watching = true
     if (wordsThatCount(text, true) >= STOP_WORDS_PARTIAL) return this.talkedOver()
     this.pausePage()
@@ -1279,6 +1587,11 @@ export class MeetingSession {
 
   /** A watched turn goes on: two words that count stop Alex, even after the page has resumed. */
   private turnGoesOn(text: string): void {
+    const timer = this.voiceHeld?.timer
+    if (timer && wordsThatCount(text, true) > 0) {
+      clearTimeout(timer)
+      this.voiceHeld!.timer = null
+    }
     if (this.watching && wordsThatCount(text, true) >= STOP_WORDS_PARTIAL) this.talkedOver()
   }
 
@@ -1300,6 +1613,15 @@ export class MeetingSession {
   private talkedOver(): void {
     this.watching = false
     if (!this.audible() && !this.turn) return this.dropPause()
+    // Over "let me check", or while Alex checks: the line stops, and the question stays with the owner's session, as it
+    // does for talk between the two lines. Its answer waits for them to finish.
+    if (this.withSession()) {
+      this.clearPage()
+      this.checking?.abort()
+      this.holdVoice()
+      return
+    }
+    if (this.talk?.question && this.talk.question === this.question) this.talk.cut = true
     // The slides hold at the sentence the meeting stopped hearing, before the turn stops; the line that did it says so.
     if (this.presenter?.current === 'narrating') this.heldDeck = true
     this.presenter?.hold('talk')
@@ -1367,7 +1689,7 @@ export class MeetingSession {
 
   /**
    * Waits for the owner's session to answer. If that takes longer than progressAfterMs, Alex says once that
-   * it is still checking, then keeps waiting. Once the turn has stopped (Alex was talked over, asked
+   * it is still checking, then keeps waiting. Once the turn has stopped (Alex was told never mind, asked
    * something else, or asked to leave) it says nothing more, and the bridge, which has the turn's signal,
    * resolves at once with no answer.
    */
@@ -1383,10 +1705,7 @@ export class MeetingSession {
       const first = await Promise.race([asking, slow])
       if (first !== 'slow') return first
       if (!signal.aborted) {
-        // A progress line that fails must not lose the answer that follows it.
-        await this.say(PROGRESS_LINE, signal).catch(err => {
-          if (!signal.aborted) console.error('[turn] could not say the progress line:', (err as Error).message)
-        })
+        await this.sayChecking(PROGRESS_LINE, signal, 'progress')
       }
       return await asking
     } finally {
@@ -1407,6 +1726,7 @@ export class MeetingSession {
     // No pause or resume goes to the page after this: the clear below ends a pause, and the goodbye is never paused.
     this.watching = false
     this.dropPause()
+    this.forgetQuestion()
     // Nor is a turn ended for a page that is away: nothing more is transcribed.
     if (this.holdTimer) clearTimeout(this.holdTimer)
     this.holdTimer = null

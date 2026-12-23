@@ -81,6 +81,7 @@ src/pipeline/deepgram.ts
 src/pipeline/line-cache.ts
 src/pipeline/playback.ts
 src/pipeline/session.ts
+src/pipeline/timing.ts
 src/pipeline/tts.ts
 src/pipeline/verdicts.ts
 src/probe/flux-analysis.ts

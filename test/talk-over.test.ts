@@ -238,7 +238,7 @@ test('a new question as the speech that stopped Alex is answered, with the trans
   s.session.transcript.delete()
 })
 
-test('talked over while the page still plays the checking line, Alex stops waiting for the owner\'s session', async () => {
+test('talked over while the page still plays the checking line, Alex stops the line and goes on waiting for the owner\'s session', async () => {
   let gaveUp = false
   const ask = (_q: unknown, _ms: unknown, signal: AbortSignal) =>
     new Promise(resolve => signal.addEventListener('abort', () => ((gaveUp = true), resolve(null))))
@@ -251,7 +251,7 @@ test('talked over while the page still plays the checking line, Alex stops waiti
   s.at(1000)
   s.flux.turn('StartOfTurn', 'Hold on what')
   await settle()
-  assert.equal(gaveUp, true)
+  assert.equal(gaveUp, false)
   assert.deepEqual(s.ws.kinds(), ['clear'])
   s.session.transcript.delete()
 })
@@ -365,5 +365,11 @@ test('pausing, resuming and stopping log nothing a meeting said', async () => {
   } finally {
     Object.assign(console, saved)
   }
-  assert.deepEqual(logged, [])
+  // The timing of each answer goes to the log: only times and what came of it.
+  const lines = logged.map(args => args.join(' '))
+  assert.equal(lines.length, 2)
+  for (const line of lines) {
+    assert.match(line, /^\[timing\] \w+: /)
+    assert.doesNotMatch(line, /pilot|March|April|hold|Alex/i)
+  }
 })
