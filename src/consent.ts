@@ -53,24 +53,26 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
 
 /**
  * The notice posted in the meeting chat when the assistant joins. With slides: the variant for a meeting it has slides
- * to present in, which says so and how to pause them. It is set when the bot is created, so it never changes later.
+ * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. It is set when
+ * the bot is created, so it never changes later.
  */
 export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
-  opts: { slides?: boolean } = {},
+  opts: { slides?: boolean; names?: boolean } = {},
 ): string {
   const { name, owner } = id
+  const transcribe = opts.names ? 'I transcribe this meeting, noting who said what by the names shown here,' : 'I transcribe this meeting'
   if (opts.slides) {
     return (
-      `${defaultBotName(name, owner)} has joined. I transcribe this meeting to answer questions when asked by name, ` +
+      `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
       `and I'll present slides ${owner} prepared when asked. Afterwards I send ${owner} a summary to keep. I keep no ` +
       `recording of the meeting, and I delete my own transcripts and summaries after ${retentionDays} days. To pause my ` +
       `slides, say "${name}, pause". To stop me, say "${name}, please leave" or remove me.`
     )
   }
   return (
-    `${defaultBotName(name, owner)} has joined. I transcribe this meeting to answer questions when asked by name, ` +
+    `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
     `and afterwards I send ${owner} a summary to keep. I keep no recording of the meeting, and I delete my own ` +
     `transcripts and summaries after ${retentionDays} days. To stop me, say "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).

@@ -155,9 +155,11 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 
 // What the meeting hears and the model is told, with these settings: read them before a meeting does.
 if (!owned.errors.length && !named.errors.length) {
-  const rules = systemPrompt(identity, PROFILE).split('\n')
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0 }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
   console.log(`  Chat notice: ${joinChatMessage()}`)
+  // Where SPEAKER_NAMES is on, the notice says names are noted.
+  if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true })}`)
   // A meeting with slides says more: read these before turning presenting on (SLIDES_PLATFORMS).
   console.log(`  Consent line with slides: ${SLIDES_LINES.join}`)
   console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true })}`)
@@ -194,6 +196,12 @@ if (page) {
 
 // The speaker probe: for test meetings only, so it is said whenever it is on.
 console.log(config.speakerProbe ? `  Speaker probe: on. ${PROBE_ON}` : `  Speaker probe: off (SPEAKER_PROBE, for test meetings only: ${WORDS.doc('speaker-probe')})`)
+// Speaker names: off on each platform until SPEAKER_NAMES lists it.
+console.log(
+  config.speakerNames.length
+    ? `  Speaker names: the transcript names who spoke on ${config.speakerNames.join(', ')} (SPEAKER_NAMES)`
+    : `  Speaker names: off, so everyone but ${identity.name} is "Speaker" (SPEAKER_NAMES: ${WORDS.doc('speaker-names')})`,
+)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.
 console.log(
   config.slidesPlatforms.length

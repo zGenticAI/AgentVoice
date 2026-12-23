@@ -4,7 +4,7 @@ A test mode, for test meetings whose participants have agreed to it. These pages
 
 Installed from npm, each `npm run <command> -- …` on this page is `agentvoice <command> …` (a file you name in it is found from the folder you run it in), and `.env` and `data/` are in your AgentVoice folder: `~/.agentvoice/.env` and `~/.agentvoice/data/`.
 
-Today everyone but Alex is "Speaker" in the transcript and the minutes. Naming speakers would come from Recall's participant events: who joined, who left, and who started and stopped speaking. How well those events line up with the turns Alex hears isn't documented anywhere, and differs by platform. The speaker probe measures it, in meetings set up for the test, and keeps only numbers. Nothing in the transcript or the minutes changes: speakers are still "Speaker".
+[Naming speakers](speaker-names.md) in the transcript and the minutes goes by Recall's participant events: who joined, who left, and who started and stopped speaking. How well those events line up with the turns Alex hears isn't documented anywhere, and differs by platform. The speaker probe measures it, in meetings set up for the test, and keeps only numbers. A meeting with the probe has no names, whatever `SPEAKER_NAMES` says: everyone but Alex is "Speaker" in it.
 
 ## Two keys
 
@@ -109,7 +109,7 @@ What it shows for each platform:
 - **Events connection:** connections, replacements, silent connections cut, how they closed, what was dropped and why (too big, too many, malformed, another bot's, an event not subscribed to, over the caps), meetings with no events, how soon the first event came after the page connected, and the longest quiet.
 - **Settings:** with at least 40 scored normal turns, the settings that were right at least 98% of the time, by coverage (the share of scored turns they named correctly), with their short-turn precision and their coverage 10 s later. A setting is `clock|before ms|after ms|least share|ratio`: the clock (`rx`, when events arrived here, or `abs_adj`, Recall's own time corrected by the turns before), how far before the first word and after the last word a participant's speaking still counts, the least share of that window the winner must cover, and how many times the runner-up's the winner's must be. Below 40 it says "not enough data".
 
-A guide to what the numbers say for naming speakers, by platform:
+A guide to what the numbers say for naming speakers, by platform. The settings `SPEAKER_NAMES` uses are cautious guesses made without them, `rx|400|300|0.4|2` on every platform (`NAMING` in `src/speakers/names.ts`), with lines under a second left unnamed and each line looked at again after 3 seconds:
 - **The clock.** Compare the IQR of "speech_on's arrival, from the first word's" with that of "speech_on by Recall's clock". Use the tighter one. If one platform's median moves more than 150 ms from one meeting to the next, a fixed shift won't do: correct it as `abs_adj` does, from the turns before.
 - **The settings.** On the end-of-turn view, normal turns, take the setting with the most coverage among those right at least 98% of the time; on a tie, the smaller tolerances. If none reaches 98% on a platform, don't name speakers there. If short turns are right less than 95% of the time with it, leave turns under a second unnamed.
 - **Late events.** If speech_on came after the turn ended in more than 2% of single turns, or the coverage 10 s later is more than 5 points above the end-of-turn coverage, names should be settled at minutes time, not as each turn ends.

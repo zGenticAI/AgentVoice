@@ -16,6 +16,7 @@ import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
 import { sameSecret } from '../network.ts'
 import * as recall from '../recall.ts'
+import type { SpeakerNames, Span } from '../speakers/names.ts'
 import { type Ending, type SpeakerProbe, probeCodeword } from '../speakers/probe.ts'
 import type { TestLineOutcome } from '../sharetest/protocol.ts'
 import { type NarrationTag, Presenter, type PresenterHost, type PresenterSlide, type PresenterTiming } from '../slides/presenter.ts'
@@ -77,6 +78,13 @@ export interface SessionDeps {
    */
   speakerProbe?: Pick<SpeakerProbe, 'turnStarted' | 'fluxLag' | 'turnEnded' | 'agentAudio' | 'agentStopped' | 'discard' | 'write'>
   /**
+   * Who seems to have said what, where SPEAKER_NAMES is on for the meeting's platform: asked for a name for each line,
+   * and dropped on "please leave". Without it, everyone but Alex is "Speaker".
+   */
+  speakerNames?: Pick<SpeakerNames, 'nameAt' | 'discard'>
+  /** How long after a line its name is looked at again, with the events that came late (ms). */
+  nameSettleMs?: number
+  /**
    * Only for a meeting joined with slides to present: its share, its slides and its platform. The session then owns a
    * Presenter (src/slides/presenter.ts), says the consent line of a meeting with slides, and reads slide commands.
    * Without it, the session is exactly what it always was.
@@ -117,6 +125,8 @@ function errorCode(err: unknown): string {
 // this time is taken as the reply, without the name. An answer that ends on a statement opens nothing,
 // so "great, thanks" or the conversation carrying on around Alex is not answered.
 const REPLY_WINDOW_MS = 30_000
+// How long after a line its name is settled: Recall's word of who was speaking can come a second or two late.
+const NAME_SETTLE_MS = 3_000
 // When someone says just "Alex?", Alex says nothing, but the next thing said within this time goes to it.
 const CALLED_WINDOW_MS = 10_000
 // When the owner's session takes longer than this to answer, Alex says it is still checking, so the meeting
@@ -380,6 +390,8 @@ export class MeetingSession {
   private awaitingEnds = 0
   // What the bot page was last told Alex is doing (see showDoing), and the timer that ends 'go ahead' with its window.
   private doingShown = ''
+  // The lines whose name is still to be settled (addHeard), each as what settles it.
+  private readonly unsettled = new Set<() => void>()
   private goAheadTimer: NodeJS.Timeout | null = null
   // Which window awaitingUntil is for: the reply to a question Alex ended on, or the line after a call. Only for
   // why_not_answered.
@@ -488,8 +500,8 @@ export class MeetingSession {
       if (tag) this.presenter?.cut(tag)
     }, this.clock)
     this.recall = deps.recall ?? recall
-    // The speaker probe needs to know when the audio of each word came in: nothing of it is kept otherwise.
-    this.flux = deps.flux ? deps.flux() : new FluxStream(deps.speakerProbe ? { trackAudio: true } : undefined)
+    // The speaker probe and speaker names need to know when the audio of each word came in: nothing of it is kept otherwise.
+    this.flux = deps.flux ? deps.flux() : new FluxStream(deps.speakerProbe || deps.speakerNames ? { trackAudio: true } : undefined)
     this.records = recordsFor(opts.meetingKey)
     this.additions = this.records.additions
     this.records.sessions.add(this)
@@ -520,7 +532,7 @@ export class MeetingSession {
       if (turn.event !== 'EndOfTurn') return this.turnGoesOn(text)
       // The verdict first: a stop clears the page and stops the turn before the line can start an answer.
       this.turnEnded(text)
-      if (text) void this.onUtterance(text, turnEnd)
+      if (text) void this.onUtterance(text, turnEnd, this.deps.speakerNames ? this.spanOf(turn) : null)
       // Only now: a line that goes on with the question has stopped the answer that was waiting to be said.
       this.talk = null
       this.freeVoice()
@@ -961,11 +973,50 @@ export class MeetingSession {
   }
 
   /**
+   * Adds what someone said to the transcript, with their name where the meeting has speaker names and it is clear who it
+   * was. The meeting platform can say late who spoke, so it is looked at once more a moment after, and that settles it.
+   */
+  private addHeard(text: string, span: Span | null): void {
+    const names = this.deps.speakerNames
+    const line = this.transcript.add((span && names?.nameAt(span)) || PARTICIPANT_LABEL, text, 'participant')
+    if (!line || !span || !names) return
+    const settle = () => {
+      clearTimeout(timer)
+      if (this.unsettled.delete(settle)) this.transcript.relabel(line, names.nameAt(span) ?? PARTICIPANT_LABEL)
+    }
+    const timer = setTimeout(settle, this.deps.nameSettleMs ?? NAME_SETTLE_MS).unref()
+    this.unsettled.add(settle)
+  }
+
+  /**
+   * When the audio of a turn's first and last word came in, or null when Deepgram gave no word times or the stream can't
+   * say (Flux.audioTime). Never by the turn's audio window: it starts before the first word, where someone else may
+   * have been speaking.
+   */
+  private spanOf(turn: TurnInfo): Span | null {
+    const { first, last, wordTimes } = this.wordsArrived(turn)
+    return wordTimes && first !== null && last !== null ? { start: first, end: last } : null
+  }
+
+  /** The same for the speaker probe, with whether it came from Flux's word times or the turn's own audio window. */
+  private wordsArrived(turn: TurnInfo): { first: number | null; last: number | null; wordTimes: boolean } {
+    const first = Number(turn.words?.[0]?.start)
+    const last = Number(turn.words?.at(-1)?.end)
+    const wordTimes = Number.isFinite(first) && Number.isFinite(last)
+    const arrived = (seconds: number) => (Number.isFinite(seconds) ? (this.flux.audioTime?.(seconds) ?? null) : null)
+    return {
+      first: arrived(wordTimes ? first : Number(turn.audio_window_start)),
+      last: arrived(wordTimes ? last : Number(turn.audio_window_end)),
+      wordTimes,
+    }
+  }
+
+  /**
    * Hears a line someone said. Every way out records what Alex did with it for why_not_answered (verdict, below), so a
    * new return needs one too, except where nothing of the meeting may be kept: once Alex is leaving, for a request to
    * leave, and once the session has ended.
    */
-  private async onUtterance(text: string, turnEnd: TurnEnd = {}): Promise<void> {
+  private async onUtterance(text: string, turnEnd: TurnEnd = {}, span: Span | null = null): Promise<void> {
     const talk = this.talk
     // Whether this line's turn held the slides: told once, with its own verdict.
     const heldDeck = this.heldDeck
@@ -990,7 +1041,7 @@ export class MeetingSession {
       if (this.ended) return this.forget()
       return this.leave()
     }
-    this.transcript.add(PARTICIPANT_LABEL, text, 'participant')
+    this.addHeard(text, span)
     // Words that arrive after the session ended are recorded, but never answered. No verdict: end() cleared them.
     if (this.ended) return
     // What Alex does with the line, and why, for why_not_answered. A window it found closed is told only for a line
@@ -1563,16 +1614,10 @@ export class MeetingSession {
       return
     }
     if (turn.event !== 'EndOfTurn' || !text) return
-    const first = Number(turn.words?.[0]?.start)
-    const last = Number(turn.words?.at(-1)?.end)
-    const wordTimes = Number.isFinite(first) && Number.isFinite(last)
-    const arrived = (seconds: number) => (Number.isFinite(seconds) ? (this.flux.audioTime?.(seconds) ?? null) : null)
     probe.turnEnded({
       rx,
-      first: arrived(wordTimes ? first : Number(turn.audio_window_start)),
-      last: arrived(wordTimes ? last : Number(turn.audio_window_end)),
+      ...this.wordsArrived(turn),
       words: text.split(/\s+/).length,
-      wordTimes,
       codeword: probeCodeword(text),
     })
   }
@@ -1837,6 +1882,9 @@ export class MeetingSession {
     this.verdicts.clear()
     // And what the speaker probe measured: Recall's connection closes, and no file is ever written for the meeting.
     this.deps.speakerProbe?.discard()
+    // Nor the names of who was in it.
+    this.unsettled.clear()
+    this.deps.speakerNames?.discard()
   }
 
   /**
@@ -2014,6 +2062,8 @@ export class MeetingSession {
     } else if (how?.kind === 'ended') {
       console.log(`[meeting] bot ${this.opts.botId} left the call: ${how.sub_code}`)
     }
+    // The last lines get their names now, for the minutes.
+    for (const settle of [...this.unsettled]) settle()
     const ended = this.endedEvent()
     if (!ended.no_minutes && !this.transcript.participantsSpoke()) ended.no_minutes = 'Nobody said anything, so there are no minutes.'
     if (!ended.no_minutes && unconfirmed) ended.no_minutes = unconfirmedNote(unconfirmed)
@@ -2022,6 +2072,7 @@ export class MeetingSession {
       const file = await (this.deps.writeMinutes ?? writeMinutes)({
         transcript: this.transcript.text(),
         transcriptFile: this.transcript.file,
+        ...(this.transcript.lines.some(l => l.role === 'participant' && l.speaker !== PARTICIPANT_LABEL) ? { named: true } : {}),
         brief: this.deps.brief(),
         questions: this.questions,
         platform: this.opts.platform,

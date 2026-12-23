@@ -59,7 +59,7 @@ const NO_WORDS_MS = 3000
 const SELF_MIN = 3
 const SELF_SHARE = 0.8
 // Zoom sends a burst of speech_on and speech_off for one turn: stretches this close together count as one (ms).
-const ZOOM_MERGE_MS = 700
+export const ZOOM_MERGE_MS = 700
 // Recall's own clock, corrected by how far it was from the turns before: not until this many are known.
 const ADJ_MIN = 3
 // How far a participant's speaking is looked for around a turn, beyond the widest window, for the corrected clock (ms).
