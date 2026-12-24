@@ -21,6 +21,18 @@ How well the platforms' events line up with what Alex hears isn't documented any
 - Someone else who shows Alex's name counts as a speaker without a name, so what they say isn't credited to anyone. Alex's own entry in the participant list is told from theirs by when it speaks: only while Alex's voice plays.
 - Several people around one laptop, or in a meeting room, all get the name that device shows.
 
+## What Alex does with it
+
+Alex also uses it to tell whoever asked from the others:
+
+- **The rest of a question** is read from the person who asked. When someone else talks straight after it ("did you send the slides?"), Alex answers the question alone. A second question said to Alex by name is still answered with the first, whoever asks.
+- **When Alex asks something back** ("Do you mean the pilot or the launch?"), it waits for the reply of whoever asked. When someone else meanwhile asks something, says a colleague's name first, or says more than eight words, Alex lets it pass, with the answer it gets, and goes on waiting, for the same 30 seconds. A shorter line ("The launch.") still counts as the reply, whoever says it.
+- **After "Alex, quick question."**, Alex waits for the question: it takes one from anyone, since you may have called it for a colleague, and lets other people's remarks pass.
+- **Claude is told who asked,** and now and then Alex uses their first name, as a colleague would.
+- **When your session's answer comes late**, Claude knows who asked and who said what meanwhile, as it decides whether the answer is still wanted.
+
+Anyone can still ask by name at any moment, say "never mind", or ask Alex to leave. Alex counts two lines as two people's only when it is clear who said each: when in doubt (a line under a second, two people at once), it does what it does without names, except that an unclear line straight after one it let pass is taken as the answer to that. When a name that comes a moment late shows that a line was the reply after all, Alex takes it then. People sharing one laptop or a meeting room count as one. `why_not_answered` says when Alex left a line alone for this. This has not been tried in a real meeting yet.
+
 ## What a name is worth
 
 Anyone can show any name in a meeting, and a match can be wrong. Alex and the minutes are told so: a name says who seems to have spoken, never who someone is, and the minutes record "Priya said the budget is approved", not that it was approved. Check the minutes before relying on who said what. A name is cut to 40 characters and loses characters such as `:` and `<`, so it can't pass for something else in the transcript, and an ending such as "(in chat)" or "(2)", which the service adds itself, is taken off. A name that reads as Alex's own ("Alex", "Alex AI", or with a letter that only looks like an "a"), as "Speaker" or as "Phone caller 1" is marked "(participant)". Someone who shows Alex's whole name from the participant list stays "Speaker", and so does a line that they or someone else may have said.
