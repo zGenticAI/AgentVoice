@@ -2,13 +2,13 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
-## Unreleased
+## 0.5.0
 
-A security release: the fixes for a scan of the whole project (12 medium findings and 41 low ones, none high). Read "What you need to do" first when you upgrade.
+A security release: the fixes for a scan of the whole project (12 medium findings and 41 low ones, none high). Read "What you need to do" first when you upgrade. It has been tested with stand-ins for the services, not in a real meeting: try one you host first.
 
 ### What you need to do
 
-- **Installed from npm:** run `agentvoice setup <client>` again in each session folder, once with `--known-folder` (setup now keeps a list of the folders it made, and one made with 0.4.0 or earlier isn't on it yet).
+- **Installed from npm:** run `agentvoice setup <client>` again in each session folder, once with `--known-folder` (setup now keeps a list of the folders it made, and one made with 0.4.0 or earlier isn't on it yet), and `agentvoice service install` again if you use the service.
 - **From a clone:** run `scripts/install-service.sh`, and `scripts/install-channel.sh` or `scripts/install-opencode.sh`, again if you installed with them. For Claude Code, add `"mcp__zoom-meeting__get_meeting_record"` to the allow list in `.claude/settings.local.json`, or the meeting-assistant can't fetch the minutes.
 - **Codex:** give it a session folder of its own (`~/agentvoice-codex`, say) if you set it up in the same one as another client. Its meeting-assistant's shell is now off as it comes, so it answers from the brief alone, not from your files: [Codex](docs/codex.md#the-meeting-assistants-tools) says how to turn it on, and what it can then read.
 - **OpenCode:** name the folders the meeting-assistant may read with `agentvoice setup opencode --source <dir>`.
