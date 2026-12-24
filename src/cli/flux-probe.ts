@@ -9,7 +9,7 @@ import { WORDS } from '../commands.ts'
 import { OWNER_DIR, ROOT } from '../config.ts'
 import { identity } from '../identity.ts'
 import { fluxUrl } from '../pipeline/deepgram.ts'
-import { synthesize } from '../pipeline/tts.ts'
+import { TTS_MODEL, synthesize } from '../pipeline/tts.ts'
 import { USAGE, parseArgs, runProbe } from '../probe/flux-probe.ts'
 import { printable, redact } from '../terminal.ts'
 
@@ -50,7 +50,7 @@ try {
     secrets,
     voice: Boolean(env('ELEVENLABS_API_KEY') && env('ELEVENLABS_VOICE_ID')),
     name: identity.name,
-    speak: (text, model) => synthesize(text, undefined, model, { language: 'en', voice: {} }),
+    speak: (text, model) => synthesize(text, undefined, model ?? TTS_MODEL, { language: 'en', voice: {} }),
     ask: async prompt => {
       const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
       try {

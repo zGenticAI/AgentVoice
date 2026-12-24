@@ -159,6 +159,25 @@ export function voiceSettings(raw: { speed: string; stability: string }, warn: (
   return { ...(speed === undefined ? {} : { speed }), ...(stability === undefined ? {} : { stability }) }
 }
 
+/** VOICE_MODEL's values, and the ElevenLabs model each one is. */
+export const VOICE_MODELS = { flash: 'eleven_flash_v2_5', 'v4-turbo': 'eleven_v4_turbo' } as const
+
+/** VOICE_MODEL: the ElevenLabs model the voice is made with. Flash unless it names v4 Turbo; anything else is Flash, with a warning. */
+export function voiceModelSetting(raw: string, warn: (message: string) => void = console.warn): string {
+  const text = raw.trim().toLowerCase()
+  const found = Object.entries(VOICE_MODELS).find(([name, id]) => text === name || text === id)
+  if (text && !found) warn(`[config] VOICE_MODEL=${raw.trim()} is not one of ${Object.keys(VOICE_MODELS).join(', ')}, so flash is used`)
+  return found?.[1] ?? VOICE_MODELS.flash
+}
+
+/** The voice settings the model takes: v4 Turbo has no speed, so one that is set is left out, with a warning. */
+export function voiceSettingsFor(model: string, voice: ReturnType<typeof voiceSettings>, warn: (message: string) => void = console.warn): ReturnType<typeof voiceSettings> {
+  if (model !== VOICE_MODELS['v4-turbo'] || voice.speed === undefined) return voice
+  warn('[config] VOICE_SPEED does nothing with VOICE_MODEL=v4-turbo: that model has no speed setting')
+  const { speed: _, ...rest } = voice
+  return rest
+}
+
 /**
  * HUMOUR: whether the assistant may answer a joke or a tease said to it with a light line of its own (src/brain/humour.ts).
  * On unless it is 0 or false; anything else leaves it on, with a warning.
@@ -287,6 +306,7 @@ const model = optional('AGENT_MODEL') || optional('ALEX_MODEL', 'claude-sonnet-5
 // ALEX_DATA_DIR: the tests point it at a folder of their own, so they never touch real transcripts. Otherwise data/ in
 // the owner's folder (this folder, in a clone).
 const dataDir = optional('ALEX_DATA_DIR') || path.join(OWNER_DIR, 'data')
+const voiceModel = voiceModelSetting(optional('VOICE_MODEL'))
 
 export const config = {
   // The public listener: the tunnel points here, and it serves only what the meeting bot needs. It binds to
@@ -333,8 +353,9 @@ export const config = {
   chatDetails: chatDetailsSetting(optional('CHAT_DETAILS')),
   // Whether it may take a joke: yes unless turned off, here, in a meeting's brief or by someone in it (humourSetting).
   humour: humourSetting(optional('HUMOUR')),
-  // The voice's speed and stability, where set (voiceSettings).
-  voice: voiceSettings({ speed: optional('VOICE_SPEED'), stability: optional('VOICE_STABILITY') }),
+  // The ElevenLabs model the voice is made with (voiceModelSetting), and its speed and stability, where set (voiceSettings).
+  voiceModel,
+  voice: voiceSettingsFor(voiceModel, voiceSettings({ speed: optional('VOICE_SPEED'), stability: optional('VOICE_STABILITY') })),
   // Whether it raises its hand for a question nobody answers: not unless set, and in English only (raiseHandSetting).
   raiseHand: handInLanguage(raiseHandSetting(optional('RAISE_HAND')), LANGUAGE),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).

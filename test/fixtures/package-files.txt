@@ -79,6 +79,7 @@ src/commands.ts
 src/config.ts
 src/consent.ts
 src/control-socket.ts
+src/default-voices.ts
 src/env.ts
 src/home.ts
 src/identity.ts
@@ -97,6 +98,7 @@ src/pipeline/line-cache.ts
 src/pipeline/playback.ts
 src/pipeline/session.ts
 src/pipeline/timing.ts
+src/pipeline/tts-dialogue.ts
 src/pipeline/tts.ts
 src/pipeline/verdicts.ts
 src/probe/flux-analysis.ts

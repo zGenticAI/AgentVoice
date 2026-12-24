@@ -133,7 +133,8 @@ async function shareTest(args: JoinArgs): Promise<number> {
     {
       client: {
         health: () => reach('GET', '/health', '', 10_000),
-        join: body => reach('POST', '/api/join', body, 60_000),
+        // As long as the service goes on asking Recall for a bot.
+        join: body => reach('POST', '/api/join', body, 150_000),
         status: botId => reach('GET', `/api/share-test/status?${new URLSearchParams({ bot: botId })}`, '', 10_000),
         // The longest: a share call waits up to 15 s for Recall, and a test line up to 10 s to play, behind any before it.
         action: (botId, action, step) => reach('POST', '/api/share-test/action', JSON.stringify({ bot_id: botId, action, step }), 45_000),
@@ -234,7 +235,10 @@ if (needs.length || args.speakerProbe) {
 
 // speaker_probe and slides only when asked for: without them, the request is what it always was.
 const body = { meetingUrl: args.meetingUrl, brief, ...(args.speakerProbe ? { speaker_probe: true } : {}), ...(slides ? { slides } : {}) }
+// Recall usually has a bot within seconds. When it has none free, the service goes on asking for up to 2 minutes.
+const slow = setTimeout(() => console.log('Recall.ai has not given a bot yet: still trying, for up to 2 minutes. Ctrl-C gives up.'), 8_000)
 const res = await call('POST', '/api/join', JSON.stringify(body))
+clearTimeout(slow)
 if (res instanceof Error) unreachable(res)
 if (res.status !== 200) {
   console.error(`Could not start the bot: ${res.body}`)

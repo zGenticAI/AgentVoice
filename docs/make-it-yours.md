@@ -27,12 +27,26 @@ Any other `## ` heading is ignored, with a warning at start-up, so a misspelt on
 
 ### The voice
 
-`ELEVENLABS_VOICE_ID` chooses the voice. Two more settings in `.env` change how it speaks, once you restart the service:
+`ELEVENLABS_VOICE_ID` chooses the voice. In ElevenLabs' Voice Library, filter by Conversational and your language, and take an Infinity voice (marked ∞, which ElevenLabs says stays available) or one with a long notice period: other library voices can be withdrawn by whoever made them. Library voices need a paid ElevenLabs plan, and so does any business use. On the free plan, make a voice with Voice Design.
 
-- `VOICE_SPEED`: 0.7 (slow) to 1.2 (fast). 1 is the voice's usual pace.
+**Not a Default voice** (Sarah, George, Roger, Brian and 15 others). ElevenLabs says [they all expire on 31 December 2026](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices). Once one has gone, Alex can still greet a meeting, from the audio it keeps, but not answer in it. `npm run check` and the service's log say if yours is one of them, and which voice ElevenLabs suggests instead.
+
+Three more settings in `.env` change how it speaks, once you restart the service:
+
+- `VOICE_MODEL`: `flash` (Eleven Flash v2.5, unless you set another) or `v4-turbo` (Eleven v4 Turbo), below.
+- `VOICE_SPEED`: 0.7 (slow) to 1.2 (fast). 1 is the voice's usual pace. Flash only.
 - `VOICE_STABILITY`: 0 to 1. Lower is livelier, higher is more even.
 
 With one of them set, ElevenLabs may use its own defaults for the rest, rather than what you saved for the voice in your account, so listen to it before a meeting does. A value outside the range is ignored, with a warning in the log.
+
+**Trying v4 Turbo.** ElevenLabs recommends v4 Turbo for the most expressive live speech, and publishes the same speed and price for it as for Flash. AgentVoice's support for it follows ElevenLabs' documentation and has been tested with a stand-in only, so try it before a meeting that matters:
+
+1. Run `npm run check` with Flash and note how long the first sound took, on the ElevenLabs line.
+2. Set `VOICE_MODEL=v4-turbo` in `.env` and run `npm run check` again, a few times: it speaks through v4 Turbo, or says why it can't.
+3. Restart the service, which makes the fixed lines again in the new voice, and ask Alex a few questions in a test meeting you host. Compare the sound, and `voice` in the log's `[timing]` lines.
+4. To go back, take the line out and restart.
+
+Two things differ. v4 Turbo has no speed setting. And it isn't told what Alex said just before, so each sentence starts afresh, where Flash carries on from the last one.
 
 ### The consent line
 

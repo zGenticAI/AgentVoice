@@ -153,7 +153,7 @@ async function until(ok: () => boolean, tries = 100): Promise<void> {
 }
 
 /** A stand-in for the voice service's /bridge: keeps each connection and what it received. */
-async function fakeService(t: Ctx, token = TOKEN) {
+async function fakeService(t: Ctx, token = TOKEN, { answerJoins = true } = {}) {
   const { wss, socketPath, close } = await bridgeServer(token)
   t.after(close)
   const links: { ws: WebSocket; got: any[] }[] = []
@@ -162,7 +162,7 @@ async function fakeService(t: Ctx, token = TOKEN) {
     ws.on('message', raw => {
       const msg = JSON.parse(raw.toString())
       link.got.push(msg)
-      if (msg.type === 'join_meeting') ws.send(JSON.stringify({ type: 'ack', request_id: msg.request_id, ok: true, note: 'Alex is joining.', meeting: 'k2' }))
+      if (msg.type === 'join_meeting' && answerJoins) ws.send(JSON.stringify({ type: 'ack', request_id: msg.request_id, ok: true, note: 'Alex is joining.', meeting: 'k2' }))
       if (msg.type === 'get_transcript') ws.send(JSON.stringify({ type: 'transcript', request_id: msg.request_id, text: 'Speaker: hi' }))
       if (msg.type === 'add_to_brief') {
         const left = msg.text === 'After the leave.'
@@ -243,6 +243,40 @@ test('a cancelled next_question call takes no question: the next one goes to the
   service.links[0].ws.send(askQ('q1'))
   await until(() => channelEvents().length > 0)
   assert.equal(channelEvents()[0]?.params.meta.question_id, 'q1', 'pushed to the session, not lost in the cancelled call')
+})
+
+test('join_meeting: a cancelled call tells the service to ask for no bot, and one whose link drops is answered at once', { timeout: 20000 }, async t => {
+  const service = await fakeService(t, undefined, { answerJoins: false })
+  const { call } = await startChannel(t, service.socketPath)
+  await service.hello()
+  const got = (type: string) => service.links[0].got.filter(m => m.type === type)
+
+  const cancel = new AbortController()
+  const given = call('join_meeting', { meeting_url: 'https://zoom.us/j/1' }, { signal: cancel.signal })
+  await until(() => got('join_meeting').length === 1)
+  assert.equal(got('cancel_join').length, 0)
+  cancel.abort()
+  await assert.rejects(given)
+  await until(() => got('cancel_join').length === 1)
+  assert.equal(got('cancel_join')[0].request_id, got('join_meeting')[0].request_id)
+
+  // Cancelled before it is sent: a call with a brief first waits to hear what this new link's service can do.
+  const early = new AbortController()
+  const unsent = call('join_meeting', { meeting_url: 'https://zoom.us/j/1', brief: '# Acme' }, { signal: early.signal })
+  await wait(100)
+  early.abort()
+  await assert.rejects(unsent)
+  await wait(100)
+  service.links[0].ws.send(JSON.stringify({ type: 'service', features: ['meeting_brief'] }))
+  await wait(300)
+  assert.equal(got('join_meeting').length, 1)
+
+  const waiting = call('join_meeting', { meeting_url: 'https://zoom.us/j/1' })
+  await until(() => got('join_meeting').length === 2)
+  const at = Date.now()
+  service.links[0].ws.terminate()
+  assert.match(await waiting, /Alex could not join\./)
+  assert.ok(Date.now() - at < 2_000)
 })
 
 test('next_question claims with when it was used and how long its assistant holds, and claims again after a reconnect', { timeout: 20000 }, async t => {
@@ -639,9 +673,10 @@ test('presentations: join_meeting checks the script and sends it without comment
   assert.equal(sent.slides, canonicalText(parseScript(SCRIPT).script!))
   assert.doesNotMatch(sent.slides, /<!--|never say the discount/, "the owner's comments never leave the channel")
   assert.equal(sent.slides_from, 2)
-  // Without slides, the request is what it always was.
+  // Without slides, the request has none of them: only the link, and how long the service may go on asking for a bot.
   await call('join_meeting', { meeting_url: ZOOM })
-  assert.deepEqual(Object.keys(joins()[1]).sort(), ['meeting_url', 'request_id', 'type'])
+  assert.deepEqual(Object.keys(joins()[1]).sort(), ['answer_within_ms', 'meeting_url', 'request_id', 'type'])
+  assert.equal(joins()[1].answer_within_ms, 145_000)
 
   const claims = () => link.got.filter(m => m.type === 'claim').length
   const claimed = claims()

@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../config.ts'
-import { type Speak, TTS_MODEL, speakLive } from './tts.ts'
+import { type Speak, speakLive } from './tts.ts'
 
 // The page plays 16 kHz mono PCM16: 32,000 bytes a second.
 const BYTES_PER_SECOND = 32_000
@@ -48,9 +48,9 @@ export interface WarmResult {
 }
 
 /** The voice, model and format Alex's audio is made with, as .env sets them, and the voice's settings where .env has any. */
-export function defaultVoiceKey(voice = config.voice): string {
+export function defaultVoiceKey(voice = config.voice, model: string = config.voiceModel): string {
   const settings = Object.entries(voice).map(([name, value]) => `|${name}=${value}`).join('')
-  return `${process.env.ELEVENLABS_VOICE_ID?.trim() ?? ''}|${TTS_MODEL}|pcm_16000${settings}`
+  return `${process.env.ELEVENLABS_VOICE_ID?.trim() ?? ''}|${model}|pcm_16000${settings}`
 }
 
 /** Waits ms, or until the signal aborts, whichever is first. */

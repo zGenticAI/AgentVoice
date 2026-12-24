@@ -432,7 +432,9 @@ test('the bridge carries slides_status and slides_control without taking the que
     postChat: async () => ({ ok: true }),
     setBrief: () => {},
     joinMeeting: async (...args: unknown[]) => {
-      calls.push(args)
+      const { signal, answerWithinMs } = args.pop() as { signal: AbortSignal; answerWithinMs?: number }
+      assert.equal(signal.aborted, false)
+      calls.push([...args, answerWithinMs])
       return { note: 'joining', meeting: 'k1' }
     },
     slidesStatus: meeting => ({ ok: true, meeting: meeting ?? 'k1', status: STATUS }),
@@ -454,7 +456,13 @@ test('the bridge carries slides_status and slides_control without taking the que
   await say({ type: 'join_meeting', request_id: 'r4', meeting_url: ZOOM })
   assert.deepEqual(sent.find(m => m.type === 'ack' && m.request_id === 'r1'), { type: 'ack', request_id: 'r1', ok: true, meeting: 'k1', slides: STATUS })
   assert.deepEqual(sent.find(m => m.type === 'ack' && m.request_id === 'r2'), { type: 'ack', request_id: 'r2', ok: true, note: 'next 3 k1' })
-  assert.deepEqual(calls, [[ZOOM, undefined, { script: 'the script', from: 2 }], [ZOOM, undefined]], 'a join without slides is called as it always was')
+  await say({ type: 'join_meeting', request_id: 'r5', meeting_url: ZOOM, answer_within_ms: 145_000 })
+  await say({ type: 'join_meeting', request_id: 'r6', meeting_url: ZOOM, answer_within_ms: 'long' })
+  assert.deepEqual(
+    calls,
+    [[ZOOM, undefined, { script: 'the script', from: 2 }, undefined], [ZOOM, undefined, undefined, undefined], [ZOOM, undefined, undefined, 145_000], [ZOOM, undefined, undefined, undefined]],
+    'and how long the session waits, where its channel says',
+  )
 })
 
 test('npm run slides -- status and control: the arguments, and what they print', () => {

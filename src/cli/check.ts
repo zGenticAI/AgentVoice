@@ -8,7 +8,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import WebSocket from 'ws'
 import { spokenThinking, systemPrompt } from '../brain/brain.ts'
 import { WORDS } from '../commands.ts'
-import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, config, keyBroken, publicUrlProblem, recallRegionProblem } from '../config.ts'
+import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, VOICE_MODELS, config, keyBroken, publicUrlProblem, recallRegionProblem } from '../config.ts'
 import { HOME_SETTING } from '../env.ts'
 import { PACKAGE_VERSION, tildePath } from '../home.ts'
 import { serviceKind } from '../service/units.ts'
@@ -20,6 +20,7 @@ import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
+import { defaultVoiceProblem } from '../default-voices.ts'
 import { synthesize } from '../pipeline/tts.ts'
 import { agentPageFileProblem } from '../pages.ts'
 import { PROFILE, PROFILE_SECTIONS, type ProfileSection } from '../profile.ts'
@@ -77,10 +78,15 @@ function checkDeepgram(): Promise<string> {
 
 async function checkElevenLabs(): Promise<string> {
   let bytes = 0
+  let first = 0
+  const from = performance.now()
   // The name, so the first spoken words are how the voice says it.
-  for await (const chunk of synthesize(`Hello, this is ${identity.name}.`)) bytes += chunk.length
+  for await (const chunk of synthesize(`Hello, this is ${identity.name}.`)) {
+    first ||= performance.now() - from
+    bytes += chunk.length
+  }
   if (!bytes) throw new Error('no audio came back')
-  return `voice ${process.env.ELEVENLABS_VOICE_ID?.trim()} returned ${(bytes / 2 / SAMPLE_RATE).toFixed(1)} s of audio`
+  return `voice ${process.env.ELEVENLABS_VOICE_ID?.trim()} returned ${(bytes / 2 / SAMPLE_RATE).toFixed(1)} s of audio, the first after ${(first / 1000).toFixed(2)} s (${config.voiceModel})`
 }
 
 const checks: [string, string[], () => Promise<string>][] = [
@@ -231,9 +237,12 @@ console.log(`  Raised hand: ${config.raiseHand ? 'for a question nobody answers,
 console.log(`  Details of an answer: ${config.chatDetails ? 'posted in the meeting chat when they are better read than heard' : 'not posted'} (CHAT_DETAILS)`)
 // A light word back to a joke: unless HUMOUR is off.
 console.log(`  Jokes: ${config.humour ? 'answered in a few words, unless a meeting\'s brief says "Humour: off"' : 'never answered with one'} (HUMOUR)`)
-// The voice's own settings, unless VOICE_SPEED or VOICE_STABILITY is set.
+// The voice's model, and its own settings, unless VOICE_SPEED or VOICE_STABILITY is set.
 const voice = [config.voice.speed === undefined ? '' : `speed ${config.voice.speed} (VOICE_SPEED)`, config.voice.stability === undefined ? '' : `stability ${config.voice.stability} (VOICE_STABILITY)`].filter(Boolean)
+console.log(`  Voice model: ${config.voiceModel === VOICE_MODELS.flash ? 'Flash v2.5' : 'v4 Turbo'} (VOICE_MODEL)`)
 console.log(`  Voice: ${voice.join(', ') || 'as it is set in your ElevenLabs account (VOICE_SPEED, VOICE_STABILITY)'}`)
+const voiceGoing = defaultVoiceProblem(process.env.ELEVENLABS_VOICE_ID)
+if (voiceGoing) console.log(`  Warning: ${voiceGoing}`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.
 if (PACK) console.log('  Slides: presenting is in English only, so it is off (MEETING_LANGUAGE)')
 else console.log(

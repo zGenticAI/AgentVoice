@@ -123,7 +123,9 @@ export type FromSession =
   // brief: the meeting's own brief, which it uses instead of the shared one (only to a service with 'meeting_brief').
   // slides: the presentation script's canonical text, with no comment (only to a service with 'slides'); slides_from:
   // the slide to start from.
-  | { type: 'join_meeting'; request_id: string; meeting_url: string; brief?: string; slides?: string; slides_from?: number }
+  | { type: 'join_meeting'; request_id: string; meeting_url: string; brief?: string; slides?: string; slides_from?: number; answer_within_ms?: number }
+  // The session no longer waits for that join: its tool call was cancelled, or took too long.
+  | { type: 'cancel_join'; request_id: string }
   // The presentation in a meeting (its key; the only meeting with slides if left out). Neither takes the questions.
   | { type: 'slides_status'; request_id: string; meeting?: string }
   | { type: 'slides_control'; request_id: string; action: string; slide?: number; meeting?: string }
@@ -208,9 +210,10 @@ export interface BridgeHandlers {
   /**
    * Sends Alex into a meeting, with its own brief if given (as the session sent it: the handler refuses one that isn't
    * text), and slides to present if given ({script, from}, as the session sent them). Resolves with a note for the
-   * session and the meeting's key, or throws with the reason.
+   * session and the meeting's key, or throws with the reason. wait: how long the session waits for that, where
+   * its channel says, and a signal that aborts once it no longer does.
    */
-  joinMeeting(meetingUrl: string, brief?: unknown, slides?: unknown): Promise<{ note: string; meeting?: string }>
+  joinMeeting(meetingUrl: string, brief?: unknown, slides?: unknown, wait?: { answerWithinMs?: number; signal?: AbortSignal }): Promise<{ note: string; meeting?: string }>
   /** The presentation in the meeting with this key (the only one with slides if none). Without it, there is none. */
   slidesStatus?(meeting?: string): SlidesReply
   /** One of the owner's actions on the slides of that meeting. Without it, there is none. */
@@ -293,6 +296,8 @@ interface Link {
   seq: number
   /** Whether it can be sent a question no meeting-assistant is taking (its hello says; an older channel can). */
   canPush: boolean
+  /** Its joins still being asked for, by request, to abort when it no longer waits for them. */
+  joins: Map<string, AbortController>
 }
 
 const isOpen = (link: Link) => link.ws.readyState === WebSocket.OPEN
@@ -354,7 +359,7 @@ export class SessionBridge {
   }
 
   attach(ws: WebSocket): void {
-    const link: Link = { ws, n: ++this.linked, at: 0, holdUntil: 0, seq: 0, canPush: true }
+    const link: Link = { ws, n: ++this.linked, at: 0, holdUntil: 0, seq: 0, canPush: true, joins: new Map() }
     this.links.push(link)
     console.log(`[bridge] Coding session linked (${this.links.length} linked)`)
     this.send(link, { type: 'service', features: [...SERVICE_FEATURES] })
@@ -362,6 +367,8 @@ export class SessionBridge {
     ws.on('error', () => {}) // close follows
     ws.on('close', () => {
       this.links = this.links.filter(l => l !== link)
+      // Nobody to tell that the assistant has joined.
+      for (const join of link.joins.values()) join.abort()
       // Questions sent only to this session can't be answered now, and Alex says it couldn't reach the owner's
       // notes, as on a timeout. Questions sent to others still can be.
       for (const [id, w] of this.waiting) {
@@ -683,6 +690,8 @@ export class SessionBridge {
       case 'join_meeting': {
         // The session that sends Alex into a meeting gets its questions.
         this.claim(link, Date.now(), link.holdUntil)
+        const waiting = new AbortController()
+        link.joins.set(msg.request_id, waiting)
         try {
           // Passed on as it came, so a brief that isn't text is refused rather than left out (the shared brief instead).
           const brief = msg.brief ?? undefined
@@ -690,15 +699,19 @@ export class SessionBridge {
           const script = msg.slides ?? undefined
           const from = msg.slides_from ?? undefined
           const slides = script === undefined && from === undefined ? undefined : { script, from }
-          const { note, meeting } = await (slides === undefined
-            ? this.handlers.joinMeeting(String(msg.meeting_url ?? ''), brief)
-            : this.handlers.joinMeeting(String(msg.meeting_url ?? ''), brief, slides))
+          const answerWithinMs = Number.isFinite(msg.answer_within_ms) ? msg.answer_within_ms : undefined
+          const { note, meeting } = await this.handlers.joinMeeting(String(msg.meeting_url ?? ''), brief, slides, { answerWithinMs, signal: waiting.signal })
           this.send(link, { type: 'ack', request_id: msg.request_id, ok: true, note, meeting })
         } catch (err) {
           this.send(link, { type: 'ack', request_id: msg.request_id, ok: false, note: (err as Error).message })
+        } finally {
+          link.joins.delete(msg.request_id)
         }
         break
       }
+      case 'cancel_join':
+        link.joins.get(msg.request_id)?.abort()
+        break
       case 'slides_status':
       case 'slides_control': {
         // Like get_transcript, neither takes the questions: steering the slides is not answering them.

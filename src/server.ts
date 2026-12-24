@@ -38,6 +38,7 @@ import { ensureLocalToken, prepareCloneFiles, prepareDataDir, prepareOwnerDir } 
 import { checkNameAtStartup } from './name-check.ts'
 import { hasLocalToken, sameSecret } from './network.ts'
 import { loadAgentPage } from './pages.ts'
+import { defaultVoiceProblem } from './default-voices.ts'
 import { LineCache } from './pipeline/line-cache.ts'
 import { MeetingSession, PAGE_CLOSE, PAGE_ERRORS, type SessionOptions, type SessionSlides, endSessions } from './pipeline/session.ts'
 import { PROFILE } from './profile.ts'
@@ -103,6 +104,9 @@ const PUBLIC_CONNECTIONS = 512
 const PUBLIC_HEADERS_MS = 10_000
 const PUBLIC_REQUEST_MS = 15_000
 const PUBLIC_CHECK_MS = 5_000
+
+/** How long a channel that doesn't say waits for join_meeting's answer (ms): those up to 0.5.0. A bot that came later would join unannounced. */
+const OLD_JOIN_ANSWER_MS = 30_000
 
 class JoinError extends Error {}
 
@@ -340,7 +344,7 @@ interface MeetingSlides {
 
 export interface ServiceDeps<S extends ServiceSession> {
   /** Creates a Recall bot (recall.createBot, unless a test passes a fake). */
-  createBot(plan: recall.BotPlan): Promise<{ id: string }>
+  createBot(plan: recall.BotPlan, patience?: recall.JoinPatience): Promise<{ id: string }>
   /** Asks a bot to leave its call (recall.leaveCall). A RecallError says Recall's answer; any other error, no answer. */
   leaveCall(botId: string): Promise<void>
   /**
@@ -477,6 +481,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   const sessions = new Set<S>()
   // Bots Recall is still creating: they hold their place under MAX_MEETINGS already, and stop() waits for them.
   const creating = new Set<Promise<unknown>>()
+  // Aborted by stop(): a join that waits for Recall to have a bot free asks no more.
+  const stopAsking = new AbortController()
   let stopping = false
   let stopped: Promise<void> | null = null
   let closed = false
@@ -697,11 +703,12 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
    * measure who is speaking in this meeting (a test meeting: only /api/join asks for it, and only with SPEAKER_PROBE on).
    * shareTest: true for the screen-share test (a test meeting: only /api/join asks for it). slides: {script, from} for a
    * meeting with slides to present, on a platform SLIDES_PLATFORMS lists: the script and its deck are checked and read
-   * here, before any bot is created.
+   * here, before any bot is created. patience: how long whoever asked waits for Recall to have a bot free.
    */
   async function startBot(
     meetingUrl: unknown,
     { brief, speakerProbe, shareTest, slides: given }: { brief?: unknown; speakerProbe?: unknown; shareTest?: unknown; slides?: unknown } = {},
+    patience: recall.JoinPatience = {},
   ): Promise<{
     bot_id: string
     platform: recall.Platform
@@ -784,11 +791,16 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ...(!probing && cfg.raiseHand ? { hand: true } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
-    const creation = deps.createBot(plan)
+    const creation = deps.createBot(plan, { ...patience, signal: patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal })
     creating.add(creation)
     let bot: { id: string }
     try {
       bot = await creation
+    } catch (err) {
+      const unsure = err instanceof recall.BotUnsure
+      // Whoever asked may be gone.
+      if (unsure) console.warn(`[join] ${err.message}`)
+      throw stopping ? new JoinError(unsure ? `${STOPPING} ${err.message}` : STOPPING) : err
     } finally {
       creating.delete(creation)
     }
@@ -817,6 +829,11 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     save()
     // Stopped while Recall created it: stop() asks it to leave along with the others.
     if (stopping) throw new JoinError(`${STOPPING} The bot it had just created (${bot.id}) is asked to leave.`)
+    // Ctrl-C, or a session that ended or cancelled, while Recall created it: nobody would know that it had joined.
+    if (patience.signal?.aborted) {
+      leave(meeting, 'whoever asked for it gave up')
+      throw new JoinError(`Given up. The bot that was on its way (${bot.id}) is asked to leave.`)
+    }
     // A bot whose page never comes (the tunnel was down, say) would sit in the call silent, at a cost.
     meeting.timer = setTimeout(() => leave(meeting, 'its page never connected'), pageWait)
     meeting.timer.unref()
@@ -952,8 +969,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       fs.chmodSync(briefFile, 0o600) // mode applies only when the file is created
     },
     // Never with the speaker probe: only npm run join asks for it, for a test meeting.
-    joinMeeting: async (meetingUrl, brief, given) => {
-      const started = await startBot(meetingUrl, { brief, slides: given })
+    joinMeeting: async (meetingUrl, brief, given, { answerWithinMs = OLD_JOIN_ANSWER_MS, signal } = {}) => {
+      const started = await startBot(meetingUrl, { brief, slides: given }, { waitMs: Math.max(0, answerWithinMs - recall.CREATE_CALL_MS), signal })
       const { bot_id, platform, key } = started
       // The key is what this meeting's questions and events carry as "meeting".
       const deck = started.slides ? ` ${slidesNote(started.slides, platform)}` : ''
@@ -1355,9 +1372,12 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     }
     // A form or a "simple" cross-site request can't send JSON without the browser asking first.
     if (!isJson(req)) return send(res, 415, 'Send JSON, with Content-Type: application/json.')
+    // Ctrl-C while Recall has no bot free: nobody waits for one any more.
+    const gone = new AbortController()
+    res.once('close', () => res.writableFinished || gone.abort())
     try {
       const { meetingUrl, brief, speaker_probe, share_test, slides: given } = await readJson(req)
-      const started = await startBot(meetingUrl, { brief, speakerProbe: speaker_probe, shareTest: share_test, slides: given })
+      const started = await startBot(meetingUrl, { brief, speakerProbe: speaker_probe, shareTest: share_test, slides: given }, { signal: gone.signal })
       const { bot_id, platform } = started
       const answer = {
         bot_id,
@@ -1483,10 +1503,12 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     stop() {
       if (stopped) return stopped
       stopping = true
+      stopAsking.abort()
       const until = Date.now() + (cfg.stopWaitMs ?? STOP_WAIT_MS)
       stopped = (async () => {
         // Bots Recall is still creating join the meetings once created (startBot), so they are asked below too.
         await within(Promise.allSettled([...creating]), until - Date.now())
+        if (creating.size) console.warn(`[stop] Recall has not said whether it made ${creating.size} bot(s) it was asked for: look in the meeting, and remove any there`)
         const asked = [...meetings.values()].map(meeting => {
           clearTimers(meeting)
           // Nothing more of the meeting is measured: its session writes what it has as it ends (endSessions).
@@ -1673,6 +1695,8 @@ async function main(): Promise<void> {
     console.log(`[tts] ELEVENLABS_API_KEY or ELEVENLABS_VOICE_ID is not set, so ${identity.name}'s fixed lines will stream live`)
   }
 
+  const voiceGoing = defaultVoiceProblem(process.env.ELEVENLABS_VOICE_ID)
+  if (voiceGoing) console.warn(`[tts] ${voiceGoing}`)
   if (config.speakerProbe) console.warn(`[probe] ${PROBE_ON}`)
   if (!['127.0.0.1', '::1', 'localhost'].includes(config.host)) {
     console.warn(

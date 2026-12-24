@@ -37,7 +37,7 @@ The assistant is called Alex unless you choose another name, and introduces itse
 ## What you need
 
 - **A Mac or a Linux computer** with Node.js 24 or later, which stays on during your meetings. `npm install` takes about 175 MB, 73 MB of it pdf.js and a native canvas library for preparing slide decks; `npm install --omit=optional` leaves the canvas out if you never will.
-- **Accounts and API keys** at Anthropic (the Claude API), Deepgram (speech to text), ElevenLabs (the voice: any stock voice) and Recall.ai (the meeting bot).
+- **Accounts and API keys** at Anthropic (the Claude API), Deepgram (speech to text), ElevenLabs (the voice: [which one to pick](docs/make-it-yours.md#the-voice)) and Recall.ai (the meeting bot).
 - **A public HTTPS hostname that tunnels to your computer,** for example with Cloudflare Tunnel. The meeting bot loads its page from it.
 - **For the deep tier, a coding session,** one of these. Without one, Alex answers from the brief alone.
   - **Claude Code,** signed in with a claude.ai account or a Claude Console API key. The link to your session is a Claude Code channel, which is a research preview: it needs a development flag, and isn't available when Claude Code runs on Amazon Bedrock, Google Cloud or Microsoft Foundry. On claude.ai Team and Enterprise plans, an Owner must first enable channels for the organisation. See [Claude Code's channels documentation](https://code.claude.com/docs/en/channels).
@@ -202,7 +202,7 @@ This is not legal advice. You run the assistant, so it is up to you to use it la
 - **When not to use it.** Don't send it into privileged meetings, such as legal advice: passing them to outside services can waive privilege, even when everyone agrees. Don't send it into meetings where recording isn't allowed, or that are confidential (medical matters, HR, board meetings), unless everyone has agreed and you have checked that their agreement is enough: an employee's agreement often isn't, and health data needs explicit consent or another legal basis. Meetings that other organisations host may have their own rules, and some block bots and guests.
 - **The speaker probe.** `SPEAKER_PROBE` and `npm run join -- "<link>" --speaker-probe` are for test meetings whose participants have agreed beforehand to a test of who-is-speaking detection: the consent line and the chat notice don't mention it, and while it runs their display names and speaking reach your computer through the tunnel. See [Measuring who is speaking](docs/speaker-probe.md).
 - **The share test.** `npm run join -- "<link>" --share-test` is for a test meeting you host: Alex shares a test page as its screen, step by step, and asks you what you see and hear. The page shows nothing of the meeting. See [Testing a screen share](docs/share-test.md).
-- **Not a person.** Use a stock voice. Never clone a real person's voice without their consent. Alex can't agree to anything for you, and says so. Its answers come from Claude, and can be wrong.
+- **Not a person.** Use a voice made for others to use, from ElevenLabs' library or its Voice Design. Never clone a real person's voice without their consent. Alex can't agree to anything for you, and says so. Its answers come from Claude, and can be wrong.
 
 ## Where meeting data goes
 

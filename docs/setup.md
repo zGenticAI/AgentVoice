@@ -19,7 +19,7 @@ There are two ways to install it, and the steps are the same for both. **From np
      install -m 600 .env.example .env
      ```
 2. **You:** in `.env`, set `OWNER_NAME` (required) and, if you like, `OWNER_FULL_NAME` and `COMPANY_NAME`; copy `profile.example.md` to `profile.md` and make it yours (see [Make it yours](make-it-yours.md)). From npm, `agentvoice init` made `~/.agentvoice/profile.md` from the example: make that one yours.
-3. **Keys:** in `.env`, fill in `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`, and for Recall.ai `RECALL_API_KEY` and `RECALL_REGION`: the region of your Recall account (`us-east-1`, `us-west-2`, `eu-central-1` or `ap-northeast-1`), since its key works there only. There is no default: the service refuses to start without it. Zoom needs no app or token of your own: Recall's bot joins with the meeting link alone. Set a spending limit with each provider too (see [Limits on cost](security.md#limits-on-cost)).
+3. **Keys:** in `.env`, fill in `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`, and for Recall.ai `RECALL_API_KEY` and `RECALL_REGION`: the region of your Recall account (`us-east-1`, `us-west-2`, `eu-central-1` or `ap-northeast-1`), since its key works there only. There is no default: the service refuses to start without it. Zoom needs no app or token of your own: Recall's bot joins with the meeting link alone. For the voice, see [The voice](make-it-yours.md#the-voice): ElevenLabs' Default voices expire on 31 December 2026. Set a spending limit with each provider too (see [Limits on cost](security.md#limits-on-cost)).
 4. **Tunnel:** point a public HTTPS hostname of yours (for example `assistant.example.com`, with Cloudflare Tunnel) at `http://127.0.0.1:8787`, the public port (`PORT`), and set `PUBLIC_URL` to its address (`https://assistant.example.com`). That port serves only what the meeting bot needs; everything else is on a Unix socket in the data folder, which has no port to point anything at (see [Ports and security](security.md)).
    With Cloudflare Tunnel, for example, once `cloudflared` is installed and your domain is on Cloudflare:
    ```bash
@@ -48,6 +48,8 @@ There are two ways to install it, and the steps are the same for both. **From np
    # installed from npm:
    agentvoice join "https://us06web.zoom.us/j/123456789?pwd=..."
    ```
+
+If Recall.ai has no bot free, the service asks again by itself for up to 2 minutes, in a way that can't put two bots in the meeting; Ctrl-C gives up. After that it says so: try again in a few minutes. If it says that Recall.ai did not answer, look in the meeting before you try again, since a bot may be joining all the same. If it says that your Recall credit has run out, top it up in Recall's dashboard.
 
 Google Meet and Microsoft Teams links work the same way (`npm run join -- "https://meet.google.com/abc-defg-hij"`). Some company accounts block guests or bots. If Alex is never offered for admission, the meeting's organiser has to allow external guests.
 
