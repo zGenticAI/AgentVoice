@@ -42,6 +42,7 @@ src/brain/attention.ts
 src/brain/brain.ts
 src/brain/courtesy.ts
 src/brain/details.ts
+src/brain/expressions.ts
 src/brain/hand.ts
 src/brain/humour.ts
 src/brain/mode.ts

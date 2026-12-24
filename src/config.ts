@@ -189,6 +189,21 @@ export function humourSetting(raw: string, warn: (message: string) => void = con
   return true
 }
 
+/**
+ * VOICE_EXPRESSIONS: whether the assistant's voice may act out an expression, such as a chuckle (src/brain/expressions.ts).
+ * On with v4 Turbo unless it is 0 or false, with a warning for anything else. Never with Flash, which would read the words out.
+ */
+export function voiceExpressionsSetting(raw: string, model: string, warn: (message: string) => void = console.warn): boolean {
+  const value = raw.trim().toLowerCase()
+  const off = value === '0' || value === 'false'
+  if (model !== VOICE_MODELS['v4-turbo']) {
+    if (value && !off) warn(`[config] VOICE_EXPRESSIONS=${raw.trim()} does nothing without VOICE_MODEL=v4-turbo: only that model has expressions`)
+    return false
+  }
+  if (value && !off && value !== '1' && value !== 'true') warn(`[config] VOICE_EXPRESSIONS=${raw.trim()} is not 0 or false, so the voice may still act out an expression`)
+  return !off
+}
+
 function onSetting(name: string, off: string, raw: string, warn: (message: string) => void): boolean {
   const value = raw.trim()
   if (value === '1' || value.toLowerCase() === 'true') return true
@@ -351,6 +366,8 @@ export const config = {
   chatQuestions: chatQuestionsSetting(optional('CHAT_QUESTIONS')),
   // Whether an answer said aloud may put its details in the meeting chat: yes unless turned off (chatDetailsSetting).
   chatDetails: chatDetailsSetting(optional('CHAT_DETAILS')),
+  // Whether its voice may act out an expression, such as a chuckle (voiceExpressionsSetting).
+  voiceExpressions: voiceExpressionsSetting(optional('VOICE_EXPRESSIONS'), voiceModel),
   // Whether it may take a joke: yes unless turned off, here, in a meeting's brief or by someone in it (humourSetting).
   humour: humourSetting(optional('HUMOUR')),
   // The ElevenLabs model the voice is made with (voiceModelSetting), and its speed and stability, where set (voiceSettings).

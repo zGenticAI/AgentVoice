@@ -51,6 +51,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/brain/mode.ts` | "Alex, stay quiet", "Alex, answer in the chat" and "Alex, you can talk again": when a line asks for one of them (`test/mode.test.ts`; in a meeting, `test/mode-session.test.ts`) |
 | `src/brain/hand.ts` | The words of the raised hand (`RAISE_HAND`): a question put to the room, "I'm not sure", "Go ahead, Alex", and the subject it may show (`test/raise-hand.test.ts`) |
 | `src/brain/courtesy.ts` | A line that is only a hello or a goodbye to the assistant, in any of the languages (`test/human-touches.test.ts`) |
+| `src/brain/expressions.ts` | The eight expressions its voice can act out with v4 Turbo, such as a chuckle: the rule Claude gets, and taking them off the words (`test/expressions.test.ts`) |
 | `src/brain/humour.ts` | When it may answer a joke with one: "Alex, no jokes", "Humour: off" in a brief, how many and how far apart, and what a light line may be (`test/human-touches.test.ts`) |
 | `src/brain/spoken.ts` | An answer as it can be said: no markdown, links, emoji or stage directions (`test/human-touches.test.ts`) |
 | `src/brain/text.ts` | The leave and cancel rules: when a line asks Alex to leave (strict, since leaving deletes the meeting's record) or to stop talking ("never mind") |

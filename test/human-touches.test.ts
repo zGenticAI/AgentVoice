@@ -309,6 +309,11 @@ async function meeting(t: TestContext, o: Options = {}) {
   return { session, meetingKey, flux, said, before, posts, asked, respond, last, says, later, setBrief: (text: string) => void (brief = text) }
 }
 
+test('with Flash, which has no expressions, their names in brackets are words like any other', () => {
+  assert.equal(spoken('The tags are [curious] and [excited].'), 'The tags are [curious] and [excited].')
+  assert.doesNotMatch(systemPrompt(SAM, undefined, { humour: true, pack: null }) + lightReplyPrompt(SAM, null), /square brackets|chuckle/)
+})
+
 test('a hello and a goodbye by name get one back, once in two minutes, and no window opens', async t => {
   const m = await meeting(t)
   await m.says('Hi, Alex.')

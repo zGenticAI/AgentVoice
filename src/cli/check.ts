@@ -171,7 +171,7 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 if (!owned.errors.length && !named.errors.length) {
   const chat = config.chatQuestions
   const hand = config.raiseHand
-  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails, humour: config.humour }).split('\n')
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails, humour: config.humour, expressive: config.voiceExpressions }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
   console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat, hand })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
@@ -241,6 +241,7 @@ console.log(`  Jokes: ${config.humour ? 'answered in a few words, unless a meeti
 const voice = [config.voice.speed === undefined ? '' : `speed ${config.voice.speed} (VOICE_SPEED)`, config.voice.stability === undefined ? '' : `stability ${config.voice.stability} (VOICE_STABILITY)`].filter(Boolean)
 console.log(`  Voice model: ${config.voiceModel === VOICE_MODELS.flash ? 'Flash v2.5' : 'v4 Turbo'} (VOICE_MODEL)`)
 console.log(`  Voice: ${voice.join(', ') || 'as it is set in your ElevenLabs account (VOICE_SPEED, VOICE_STABILITY)'}`)
+if (config.voiceModel !== VOICE_MODELS.flash) console.log(`  Expressions, such as a chuckle: ${config.voiceExpressions ? 'now and then, in its own answers' : 'none'} (VOICE_EXPRESSIONS)`)
 const voiceGoing = defaultVoiceProblem(process.env.ELEVENLABS_VOICE_ID)
 if (voiceGoing) console.log(`  Warning: ${voiceGoing}`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.

@@ -1,6 +1,7 @@
 // ElevenLabs streaming text-to-speech, returned as 16 kHz mono PCM16 to match the page's playback. Flash comes from its
 // streaming request, here; v4 Turbo from a websocket (src/pipeline/tts-dialogue.ts).
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { Expression } from '../brain/expressions.ts'
 import { VOICE_MODELS, config, required } from '../config.ts'
 import { LANGUAGE, type LanguageCode } from '../languages.ts'
 import { liveFetch } from '../live-fetch.ts'
@@ -96,6 +97,8 @@ export interface TtsOptions {
   previous?: string
   /** How the voice speaks: as .env sets it, unless given. */
   voice?: VoiceSettings
+  /** For v4: the expression the line opens with. Flash has none, and is never told of it. */
+  tone?: Expression
   /** For v4: keep a connection ready for the next line. */
   keepSpare?: boolean
   connect?: DialogueOptions['connect']
@@ -107,10 +110,10 @@ export type VoiceSettings = typeof config.voice
 /** The most of what was just said that goes with a request (characters): the last sentence or two are what the tune follows. */
 export const PREVIOUS_CHARS = 400
 
-/** Speaks a line. previous: what was said straight before it, in the same answer. */
-export type Speak = (text: string, signal?: AbortSignal, previous?: string) => AsyncGenerator<Buffer>
+/** Speaks a line. previous: what was said straight before it, in the same answer. tone: the expression it opens with, for a voice that can act it out. */
+export type Speak = (text: string, signal?: AbortSignal, previous?: string, tone?: Expression) => AsyncGenerator<Buffer>
 /** ElevenLabs, as the session uses it when nothing else is given. */
-export const speakLive: Speak = (text, signal, previous) => synthesize(text, signal, config.voiceModel, { previous, keepSpare: true })
+export const speakLive: Speak = (text, signal, previous, tone) => synthesize(text, signal, config.voiceModel, { previous, tone, keepSpare: true })
 
 /**
  * Speaks text in the configured voice. A request that fails before any audio came is made once more: a busy or failing
@@ -131,7 +134,7 @@ export async function* synthesize(text: string, signal?: AbortSignal, model: str
             voiceId: required('ELEVENLABS_VOICE_ID'), key: required('ELEVENLABS_API_KEY'), model,
             language: language === 'en' ? '' : language, zeroRetention: config.elevenLabsZeroRetention, stability: voice.stability,
           },
-          { signal: stop, fresh: again, keepSpare: opts.keepSpare, connect: opts.connect },
+          { signal: stop, fresh: again, tone: opts.tone, keepSpare: opts.keepSpare, connect: opts.connect },
         )
       : streamed(body, stop, opts.fetch ?? liveFetch)
   const body = JSON.stringify({

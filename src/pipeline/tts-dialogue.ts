@@ -5,6 +5,7 @@
 // https://elevenlabs.io/docs/api-reference/text-to-dialogue/ttd-websocket (read 2026-12-24)
 import type { IncomingMessage } from 'node:http'
 import WebSocket from 'ws'
+import type { Expression } from '../brain/expressions.ts'
 
 /** With audio already coming, how long the next message may take before the line is given up (ms). */
 const GAP_MS = 10_000
@@ -26,6 +27,8 @@ export interface DialogueVoice {
 
 export interface DialogueOptions {
   signal: AbortSignal
+  /** The expression the line opens with: the one direction the voice is ever given. */
+  tone?: Expression
   /** Have a connection ready for the next line too, so that it needn't wait for one: for the service, which goes on. */
   keepSpare?: boolean
   /** Not the connection kept ready: that one may have died unseen. */
@@ -187,7 +190,7 @@ export async function* dialogue(text: string, voice: DialogueVoice, opts: Dialog
   ws.on('error', broken)
   line.ready.then(() => {
     if (over) return
-    ws.send(JSON.stringify({ inputs: [{ text: withoutDirections(text), voice_id: voice.voiceId }] }))
+    ws.send(JSON.stringify({ inputs: [{ text: `${opts.tone ? `[${opts.tone}] ` : ''}${withoutDirections(text)}`, voice_id: voice.voiceId }] }))
     ws.send(JSON.stringify({ close_socket: true }))
   }, end)
 

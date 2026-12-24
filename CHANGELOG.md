@@ -21,6 +21,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - `npm run check` and the service's log warn when your voice is one of ElevenLabs' Default voices, which ElevenLabs says expire on 31 December 2026, and name the voice it suggests instead ([The voice](docs/make-it-yours.md#the-voice)).
 - When Recall.ai has no bot free, or is too busy, the join is tried again for up to 2 minutes instead of failing at once, in a way that can't put two bots in the meeting. It stops when you cancel it. When your Recall credit has run out, the message says so.
 - `VOICE_MODEL=v4-turbo` gives Alex Eleven v4 Turbo's more expressive voice instead of Flash v2.5. Off unless you set it, and not tried with ElevenLabs itself yet: [try it first](docs/make-it-yours.md#the-voice). `npm run check` now says how long the first sound took.
+- With v4 Turbo, Alex's voice can chuckle, laugh or sound surprised, curious, thoughtful, excited, sympathetic or reassuring, at most once in an answer. It laughs only where jokes are allowed. `VOICE_EXPRESSIONS=0` turns this off ([The voice](docs/make-it-yours.md#the-voice)).
 
 ### What you need to do
 

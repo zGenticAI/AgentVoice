@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import type { Expression } from '../brain/expressions.ts'
 import { config } from '../config.ts'
 import { type Speak, speakLive } from './tts.ts'
 
@@ -91,13 +92,13 @@ export class LineCache {
   /**
    * Speaks a line, as speakLive does (pass it as the session's speak). A fixed line comes from memory
    * or disk; one not made yet streams live and is kept once it has streamed in full. Anything else
-   * streams live and is never kept. previous goes with those alone: a fixed line sounds the same whatever came before it.
+   * streams live and is never kept. previous and tone go with those alone: a fixed line sounds the same whatever came before it.
    */
-  readonly speak: Speak = (text, signal, previous) => this.play(text, signal, previous)
+  readonly speak: Speak = (text, signal, previous, tone) => this.play(text, signal, previous, tone)
 
-  private async *play(text: string, signal?: AbortSignal, previous?: string): AsyncGenerator<Buffer> {
+  private async *play(text: string, signal?: AbortSignal, previous?: string, tone?: Expression): AsyncGenerator<Buffer> {
     if (!this.lines.has(text)) {
-      yield* this.synth(text, signal, previous)
+      yield* this.synth(text, signal, previous, tone)
       return
     }
     const audio = await this.load(text)

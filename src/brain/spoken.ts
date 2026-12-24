@@ -1,8 +1,10 @@
 // What Claude, or the owner's session, wrote for the assistant to say, as it can be said: the voice reads out whatever it
 // is sent, stars and links included. Asked not to, Claude still writes some now and then, so each line is tidied here
 // before it goes to ElevenLabs and into the transcript. Only marks go: no word is changed, and nothing is asked of anyone.
+import { withoutExpressions } from './expressions.ts'
 
 // "*laughs*", "(chuckles)", "[sigh]": a stage direction, which would be read out as a word.
+// The voice's expressions go too ("[surprised]"): only those in Claude's own answers are acted out, and they are taken off before this.
 const DIRECTION =
   /(?:\*{1,2}|_{1,2}|\(|\[|<)\s*(?:laugh(?:s|ing|ter)?|chuckl(?:es|ing)|giggl(?:es|ing)|sighs?|sighing|smil(?:es|ing)|grins?|winks?|clears throat|risas?|se ríe|rires?|lacht|lachen|risos?|ridacchia)\s*(?:\*{1,2}|_{1,2}|\)|\]|>)/giu
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]+/gu
@@ -14,7 +16,7 @@ const ADDRESS = /\b(?:https?:\/\/|www\.)(?:www\.)?([\p{L}\p{N}.-]+)(?::\d+)?(?:[
 
 /** The line as it is said: without markdown, emoji, tags or stage directions, and a web address by its site alone. '' when nothing is left to say. */
 export function spoken(line: string): string {
-  const text = line
+  const text = withoutExpressions(line)
     .replace(DIRECTION, '  ')
     .replace(MARKDOWN_LINK, '$1')
     // What ends the sentence stays with it.

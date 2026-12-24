@@ -10,6 +10,7 @@ import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOn
 import { COURTESY_GAP_MS, courtesy } from '../brain/courtesy.ts'
 import { type Source, linksLeftOut, ownersTexts, withoutLinks } from '../brain/details.ts'
 import { handReply, topicOf } from '../brain/hand.ts'
+import { type Expression, LAUGH_GAP_MS, expressed, isLaugh, withoutExpressions } from '../brain/expressions.ts'
 import { type LightRecord, jokesRequest, lightLine, mayBeLight, plainByBrief } from '../brain/humour.ts'
 import { type Mode, modeRequest } from '../brain/mode.ts'
 import { spoken } from '../brain/spoken.ts'
@@ -570,6 +571,8 @@ export class MeetingSession {
   private saidInTurn: { signal: AbortSignal; text: string } | null = null
   // Claude is being asked for a light line back (takeJoke): dropped as soon as anyone says anything else.
   private joke: AbortController | null = null
+  // When the meeting last heard its voice laugh, in this session (toneNow).
+  private laughedAt = -Infinity
   // The question being answered, until the meeting has heard the answer, something else is said to Alex, or it is stopped.
   // Only in memory.
   private question: OpenQuestion | null = null
@@ -1849,10 +1852,10 @@ export class MeetingSession {
   }
 
   /** Says one such line, for the line it answers. It opens no window: nothing is asked. */
-  private chime(line: string, heard: Verdict): Promise<void> {
+  private chime(line: string, heard: Verdict, tone?: Expression): Promise<void> {
     return this.runTurn(signal => {
       this.turnVerdicts.set(signal, heard)
-      return this.say(line, signal)
+      return this.say(line, signal, undefined, undefined, tone)
     })
   }
 
@@ -1888,11 +1891,18 @@ export class MeetingSession {
     this.joke = asking
     const reply = await brain.lightReply({ transcript: this.window(LIGHT_CONTEXT_CHARS), line: text, signal: asking.signal }).catch(() => null)
     if (this.joke === asking) this.joke = null
-    const line = lightLine(reply)
+    // The expression first: on a line of its own, it is no second line.
+    const given = reply && config.voiceExpressions ? expressed(reply.replace(/^[\s"“”']+/, '')) : { text: reply }
+    const line = lightLine(given.text)
     if (!line || asking.signal.aborted || !this.mayChime() || !may()) return
     this.records.light = { at: this.clock(), count: this.records.light.count + 1 }
     left.outcome = 'light'
-    await this.chime(line, left)
+    await this.chime(line, left, this.toneNow('tone' in given ? given.tone : undefined))
+  }
+
+  /** The expression a line may have now: a laugh only a while after the last, since one after another sounds like a tic. */
+  private toneNow(tone: Expression | undefined): Expression | undefined {
+    return tone && isLaugh(tone) && this.clock() - this.laughedAt < LAUGH_GAP_MS ? undefined : tone
   }
 
   /** Nothing follows on from the question any more: it was stopped, or its page went. */
@@ -2037,7 +2047,7 @@ export class MeetingSession {
       timer.mark('to_say')
       if (event.kind === 'say') {
         heard.outcome = 'answered'
-        await this.say(spoken(event.text), signal)
+        await this.say(spoken(event.text), signal, undefined, undefined, this.toneNow(event.tone))
       } else if (event.kind === 'details') {
         await this.giveDetails(withSource(event), question, heard, signal)
       } else if (event.kind === 'refused') {
@@ -2188,8 +2198,9 @@ export class MeetingSession {
    * Says a line: into the transcript, then out to the page as ElevenLabs makes it. The transcript has the whole line
    * from the start, and keeps only what the meeting heard of it if it is cut off (see Playback). Resolves with whether
    * all of it went out to the page. stop: stops this line alone, and not the turn it is said in.
+   * tone: the expression the voice opens it with, which is not one of its words: only the voice is told.
    */
-  private async say(text: string, signal: AbortSignal, tag?: NarrationTag, stop?: AbortSignal): Promise<boolean> {
+  private async say(text: string, signal: AbortSignal, tag?: NarrationTag, stop?: AbortSignal, tone?: Expression): Promise<boolean> {
     if (!text.trim()) return false
     // A sentence of the owner's script is narration, of its slide: the brain's window folds it once the slide is gone.
     const page = tag ? this.deps.slides?.slides[tag.i]?.page : undefined
@@ -2217,7 +2228,7 @@ export class MeetingSession {
     try {
       let skipped = false
       let started = false
-      for await (const chunk of (this.deps.speak ?? speakLive)(text, either, previous)) {
+      for await (const chunk of (this.deps.speak ?? speakLive)(text, either, previous, tone)) {
         if (either.aborted) break
         // An answer never starts over someone who is still talking: they may be finishing the question.
         if (question && !started) {
@@ -2233,6 +2244,7 @@ export class MeetingSession {
           continue
         }
         ws.send(chunk)
+        if (!started && tone && isLaugh(tone)) this.laughedAt = this.clock()
         this.pageBytes += chunk.length
         this.playback.sent(playing, chunk.length / BYTES_PER_MS)
         if (question) {
@@ -2297,7 +2309,7 @@ export class MeetingSession {
       quietMs: () => this.quietMs(),
       offer: async (question, signal) => {
         const topic = await this.deps.brain.offer?.({ transcript: this.window(), question, ...given(), signal }).catch(() => null)
-        return typeof topic === 'string' ? topicOf(topic, question) : null
+        return typeof topic === 'string' ? topicOf(withoutExpressions(topic), question) : null
       },
       answered: async (question, since, signal) => (await this.deps.brain.handAnswered?.({ question, since: since.slice(-TALKED_ON_LINES), signal }).catch(() => false)) ?? false,
       raised: topic => {
