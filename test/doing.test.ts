@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { MeetingSession, PAGE_ERRORS } from '../src/pipeline/session.ts'
-import { FAILED_LINE, FIXED_LINES, SLOW_LINE } from '../src/consent.ts'
+import { FAILED_LINE, FIXED_LINES, SLOW_LINE, SLOW_LINES } from '../src/consent.ts'
 import type { BrainEvent } from '../src/brain/brain.ts'
 
 class FakeSocket extends EventEmitter {
@@ -151,6 +151,11 @@ test('Claude slow to start: "One moment." once, then the answer; not when it is 
   give()
   await until(() => s.spoken.length > 2)
   assert.deepEqual(s.spoken, [SLOW_LINE, 'In May.', 'Then June.'], 'the wait between sentences is no reason')
+  await until(() => !(s.session as any).turn)
+  s.flux.endTurn("Alex, what's the timeline for sales?")
+  await until(() => s.spoken.length > 3)
+  assert.equal(s.spoken[3], SLOW_LINES[1], 'in other words the next time')
+  give()
   s.session.end()
 
   const quick = setup({ slowAfterMs: 1000, respond: async function* () { yield say('In May.') } })

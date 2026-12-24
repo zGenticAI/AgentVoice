@@ -2,8 +2,8 @@
 // from Recall's participant events: the name the meeting showed for whoever was speaking then (src/speakers/attribute.ts).
 // A wrong name in the minutes is worse than none, so a line gets one only when somebody clearly spoke most of it, and is
 // "Speaker" otherwise: when two people talked at once, when it lasted less than a second, or when no event came.
-// Names are kept in memory only, for as long as the meeting lasts, and go to the transcript and nowhere else: nothing
-// here is logged. "Please leave", or a removal, drops them at once. Anyone can show any name, so a label is never proof
+// Names are kept in memory only, for as long as the meeting lasts, and go to the transcript and, with what was said, to
+// Claude: nothing here is logged. "Please leave", or a removal, drops them at once. Anyone can show any name, so a label is never proof
 // of who someone is, and one that reads as the assistant's own, or as a phone caller's, is marked.
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import type { Platform } from '../recall.ts'
@@ -202,6 +202,16 @@ export class SpeakerNames {
 
   /** The name for what was said in this span, by the events so far, or null when it isn't clear. */
   nameAt(span: Span, now = Date.now()): string | null {
+    const pid = this.whoAt(span, now)
+    return pid === null ? null : this.nameOf(pid)
+  }
+
+  /**
+   * Which participant said what was said in this span, by the events so far, or null when it isn't clear: to tell whether
+   * two lines are one person's. Someone without a name is one too, but not one who shows the assistant's: that may be the
+   * assistant's own participant.
+   */
+  whoAt(span: Span, now = Date.now()): number | null {
     if (this.discarded || !(span.end - span.start >= MIN_NAMED_MS)) return null
     const people = [...this.people]
     const found = attribute(people.flatMap(([, p]) => p.spoke), span, {
@@ -210,7 +220,7 @@ export class SpeakerNames {
       mergeGapMs: this.mergeGapMs,
       exclude: this.ownParticipant(),
     })
-    return found ? this.people.get(found.pid)!.label : null
+    return found && !this.people.get(found.pid)!.asBot ? found.pid : null
   }
 
   /**
@@ -224,7 +234,7 @@ export class SpeakerNames {
     return new Set(own.length === 1 && own[0][1].withVoice > 4 * own[0][1].without ? [own[0][0]] : [])
   }
 
-  /** The name of someone who typed in the meeting chat, or null. */
+  /** What a participant is called, or null: also one who typed in the meeting chat. */
   nameOf(pid: number): string | null {
     return this.people.get(pid)?.label ?? null
   }

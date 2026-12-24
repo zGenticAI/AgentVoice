@@ -16,14 +16,14 @@ export interface ConsentLines {
   leave: string
   /** Said, in turn, while a question goes to the owner's session. */
   checking: readonly string[]
-  /** Said once when the owner's session is slow to answer. */
-  progress: string
+  /** Said, in turn, once a question, when the owner's session is slow to answer it. */
+  progress: readonly string[]
   /** Said when the owner's session can't be reached. */
   offline: string
   /** Said when Claude declines to answer. */
   refusal: string
-  /** Said once when Claude is slow to start an answer. */
-  slow: string
+  /** Said, in turn, once a question, when Claude is slow to start its answer. */
+  slow: readonly string[]
   /** Said when an answer failed (Claude or ElevenLabs), before or partway through it. */
   failed: string
   /** Said when the meeting lets it answer aloud again (src/brain/mode.ts). */
@@ -54,10 +54,10 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     // same.
     checking: [`Let me check that with ${owner}'s notes.`, `One moment, I'll check ${owner}'s notes.`, `Let me look that up in ${owner}'s notes.`],
     // Said once when the owner's session takes a while to answer, so the meeting knows the assistant is still on it.
-    progress: 'Still checking. One moment.',
+    progress: ['Still checking. One moment.', "I'm still looking into it.", "I haven't got it yet, I'm still looking."],
     offline: `I can't reach ${owner}'s notes right now, so I'll pass that question on to ${owner}.`,
     refusal: `Sorry, I can't help with that one. I'll leave it for ${owner}.`,
-    slow: 'One moment.',
+    slow: ['One moment.', 'Let me think.', 'Give me a second.'],
     failed: 'Sorry, something went wrong there. You can ask me again.',
     back: "Sure. I'll answer aloud again.",
     quiet: `I'll stay quiet. To have me answer again, say "${name}, you can talk again".`,
@@ -216,7 +216,7 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal, lines.slow, lines.failed, lines.back, lines.posted]
+  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted]
 }
 
 // The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
@@ -226,10 +226,12 @@ export const JOIN_LINE = LINES.join
 export const LEAVE_LINE = LINES.leave
 export const CHECKING_LINES: readonly string[] = LINES.checking
 export const CHECKING_LINE = CHECKING_LINES[0]
-export const PROGRESS_LINE = LINES.progress
+export const PROGRESS_LINES: readonly string[] = LINES.progress
+export const PROGRESS_LINE = PROGRESS_LINES[0]
 export const SESSION_OFFLINE_LINE = LINES.offline
 export const REFUSAL_LINE = LINES.refusal
-export const SLOW_LINE = LINES.slow
+export const SLOW_LINES: readonly string[] = LINES.slow
+export const SLOW_LINE = SLOW_LINES[0]
 export const FAILED_LINE = LINES.failed
 export const BACK_LINE = LINES.back
 export const QUIET_POST = LINES.quiet

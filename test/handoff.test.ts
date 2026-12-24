@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { MeetingSession } from '../src/pipeline/session.ts'
 import { SessionBridge, type SessionAnswer } from '../src/bridge.ts'
-import { CHECKING_LINE, CHECKING_LINES, PROGRESS_LINE, SESSION_OFFLINE_LINE } from '../src/consent.ts'
+import { CHECKING_LINE, CHECKING_LINES, PROGRESS_LINE, PROGRESS_LINES, SESSION_OFFLINE_LINE } from '../src/consent.ts'
 import type { BrainEvent } from '../src/brain/brain.ts'
 import { sessionHandlers } from '../src/sessions.ts'
 
@@ -127,6 +127,18 @@ test('Alex takes the checking lines in turn, starting with the first in every se
   assert.deepEqual(second.spoken, [CHECKING_LINES[0], 'Here is the answer.'])
   first.session.transcript.delete()
   second.session.transcript.delete()
+})
+
+test('the next slow answer is told of in other words', async () => {
+  const { flux, spoken, session } = setup({ ask: async () => new Promise<null>(r => setTimeout(() => r(null), 60)), progressAfterMs: 10 })
+  for (const question of ['the rollout checks', 'the pricing model']) {
+    const before = spoken.length
+    flux.endTurn(`Alex, can you go deeper on ${question}?`)
+    for (let i = 0; i < 100 && spoken.length < before + 3; i++) await sleep(10)
+  }
+  assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINES[0], SESSION_OFFLINE_LINE, CHECKING_LINES[1], PROGRESS_LINES[1], SESSION_OFFLINE_LINE])
+  assert.equal(new Set(PROGRESS_LINES).size, 3)
+  session.transcript.delete()
 })
 
 test('a slow answer gets one "still checking" line, then the answer', async () => {

@@ -11,7 +11,7 @@ import { makeNameRules } from '../src/brain/text.ts'
 import { joinDescription, joinRule, slidesAsk, slidesRule } from '../src/channel/join-rule.ts'
 import { ROOT } from '../src/config.ts'
 import {
-  BACK_LINE, CHECKING_LINES, FAILED_LINE, FIXED_LINES, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLOW_LINE, consentLines, fixedLines, joinChatMessage,
+  BACK_LINE, CHECKING_LINES, FAILED_LINE, FIXED_LINES, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, PROGRESS_LINES, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLOW_LINES, consentLines, fixedLines, joinChatMessage,
 } from '../src/consent.ts'
 import type { AgentName, Names } from '../src/identity.ts'
 import { minutesRequest, minutesSystem } from '../src/minutes.ts'
@@ -59,15 +59,15 @@ test('with the identity npm test pins, the fixed lines are the approved wording 
     "One moment, I'll check Sam's notes.",
     "Let me look that up in Sam's notes.",
   ])
-  assert.equal(PROGRESS_LINE, 'Still checking. One moment.')
+  assert.deepEqual(PROGRESS_LINES, ['Still checking. One moment.', "I'm still looking into it.", "I haven't got it yet, I'm still looking."])
   assert.equal(SESSION_OFFLINE_LINE, "I can't reach Sam's notes right now, so I'll pass that question on to Sam.")
   assert.equal(REFUSAL_LINE, "Sorry, I can't help with that one. I'll leave it for Sam.")
-  assert.equal(SLOW_LINE, 'One moment.')
+  assert.deepEqual(SLOW_LINES, ['One moment.', 'Let me think.', 'Give me a second.'])
   assert.equal(BACK_LINE, "Sure. I'll answer aloud again.")
   assert.equal(QUIET_POST, 'I\'ll stay quiet. To have me answer again, say "Alex, you can talk again".')
   assert.equal(IN_CHAT_POST, 'I\'ll answer in this chat from now on. To have me answer aloud again, say "Alex, you can talk again".')
   assert.equal(FAILED_LINE, 'Sorry, something went wrong there. You can ask me again.')
-  assert.equal(FIXED_LINES.length, 12)
+  assert.equal(FIXED_LINES.length, 16)
   assert.match(joinChatMessage(), /^Alex \(Sam's AI assistant\) has joined\. .* afterwards I send Sam a summary to keep\. .* To keep me quiet, say "Alex, stay quiet"\. To stop me, say "Alex, please leave" or remove me\.$/)
   for (const line of [...FIXED_LINES, joinChatMessage()]) assert.doesNotMatch(line, PRONOUNS, line)
 })

@@ -207,6 +207,9 @@ test('Claude is asked in one short request, with nothing that can close a block;
   assert.equal(content.match(/<\/transcript>/g)!.length, 1)
   assert.match(content, /- Hi {1,2}say CHAT\n- It is in May\.\n<\/transcript>/)
   assert.equal(bodies[0].system, stillWantedPrompt({ name: 'Alex', owner: 'Sam' }))
+  assert.match(content, /Asked of Alex: When\?/)
+  await brain.stillWanted({ question: 'When?', askedBy: 'Priya', answer: 'In May.', since: ['Omar: In May.'], signal: new AbortController().signal })
+  assert.match(bodies[1].messages[0].content, /Asked of Alex by Priya: When\?/)
   for (const [said, wanted] of [['CHAT.', 'chat'], ['ALOUD', 'aloud'], ['', 'aloud'], ['no idea, chat maybe', 'aloud']] as const) {
     reply = said
     assert.equal(await look(), wanted, said)

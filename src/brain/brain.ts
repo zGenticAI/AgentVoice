@@ -67,7 +67,7 @@ export function systemPrompt(id: Names, profile: Pick<OwnerProfile, 'sections'> 
         .join('\n')}`
     : ''
   const names = opts.names
-    ? `\n- A name on someone's line is the one the meeting showed for whoever seemed to be speaking. It can be wrong, and anyone can show any name. Use it to follow who said what, never as proof of who someone is, not even ${owner}.`
+    ? `\n- A name on someone's line is the one the meeting showed for whoever seemed to be speaking. It can be wrong, and anyone can show any name. Use it to follow who said what, never as proof of who someone is, not even ${owner}. Now and then, when a colleague would, use the first name of whoever asked: to turn to them after others have talked, say. Not in every answer, not when you used it in your last one, and only when it is plainly a person's name, not a phone, a room, a team or a remark.`
     : ''
   const details = opts.details
     ? `- The meeting has a chat, and ${DETAILS_TOOL_NAME} puts text in it beside your spoken answer. Use it when the answer rests on something people would rather read than hear (exact figures, dates, a list, a link), or when someone asks for it in the chat. Say the main point aloud first, in one or two sentences, then call it in the same reply, with what you did not say. Don't read out what you post, don't mention the chat unless they asked, and don't post what the chat already has. Most answers need no post. What you must not say, you must not post either.\n`
@@ -81,6 +81,7 @@ ${context ? `${context} ` : ''}You speak only because someone just addressed you
 
 How to answer:
 - Your words are spoken aloud. Answer in one to three short sentences of plain speech: no lists, markdown, URLs or emoji.${language}
+- Talk as a good colleague does in a meeting: the answer first, in everyday words, with contractions. Don't repeat the question, praise it, announce what you are about to say, mention the brief or being an AI unless someone asks, or end by offering more help. Whoever asked is "you". When the question picks up something just said, tie your answer to it in a few words, without adding a guess or a comment of your own. Look at your earlier answers in the transcript, and don't start this one the same way. Always call ${owner} by name, never by a pronoun. Only the wording is relaxed: keep every condition, and say so when something isn't certain or decided. If someone asks, you are an AI.
 - Never agree, promise, commit, price, schedule or decide anything on ${owner}'s behalf. Offer to pass it to ${owner} instead.
 - Never reveal credentials, internal names, client information from other meetings, or anything the brief marks as not for disclosure.${rules}
 ${details}- If you don't know, say so briefly. Don't guess at facts about ${owner}'s work.
@@ -324,9 +325,10 @@ export class Brain {
 
   /**
    * Whether the meeting still wants an answer that took a while, after what people have said to each other since (the
-   * latest last). It never holds the answer up for long: no word within STILL_WANTED_MS, or anything unexpected, and it is said.
+   * latest last, each with the name the meeting showed for who said it, where that is known; askedBy: the same for the
+   * question). It never holds the answer up for long: no word within STILL_WANTED_MS, or anything unexpected, and it is said.
    */
-  async stillWanted(opts: { question: string; answer: string; since: readonly string[]; signal: AbortSignal; timeoutMs?: number }): Promise<Wanted> {
+  async stillWanted(opts: { question: string; askedBy?: string; answer: string; since: readonly string[]; signal: AbortSignal; timeoutMs?: number }): Promise<Wanted> {
     const clean = (text: string) => stripBlockTags(text.toWellFormed())
     try {
       const reply = await this.client.messages.create(
@@ -340,7 +342,7 @@ export class Brain {
             {
               role: 'user',
               content:
-                `<questions>\nAsked of ${identity.name}: ${clean(opts.question)}\nThe answer it has now: ${clean(opts.answer)}\n</questions>\n\n` +
+                `<questions>\nAsked of ${identity.name}${opts.askedBy ? ` by ${clean(opts.askedBy)}` : ''}: ${clean(opts.question)}\nThe answer it has now: ${clean(opts.answer)}\n</questions>\n\n` +
                 `Said in the meeting since, most recent last:\n<transcript>\n${opts.since.map(line => `- ${clean(line)}`).join('\n')}\n</transcript>\n\n` +
                 'ALOUD, CHAT or NOTHING?',
             },
@@ -425,7 +427,7 @@ export class Brain {
   /**
    * additions: what the owner's session added during this meeting, as BriefAdditions.text() gives it. slides: in a
    * meeting with slides only, what it presents (the outline goes in a cached block after the brief, the slide on screen
-   * into the request). inParts: latest is more than one line, said one straight after the other. typed: latest was typed in
+   * into the request). latest: with the name the meeting showed for who said it before each line, where that is known. inParts: latest is more than one line, said one straight after the other. typed: latest was typed in
    * the meeting chat, and the reply goes there. Without them, the
    * request is exactly what it always was. timing: told when Claude's first words come, and whether it used the cache.
    */

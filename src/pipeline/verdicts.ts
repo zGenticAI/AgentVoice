@@ -66,7 +66,8 @@ export interface Verdict {
   /** When it was heard (epoch ms). */
   readonly at: number
   readonly text: string
-  readonly reading: Reading
+  /** Changes only for a line left to the others that turns out to be a reply to Alex after all (lookAgain in the session). */
+  reading: Reading
   outcome: Outcome
   /** Heard while Alex said the consent line. */
   readonly duringConsent: boolean
@@ -80,6 +81,11 @@ export interface Verdict {
   readonly command?: string
   /** It talked over the slides Alex was presenting, and held them at the sentence the meeting stopped hearing. */
   readonly heldDeck?: boolean
+  /**
+   * The meeting showed someone else speaking (SPEAKER_NAMES) than whoever Alex had asked (reply), who had called it
+   * (called), or whose question came just before (follow_on), so the line was left alone.
+   */
+  another?: 'reply' | 'called' | 'follow_on'
 }
 
 const READINGS: Record<Reading, (v: Verdict) => string> = {
@@ -160,6 +166,13 @@ const windowText = (w: ClosedWindow) =>
   `${NAME} had been waiting for ${w.kind === 'reply' ? 'a reply to its question' : 'the line after a call'}, ` +
   `but that closed ${Math.round(w.closedMs / 1000)} seconds before this line.`
 
+/** Why a line that would have been taken without the name was left to the others. */
+const ANOTHER: Record<NonNullable<Verdict['another']>, string> = {
+  reply: `${NAME} was waiting for a reply to its question, but the meeting showed someone else speaking than whoever it had asked, so it went on waiting for them.`,
+  called: `Someone had just called ${NAME}, but the meeting showed someone else speaking here, so ${NAME} went on waiting for whoever called it.`,
+  follow_on: `It came straight after someone's question to ${NAME}, but the meeting showed someone else speaking, so it was not read as part of that question.`,
+}
+
 /** "hh:mm:ss" (UTC), as the transcript file has it. */
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19)
 
@@ -193,7 +206,7 @@ export class Verdicts {
       line: capped(v.text),
       did: v.outcome,
       read: v.reading,
-      why: [READINGS[v.reading](v), v.window && windowText(v.window), OUTCOMES[v.outcome](v), v.heldDeck && HELD_DECK].filter(Boolean).join(' '),
+      why: [READINGS[v.reading](v), v.window && windowText(v.window), v.another && ANOTHER[v.another], OUTCOMES[v.outcome](v), v.heldDeck && HELD_DECK].filter(Boolean).join(' '),
     }))
   }
 
