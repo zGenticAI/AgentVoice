@@ -7,7 +7,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 ### New
 
 - Alex steps back when the moment has passed. When your session's answer comes and people have talked on meanwhile, Claude reads what they said first. Alex then says the answer, posts it in the meeting chat with its question if they are on to something else, or lets it go if someone has given the same answer ([When the meeting has moved on](docs/in-a-meeting.md#when-the-meeting-has-moved-on)). "Still checking" is no longer said to a room that has moved on.
-- A short answer aloud, with the details in the chat. Alex posts figures, dates, links and lists instead of reading them out, with where they came from, such as "From Sam's brief for this meeting.". A link is posted only if your brief, your session or your slides hold it. `CHAT_DETAILS=0` turns it off ([Details in the chat](docs/in-a-meeting.md#details-in-the-chat)).
+- A short answer aloud, with the details in the chat. Alex posts figures, dates, links and lists instead of reading them out, with where they came from, such as "From Sam's brief for this meeting.". A link or email address is posted only if your brief, your session or your slides hold it; that now goes for answers to typed questions too. `CHAT_DETAILS=0` turns it off ([Details in the chat](docs/in-a-meeting.md#details-in-the-chat)).
 - "Alex, stay quiet" and "Alex, answer in the chat": anyone can say either, and "Alex, you can talk again" undoes it. Alex confirms in the chat, and its camera shows which one holds. They work in all six languages, and typed in the chat with `CHAT_QUESTIONS` on ([Quiet, or in the chat](docs/in-a-meeting.md#quiet-or-in-the-chat)). The chat notice now also says how to keep Alex quiet.
 
 ### What you need to do

@@ -53,6 +53,8 @@ export interface AddressWords {
   aloud: readonly string[]
   /** What may follow a request to leave or to stop: "now", "please". */
   tails: readonly string[]
+  /** After a request to stay quiet or to answer in the chat: for how long. */
+  howLong: readonly string[]
   /** The request to leave, in the forms that can only be said to someone, as patterns. */
   leave: readonly string[]
   /**
@@ -167,6 +169,7 @@ const es: LanguagePack = {
     inChat: ['responde en el chat', 'responda en el chat', 'contesta en el chat', 'conteste en el chat', 'responde por el chat', 'contesta por el chat', 'responde solo en el chat', 'escribe tus respuestas en el chat', 'usa el chat', 'puedes responder en el chat'],
     aloud: ['puedes volver a hablar', 'puede volver a hablar', 'ya puedes hablar', 'ya puede hablar', 'puedes hablar', 'puede hablar', 'vuelve a hablar', 'habla otra vez', 'responde en voz alta', 'contesta en voz alta', 'puedes hablar de nuevo', 'puedes hablar otra vez'],
     tails: ['ya', 'ahora', 'ahora mismo', 'por favor', 'porfa', 'gracias'],
+    howLong: ['por ahora', 'de momento', 'por el momento', 'a partir de ahora', 'desde ahora', 'de ahora en adelante', 'hasta el final', 'hasta el final de la reunion', 'el resto de la reunion', 'durante el resto de la reunion', 'durante la reunion'],
     meeting: '(?:reunion|llamada|videollamada|junta)',
     leave: [
       '(?:sal|salte|salga|salgase|vete|vayase|marchate|marchese|retirate|retirese)(?: ya| ahora)?(?: de (?:la|esta) MEETING)?',
@@ -244,6 +247,7 @@ const fr: LanguagePack = {
     inChat: ['reponds dans le chat', 'repondez dans le chat', 'reponds dans la conversation', 'repondez dans la conversation', 'reponds sur le chat', 'repondez sur le chat', 'reponds par chat', 'repondez par chat', 'reponds uniquement dans le chat', 'repondez uniquement dans le chat', 'utilise le chat', 'utilisez le chat', 'tu peux repondre dans le chat', 'vous pouvez repondre dans le chat', 'peux tu repondre dans le chat', 'pouvez vous repondre dans le chat'],
     aloud: ['vous pouvez reparler', 'tu peux reparler', 'vous pouvez parler', 'tu peux parler', 'vous pouvez parler de nouveau', 'tu peux parler de nouveau', 'vous pouvez parler a nouveau', 'tu peux parler a nouveau', 'tu peux de nouveau parler', 'vous pouvez de nouveau parler', 'reponds a voix haute', 'repondez a voix haute', 'reparle', 'reparlez'],
     tails: ['maintenant', 'tout de suite', 's il te plait', 's il vous plait', 'stp', 'svp', 'merci'],
+    howLong: ['pour l instant', 'pour le moment', 'a partir de maintenant', 'desormais', 'dorenavant', 'jusqu a la fin', 'jusqu a la fin de la reunion', 'pour le reste de la reunion', 'pendant le reste de la reunion', 'pendant la reunion'],
     meeting: '(?:(?:la|cette) (?:reunion|visio|visioconference|conference)|(?:l|cet) appel|le (?:call|meeting))',
     leave: [
       'quittez MEETING',
@@ -311,10 +315,11 @@ const de: LanguagePack = {
     and: ['und', 'oder'],
     backchannels: ['ja', 'jo', 'jawohl', 'genau', 'klar', 'gut', 'sehr gut', 'okay', 'ok', 'stimmt', 'richtig', 'verstehe', 'ich verstehe', 'alles klar', 'super', 'prima', 'natirlich', 'naturlich', 'ach so', 'achso', 'mach weiter', 'weiter', 'aha', 'na klar', 'in ordnung', 'entschuldigung', 'das stimmt'],
     cancels: ['vergiss es', 'vergessen sie es', 'vergiss das', 'egal', 'schon gut', 'stopp', 'stop', 'halt', 'hor auf', 'horen sie auf', 'abbrechen', 'brich ab', 'das reicht', 'reicht', 'genug', 'nicht notig', 'nicht mehr notig', 'lass es', 'lass gut sein', 'sei still', 'ruhe', 'passt schon', 'nein danke', 'macht nichts', 'hat sich erledigt', 'nichts'],
-    quiet: ['bleib still', 'bleiben sie still', 'bleib ruhig', 'bleiben sie ruhig', 'bleib stumm', 'bleiben sie stumm', 'bleib leise', 'sei bis auf weiteres still', 'sag nichts mehr', 'sagen sie nichts mehr', 'sprich nicht mehr', 'sprechen sie nicht mehr', 'schalte dich stumm', 'schalten sie sich stumm', 'kannst du still bleiben', 'konnen sie still bleiben'],
+    quiet: ['bleib still', 'bleib bitte still', 'bleiben sie bitte still', 'bleib bitte ruhig', 'bleiben sie bitte ruhig', 'bleiben sie still', 'bleib ruhig', 'bleiben sie ruhig', 'bleib stumm', 'bleiben sie stumm', 'bleib leise', 'sei bis auf weiteres still', 'sag nichts mehr', 'sagen sie nichts mehr', 'sprich nicht mehr', 'sprechen sie nicht mehr', 'schalte dich stumm', 'schalten sie sich stumm', 'kannst du still bleiben', 'konnen sie still bleiben'],
     inChat: ['antworte im chat', 'antworten sie im chat', 'antworte nur im chat', 'antworten sie nur im chat', 'antworte bitte im chat', 'antworten sie bitte im chat', 'schreib deine antworten in den chat', 'schreiben sie ihre antworten in den chat', 'nutze den chat', 'nutzen sie den chat', 'kannst du im chat antworten', 'konnen sie im chat antworten', 'du kannst im chat antworten', 'sie konnen im chat antworten'],
-    aloud: ['du darfst wieder sprechen', 'sie durfen wieder sprechen', 'du kannst wieder sprechen', 'sie konnen wieder sprechen', 'du darfst wieder reden', 'sie durfen wieder reden', 'du kannst wieder reden', 'sie konnen wieder reden', 'du darfst sprechen', 'sie durfen sprechen', 'du kannst sprechen', 'sie konnen sprechen', 'sprich wieder', 'sprechen sie wieder', 'rede wieder', 'antworte wieder laut', 'antworten sie wieder laut', 'antworte laut', 'antworten sie laut'],
+    aloud: ['du darfst wieder sprechen', 'du darfst jetzt wieder sprechen', 'sie durfen jetzt wieder sprechen', 'du kannst jetzt wieder sprechen', 'sie konnen jetzt wieder sprechen', 'sie durfen wieder sprechen', 'du kannst wieder sprechen', 'sie konnen wieder sprechen', 'du darfst wieder reden', 'sie durfen wieder reden', 'du kannst wieder reden', 'sie konnen wieder reden', 'du darfst sprechen', 'sie durfen sprechen', 'du kannst sprechen', 'sie konnen sprechen', 'sprich wieder', 'sprechen sie wieder', 'rede wieder', 'antworte wieder laut', 'antworten sie wieder laut', 'antworte laut', 'antworten sie laut'],
     tails: ['jetzt', 'sofort', 'bitte', 'danke'],
+    howLong: ['ab jetzt', 'ab sofort', 'von jetzt an', 'vorerst', 'erst mal', 'erstmal', 'furs erste', 'bis zum ende', 'bis zum schluss', 'bis zum ende des meetings', 'bis zum ende der besprechung', 'fur den rest des meetings', 'fur den rest der besprechung'],
     meeting: '(?:(?:das|dieses) (?:meeting|gesprach|treffen)|(?:die|diese) (?:besprechung|sitzung|konferenz|videokonferenz)|(?:den|diesen) (?:anruf|call))',
     leave: [
       '(?:verlass|verlasse|verlassen sie)(?: bitte| jetzt)* MEETING',
@@ -385,6 +390,7 @@ const pt: LanguagePack = {
     inChat: ['responda no chat', 'responde no chat', 'responda pelo chat', 'responde pelo chat', 'responda so no chat', 'responde so no chat', 'responda apenas no chat', 'escreva as respostas no chat', 'use o chat', 'usa o chat', 'pode responder no chat', 'podes responder no chat', 'voce pode responder no chat'],
     aloud: ['pode voltar a falar', 'podes voltar a falar', 'voce pode voltar a falar', 'pode falar', 'podes falar', 'voce pode falar', 'pode falar de novo', 'podes falar de novo', 'pode falar novamente', 'volte a falar', 'volta a falar', 'ja pode falar', 'ja podes falar', 'responda em voz alta', 'responde em voz alta'],
     tails: ['agora', 'ja', 'por favor', 'se faz favor', 'obrigado', 'obrigada'],
+    howLong: ['por agora', 'por enquanto', 'a partir de agora', 'daqui em diante', 'ate o fim', 'ate ao fim', 'ate o final', 'ate o fim da reuniao', 'ate ao fim da reuniao', 'ate o final da reuniao', 'pelo resto da reuniao', 'durante o resto da reuniao'],
     meeting: '(?:reuniao|chamada|ligacao|call|videochamada|videoconferencia)',
     leave: [
       '(?:saia|retira te|retire se|se retire|va embora)(?: agora| ja)?(?: (?:da|desta) MEETING)?',
@@ -459,6 +465,7 @@ const it: LanguagePack = {
     inChat: ['rispondi in chat', 'risponda in chat', 'rispondi nella chat', 'risponda nella chat', 'rispondi solo in chat', 'risponda solo in chat', 'rispondi solo nella chat', 'scrivi le risposte in chat', 'scrivi le risposte nella chat', 'usa la chat', 'usi la chat', 'puoi rispondere in chat', 'puo rispondere in chat', 'puoi rispondere nella chat'],
     aloud: ['puoi parlare di nuovo', 'puo parlare di nuovo', 'puoi parlare', 'puo parlare', 'puoi tornare a parlare', 'puo tornare a parlare', 'torna a parlare', 'torni a parlare', 'parla di nuovo', 'ora puoi parlare', 'adesso puoi parlare', 'rispondi a voce', 'risponda a voce', 'rispondi ad alta voce', 'risponda ad alta voce'],
     tails: ['ora', 'adesso', 'subito', 'per favore', 'per piacere', 'grazie'],
+    howLong: ['per ora', 'per adesso', 'per il momento', 'd ora in poi', 'da ora in poi', 'da adesso in poi', 'fino alla fine', 'fino alla fine della riunione', 'per il resto della riunione', 'durante la riunione'],
     meeting: '(?:riunione|chiamata|videochiamata|call|conferenza|meeting)',
     leave: [
       '(?:esci|esca|vattene|se ne vada|vai via|vada via|scollegati|si scolleghi|riattacchi)(?: ora| adesso| subito)?(?: (?:dalla|da questa|dal) MEETING)?',

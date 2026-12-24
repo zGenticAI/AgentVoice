@@ -10,7 +10,7 @@ import { DEFAULT_HAND_OFF, type OwnerProfile, PROFILE, inlineList, paragraph } f
 import { CUT_OFF } from '../pipeline/playback.ts'
 import { type SlidesForBrain, placeIn } from '../slides/presenter.ts'
 import { cutText, stripBlockTags } from '../untrusted.ts'
-import { DETAILS_TOOL_NAME, SOURCES, type Source, detailsToPost } from './details.ts'
+import { DETAILS_TOOL_NAME, SOURCES, type Source, detailsToPost, linksLeftOut, ownersTexts } from './details.ts'
 import { SentenceSplitter } from './text.ts'
 
 export type BrainEvent = { kind: 'say'; text: string } | { kind: 'ask_session'; question: string } | { kind: 'details'; text: string; source: Source } | { kind: 'refused' }
@@ -113,8 +113,11 @@ export function askTool(id: Pick<Names, 'name' | 'owner'>): Anthropic.Tool {
   }
 }
 
-/** The tool that puts an answer's details in the meeting chat, for this assistant and owner. */
-export function detailsTool(id: Pick<Names, 'name' | 'owner'>): Anthropic.Tool {
+/** Where details may come from: the slides only in a meeting that has some. */
+const sourcesWith = (slides: boolean): readonly Source[] => SOURCES.filter(s => slides || s !== 'slides')
+
+/** The tool that puts an answer's details in the meeting chat, for this assistant and owner. slides: the meeting has some. */
+export function detailsTool(id: Pick<Names, 'name' | 'owner'>, slides: boolean): Anthropic.Tool {
   const { name, owner } = id
   return {
     name: DETAILS_TOOL_NAME,
@@ -125,8 +128,8 @@ export function detailsTool(id: Pick<Names, 'name' | 'owner'>): Anthropic.Tool {
         details: { type: 'string', description: 'What to post: plain text, at most about 1,000 characters, short lines, "- " for a list. Links only as they stand in what you were given. No greeting, and no source: that is added.' },
         source: {
           type: 'string',
-          enum: [...SOURCES],
-          description: `Where the details come from: brief (${owner}'s brief), session (what ${owner}'s session added during this meeting), slides (the slides you present), meeting (what was said in this meeting), general (general knowledge, in none of those).`,
+          enum: [...sourcesWith(slides)],
+          description: `Where the details come from: brief (${owner}'s brief), session (what ${owner}'s session added during this meeting), ${slides ? 'slides (the slides you present), ' : ''}meeting (what was said in this meeting), general (general knowledge, in none of those).`,
         },
       },
       required: ['details', 'source'],
@@ -138,8 +141,10 @@ export function detailsTool(id: Pick<Names, 'name' | 'owner'>): Anthropic.Tool {
 }
 
 const ASK_TOOL = askTool(identity)
-// The same for every request, so the prompt cache keeps them.
-const TOOLS = config.chatDetails ? [ASK_TOOL, detailsTool(identity)] : [ASK_TOOL]
+// The same for every request of a meeting, so the prompt cache keeps them.
+const toolsWith = (slides: boolean) => (config.chatDetails ? [ASK_TOOL, detailsTool(identity, slides)] : [ASK_TOOL])
+const TOOLS = toolsWith(false)
+const SLIDES_TOOLS = toolsWith(true)
 
 /**
  * Heads what the owner's session added during the meeting (src/brain/additions.ts). The additions quote the
@@ -344,7 +349,7 @@ export class Brain {
         thinking: spokenThinking(config.model),
         output_config: { effort: 'low' },
         system,
-        tools: TOOLS,
+        tools: opts.slides ? SLIDES_TOOLS : TOOLS,
         messages: [
           {
             role: 'user',
@@ -396,13 +401,9 @@ export class Brain {
     // One post at most, and none beside a question that is still open: its answer brings its own.
     const [post] = config.chatDetails && !asked ? used(DETAILS_TOOL_NAME) : []
     if (typeof post?.details !== 'string') return
-    // The questions quoted among what the session added are the meeting's words: a link in one is not the owner's.
-    const added = (additions ?? '').replace(/ session answered "(?:[^"\\]|\\.)*":/g, '')
-    const { slides } = opts
-    const owned = [opts.brief, added, ...(slides ? [slides.outline.map(s => `${s.title} ${s.first}`).join('\n'), slides.current?.script ?? '', slides.current?.text ?? ''] : [])]
-    const { text, dropped } = detailsToPost(post.details, owned)
-    if (dropped) console.warn(`[turn] ${dropped} link${dropped === 1 ? '' : 's'} left out of a chat post: in neither the brief, the slides nor what the session added`)
-    const source = SOURCES.find(s => s === post.source)
+    const { text, dropped } = detailsToPost(post.details, ownersTexts(opts))
+    if (dropped) console.warn(`[turn] ${linksLeftOut(dropped)}`)
+    const source = sourcesWith(!!opts.slides).find(s => s === post.source)
     if (text) yield { kind: 'details', text, source: source ?? 'general' }
   }
 }

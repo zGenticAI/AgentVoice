@@ -2033,3 +2033,28 @@ test('answers in the chat while presenting: the question is answered there, and 
   assert.ok(s.spoken.includes('Business is twenty-nine.'))
   done(s)
 })
+
+test('"stay quiet" or "never mind" while the slides still load: they show, and nothing is said until "carry on"', async () => {
+  for (const line of ['Alex, stay quiet.', 'Alex, never mind.']) {
+    const s = start()
+    await until(() => s.session.consentDone)
+    let loaded!: () => void
+    const start0 = s.surface.start.bind(s.surface)
+    s.surface.start = async (...args: Parameters<typeof start0>) => {
+      await new Promise<void>(r => (loaded = r))
+      return start0(...args)
+    }
+    s.said('Alex, start the presentation.')
+    await until(() => loaded !== undefined, 'the share asked for')
+    s.said(line)
+    loaded()
+    await until(() => s.presenter.current === 'held', line)
+    await wait(200)
+    assert.ok(!s.spoken.includes(SLIDES_LINES.canSee), line)
+    // Asked for again, they start: "start the presentation" is "carry on" then.
+    s.said(line.includes('quiet') ? 'Alex, start the presentation.' : 'Alex, carry on.')
+    await until(() => s.spoken.includes(SLIDES_LINES.canSee), 'the check question')
+    await until(() => s.presenter.current === 'narrating', 'narration')
+    done(s)
+  }
+})

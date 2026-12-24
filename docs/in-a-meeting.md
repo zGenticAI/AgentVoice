@@ -34,14 +34,16 @@ Anyone can say how Alex answers from then on, and it holds for everyone until so
 
 | Say | What happens |
 | --- | --- |
-| "Alex, stay quiet" (or "keep quiet", "mute yourself", "don't talk for now", "be quiet for the rest of the meeting") | It stops what it is doing, and answers nothing it is asked aloud. The slides pause too. |
+| "Alex, stay quiet" (or "keep quiet", "mute yourself", "don't talk for now", "be quiet for the rest of the meeting") | It stops what it is doing, and answers nothing it is asked aloud. The slides pause too, or wait if they are still loading. |
 | "Alex, answer in the chat" (or "reply in the chat", "put your answers in the chat", "chat only") | It answers questions asked aloud in the meeting chat, and says nothing. An answer it was in the middle of goes there too. |
 | "Alex, you can talk again" (or "start talking again", "unmute", "answer out loud") | It answers aloud again, and says so. |
 
-- **It has to be the whole request, said by name**, as "never mind" does. More may follow after a comma or a full stop ("Alex, stay quiet, this part is private."). "Alex, be quiet" with no length still only stops what it is saying, once. "Alex, stay quiet until we ask you something" changes nothing, since that is what Alex does anyway.
+- **It has to be the whole request, said by name**, as "never mind" does. More may follow after a comma or a full stop ("Alex, stay quiet, this part is private."), and so may how long ("until the end of the call"). Alex keeps no clock: "for ten minutes" also holds until someone says it can talk again. "Alex, be quiet" with no length still only stops what it is saying, once. "Alex, stay quiet until we ask you something" changes nothing, since that is what Alex does anyway.
 - **One answer in the chat:** "Alex, can you answer that in the chat?" or "Alex, answer in the chat, what's the timeline?" is a question, and changes nothing for the next one.
-- **What people see:** Alex confirms the first two in the chat, with the words that undo them, and its camera shows "Staying quiet. Say "Alex, you can talk again"." or "Answering in the chat.". The chat notice says how to keep it quiet.
-- **While it is quiet** it goes on transcribing. Questions it is asked are kept for the minutes, and `why_not_answered` says why it didn't answer them. Questions typed in the chat are still answered there, if you have turned those on. It still says goodbye when asked to leave. "Alex, carry on" or "Alex, start the presentation" makes it talk again.
+- **What people see:** Alex confirms the first two in the chat, with the words that undo them (without that line for someone who has typed too much in a minute), and its camera shows "Staying quiet. Say "Alex, you can talk again"." or "Answering in the chat.". The chat notice says how to keep it quiet.
+- **While it is quiet** it goes on transcribing. Questions it is asked are kept for the minutes, and `why_not_answered` says why it didn't answer them. Questions typed in the chat are still answered there, if you have turned those on. It still says goodbye when asked to leave. "Alex, carry on", "Alex, next slide" or "Alex, start the presentation" makes it talk again.
+- **"Alex, you can talk again" with a question** ("... What's the timeline?") gets the answer aloud. While Alex is still writing an answer for the chat, that one goes there, and so does the line that says it talks again.
+- **Links:** what Claude writes for the chat follows the rule under [Details in the chat](#details-in-the-chat).
 - **When the chat takes no messages** (the host has turned it off, say), Alex says an answer meant for the chat aloud.
 - With `CHAT_QUESTIONS` on, all three can be typed in the chat too.
 
@@ -56,9 +58,9 @@ Removing Alex from the meeting (from the participant list, or from the waiting r
 Alex says a short answer, and posts what is better read than heard in the meeting chat: exact figures, dates, a link, a list. It also does when someone asks ("Alex, can you put that in the chat?"). Most answers need no post.
 
 - **Where it came from** is the last line of the post: "From Sam's brief for this meeting.", "From Sam's notes." (what your session added), "From Sam's slides.", "From what was said in this meeting." or "General knowledge, not from Sam's notes.". Claude picks one of these five and can pick wrongly. The post is a help, not a proof.
-- **Links:** only one that is in your brief, in what your session added, or in the slides. Any other is taken out before it is posted, so nobody in the meeting can have Alex post a link of theirs. The log says how many were left out.
+- **Links:** only one that is in your brief, in what your session added, or in the slides. Any other link or email address is taken out before it is posted, so that nobody in the meeting can have Alex post one of theirs. This goes for every answer Claude writes for the chat. A bare name such as "ASP.net" stays, with a space before the dot, so that the chat makes no link of it. The log says how many links were left out, never which.
 - **What you never share** is never posted either: the rules are the same as for what it says.
-- **When:** once the answer has been said. Told "never mind" or talked over first, it posts nothing. If all of the answer goes to the chat, Alex says "I've put that in the chat.".
+- **When:** once the meeting has heard the answer. Told "never mind" or talked over first, it posts nothing. If all of the answer goes to the chat, Alex says "I've put that in the chat.".
 - **In the record:** the post is in the transcript and the minutes, marked "(in chat)".
 - An answer from your coding session brings its own detail for the chat, as before, with no line added.
 

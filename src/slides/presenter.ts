@@ -223,6 +223,8 @@ export interface PresenterHost {
   runTurn(work: (signal: AbortSignal) => Promise<void>): Promise<void>
   /** Says a line through the session's speech path: whether all of it went out. Throws when the voice failed. */
   say(text: string, signal: AbortSignal, tag?: NarrationTag): Promise<boolean>
+  /** The meeting asked it to stay quiet, so say says nothing. */
+  quiet?(): boolean
   /** Stops what the session is saying now, as "never mind" would, without a hold: the owner's own moves. */
   interrupt(): void
   /** The page still has some of the voice to play, or is paused. */
@@ -342,6 +344,8 @@ export class Presenter {
   private run = 0
   /** Counts the starts: one overtaken by a stop or another start does nothing more. */
   private attempt = 0
+  /** Told never mind, or to stay quiet, while the slides were still loading: they show, and wait for "carry on". */
+  private holdOnceShown = false
   /**
    * "Can everyone see my slides?" passed: a yes, the quiet after it, or narration begun from it. A "no" clears it, so the
    * next start asks again: the question is the only sign of a share the platform refused.
@@ -428,6 +432,11 @@ export class Presenter {
       detour: this.inDetour(),
       share: this.opts.surface.state,
     }
+  }
+
+  /** Whether it is on its way to talk, since someone asked for the slides and nobody has held them since. */
+  get goingOn(): boolean {
+    return (this.state === 'starting' && !this.holdOnceShown) || this.state === 'checking' || this.state === 'narrating'
   }
 
   /** What the brain answers from (SlidesForBrain): the outline, and the slide on screen now. */
@@ -579,6 +588,7 @@ export class Presenter {
       return
     }
     if (cause === 'talk' && this.window && Date.now() < this.window.until) return
+    if (cause === 'asked' && this.state === 'starting') this.holdOnceShown = true
     // A question in 'checking' is answered, and held: the check question comes after it (carryOn).
     if (this.state !== 'narrating' && this.state !== 'held' && this.state !== 'checking') return
     this.holdAs(cause)
@@ -731,6 +741,7 @@ export class Presenter {
     if (this.state === 'qa') this.active()
     switch (command.kind) {
       case 'start': {
+        this.holdOnceShown = false
         if (this.state === 'ended' && !owner) {
           this.say(this.lines.waitForOwner)
           return 'start (refused: the owner ended the presentation)'
@@ -740,6 +751,8 @@ export class Presenter {
           this.say(this.lines.waitForOwner)
           return 'start (refused: paused by the owner)'
         }
+        // Held, a start is "carry on": what holds it may be "stay quiet", and it would say nothing otherwise.
+        if (this.state === 'held' && !owner) return this.command({ kind: 'resume' }, by)
         if (this.state !== 'ready' && this.state !== 'stopped' && this.state !== 'ended') return owner ? null : 'start (presenting already)'
         this.startFlow()
         return 'start'
@@ -760,6 +773,10 @@ export class Presenter {
         return 'pause'
       }
       case 'resume': {
+        if (this.state === 'starting' && this.holdOnceShown) {
+          this.holdOnceShown = false
+          return 'carry on'
+        }
         if (this.state === 'checking') {
           this.beginNarration()
           return 'carry on'
@@ -880,6 +897,7 @@ export class Presenter {
     // Only the owner gets here while the owner's pause stands: the room's start is refused.
     this.ownerPaused = false
     this.state = 'starting'
+    this.holdOnceShown = false
     this.holding = null
     this.window = null
     this.canSeeLate = 0
@@ -904,8 +922,10 @@ export class Presenter {
       if (outcome === 'loaded') {
         this.view = this.resume.i
         this.markShown(this.resume.i, true)
-        if (this.checked) return this.beginNarration()
-        return this.toCheck()
+        if (this.checked && !this.holdOnceShown) return this.beginNarration()
+        this.toCheck()
+        if (this.holdOnceShown) this.holdAs('asked')
+        return
       }
       this.state = this.everStarted ? 'stopped' : 'ready'
       const failure: Record<Exclude<StartOutcome, 'loaded'>, [PresentationEventKind, string, string]> = {
@@ -1009,7 +1029,7 @@ export class Presenter {
       case 'questions_idle':
         return (
           `Nothing was said to ${name} by name for ${span(this.timing.qaIdleMs)} in questions after the last slide, so ${name} ` +
-          `said how to bring the slides back and stopped sharing them. To share them again: slides_control start, or ` +
+          `${this.opts.host.quiet?.() ? '' : 'said how to bring the slides back and '}stopped sharing them. To share them again: slides_control start, or ` +
           `"${name}, start the presentation" in the meeting.`
         )
     }
