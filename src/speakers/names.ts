@@ -5,7 +5,7 @@
 // Names are kept in memory only, for as long as the meeting lasts, and go to the transcript and nowhere else: nothing
 // here is logged. "Please leave", or a removal, drops them at once. Anyone can show any name, so a label is never proof
 // of who someone is, and one that reads as the assistant's own, or as a phone caller's, is marked.
-import { PARTICIPANT_LABEL, SLIDES_LABEL, fold, identity } from '../identity.ts'
+import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import type { Platform } from '../recall.ts'
 import { type AttributeOptions, type Interval, attribute } from './attribute.ts'
 import { asRead, cutText } from '../untrusted.ts'
@@ -31,6 +31,8 @@ export const MAX_LABEL = 40
 const KEEP_MS = 10 * 60_000
 // The assistant's own participant is there as its events begin: whoever first shows its name later than this is not it.
 const BOT_SEEN_MS = 60_000
+// How late Recall can say that the assistant began to speak, after its audio went out (ms): a guess, like NAMING.
+const VOICE_LATE_MS = 4000
 const PHONE_CALLER = 'Phone caller'
 
 interface Person {
@@ -40,6 +42,9 @@ interface Person {
   asBot: boolean
   /** That was the first name it showed, as the events began: it can be the assistant's own participant. */
   bot: boolean
+  /** How often it began to speak while the assistant's voice played, and how often at another time. */
+  withVoice: number
+  without: number
   /** Whether it has shown a name yet. */
   seen: boolean
   present: boolean
@@ -50,11 +55,24 @@ interface Person {
  * A name as people read it, for comparing two only: its letters and digits, in lower case, without accents and
  * characters nobody sees, and with those that look alike in ordinary fonts as one (a Cyrillic "а" as "a", "I" as "l").
  */
-const letters = (s: string) => fold(asRead(s)).replace(/[^\p{L}\p{N}]/gu, '').replace(/[i1]/g, 'l').replace(/0/g, 'o')
+const letters = (s: string) => words(s).join('')
+const words = (s: string) => {
+  let base = ''
+  let read = ''
+  for (const c of s.normalize('NFKD')) {
+    if (!/\p{M}/u.test(c)) read += asRead((base = c))
+    else if (!ACCENTED.test(base) && OWN_MARK.test(c)) read += c
+  }
+  return read.normalize('NFC').toLowerCase().replace(/[i1]/g, 'l').replace(/0/g, 'o').split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean)
+}
+// Accents are left out only over the letters that have them. In other scripts a mark is part of the word, as a vowel or a
+// voicing sign (राम and रमा, たかた and たかだ are different names), unless it goes with any script, or shows nothing.
+const ACCENTED = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]/u
+const OWN_MARK = /(?!\p{Default_Ignorable_Code_Point})(?:[\u3099\u309A]|\P{Script=Inherited})/u
 
 /** What the service itself puts in brackets after a label: that it was typed, a participant's, or the second of two. */
 const OWN_ENDS = ['in chat', 'participant'].map(letters)
-const LAST_BRACKETS = /\s*\p{Ps}([^\p{Ps}\p{Pe}]*)\p{Pe}?\s*$/u
+const LAST_BRACKETS = /\s*\p{Ps}([^\p{Ps}\p{Pe}]*)[^\p{L}\p{N}]*$/u
 function withoutOwnEnds(label: string): string {
   for (;;) {
     const m = LAST_BRACKETS.exec(label)
@@ -72,8 +90,12 @@ function readsAsOwn(label: string, own: readonly string[]): boolean {
   // Nor with "(in chat)" after it, which marks what was typed (src/chat.ts).
   if ([...own, PARTICIPANT_LABEL, SLIDES_LABEL].some(l => read === letters(l) || read === letters(`${l} in chat`))) return true
   if (read.startsWith(letters(PHONE_CALLER))) return true
-  const words = asRead(label).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(letters)
-  return own.some(l => words[0] === letters(l)) && (words.some(w => SAYS_ASSISTANT.has(w)) || /^\P{Ps}*\p{Ps}/u.test(label))
+  const [first = '', ...rest] = words(label)
+  return own.some(l => {
+    const name = letters(l)
+    if (first !== name) return name !== '' && first.startsWith(name) && SAYS_ASSISTANT.has(first.slice(name.length))
+    return rest.some(w => SAYS_ASSISTANT.has(w)) || /^\P{Ps}*\p{Ps}/u.test(label)
+  })
 }
 
 /**
@@ -89,12 +111,20 @@ export function speakerLabel(name: string, own: readonly string[] = [identity.na
   return readsAsOwn(clean, own) ? `${clean} (participant)` : clean
 }
 
+/** Whether a display name is this one, or has more words after it ("Alex (AI) (Unverified)"). Not "Alexandra" for "Alex". */
+function startsWithName(shown: string, name: string): boolean {
+  const all = letters(name)
+  let start = ''
+  return all !== '' && words(cutText(shown, 1000)).some(w => (start += w) === all)
+}
+
 /** What a meeting's events connection feeds (src/speakers/connection.ts), and its session asks. */
 export class SpeakerNames {
   private readonly people = new Map<number, Person>()
   private readonly botName: string
   private readonly mergeGapMs: number
   private readonly onDiscard: () => void
+  private voice: { from: number; until: number }[] = []
   private callers = 0
   /** When the first event came. */
   private began: number | null = null
@@ -133,7 +163,7 @@ export class SpeakerNames {
     let person = this.people.get(ev.pid)
     if (!person) {
       if (this.people.size >= MAX_PARTICIPANTS) return
-      person = { label: null, asBot: false, bot: false, seen: false, present: false, spoke: [] }
+      person = { label: null, asBot: false, bot: false, withVoice: 0, without: 0, seen: false, present: false, spoke: [] }
       this.people.set(ev.pid, person)
     }
     // An event without a name says nothing new about it, but a phone caller may have none.
@@ -144,9 +174,24 @@ export class SpeakerNames {
     if (ev.kind === 'speech_on' && !open) {
       while (person.spoke.length && person.spoke[0].end! < rx - KEEP_MS) person.spoke.shift()
       person.spoke.push({ pid: ev.pid, start: rx, end: null })
+      if (this.voice.some(v => rx >= v.from && rx <= v.until + VOICE_LATE_MS)) person.withVoice++
+      else person.without++
     } else if ((ev.kind === 'speech_off' || ev.kind === 'leave') && open) {
       open.end = rx
     }
+  }
+
+  /** The assistant's voice plays in the meeting from `from` until `until` (epoch ms): with more audio, until later. */
+  agentAudio(from: number, until: number): void {
+    const last = this.voice.at(-1)
+    if (last && from <= last.until) last.until = Math.max(last.until, until)
+    else this.voice = [...this.voice.filter(v => v.until > from - BOT_SEEN_MS), { from, until }]
+  }
+
+  /** The assistant's voice stopped at `at`: the page was paused or cleared. */
+  agentStopped(at: number): void {
+    const last = this.voice.at(-1)
+    if (last && last.until > at) last.until = Math.max(last.from, at)
   }
 
   stopEvents(): void {
@@ -170,12 +215,13 @@ export class SpeakerNames {
 
   /**
    * The assistant's own participant, whose speaking says nothing about who said a line: the one that has shown its name
-   * since the events began. Anyone can show that name, so with two of them it isn't known which is the assistant, and
-   * both count as speakers without a name: a line they may have said is nobody else's.
+   * since the events began, and speaks when the assistant's voice plays. Anyone can show that name, so with two of them,
+   * or one that speaks at other times, it isn't known to be the assistant, and they count as speakers without a name: a
+   * line they may have said is nobody else's.
    */
   private ownParticipant(): Set<number> {
-    const own = [...this.people].filter(([, p]) => p.asBot && p.bot && p.present).map(([pid]) => pid)
-    return new Set(own.length === 1 ? own : [])
+    const own = [...this.people].filter(([, p]) => p.asBot && p.bot && p.present)
+    return new Set(own.length === 1 && own[0][1].withVoice > 4 * own[0][1].without ? [own[0][0]] : [])
   }
 
   /** The name of someone who typed in the meeting chat, or null. */
@@ -203,8 +249,7 @@ export class SpeakerNames {
    * placeholder ("Guest") is no name. Two people in the meeting under one name are told apart by a number.
    */
   private name(person: Person, ev: RecallParticipantEvent, rx: number): void {
-    const bot = letters(this.botName)
-    person.asBot = bot !== '' && letters(ev.name ?? '').startsWith(bot)
+    person.asBot = startsWithName(ev.name ?? '', this.botName)
     if (ev.name !== null && !person.seen) {
       person.seen = true
       person.bot = person.asBot && rx - this.began! <= BOT_SEEN_MS

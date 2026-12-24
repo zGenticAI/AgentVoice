@@ -1,8 +1,9 @@
 // get_meeting_record: the transcript and minutes of a meeting that has ended, as text, for the session and its
 // meeting-assistant. The clients' floors keep both folders closed to their own file reading, because they hold every
-// meeting's records and the meeting-assistant takes other people's words: so it gets the one meeting's it served, by its
-// key, and only once this channel has heard that meeting end. The files are read here at each call, so one deleted at a
-// participant's request is gone from here too.
+// meeting's records and the meeting-assistant takes other people's words: so it gets one meeting's, by the
+// meeting's random key, and only once this channel has heard that meeting end. (The channel keeps the last 20 ends, so an
+// earlier meeting of this session is there too, for whoever has its key.) The files are read here at each call, so one
+// deleted at a participant's request is gone from here too.
 import fs from 'node:fs'
 import path from 'node:path'
 import { isWithin, realPath } from '../home.ts'
@@ -11,8 +12,8 @@ import type { MeetingEnd } from './questions.ts'
 
 export const RECORD_PARTS = ['minutes', 'transcript'] as const
 export type RecordPart = (typeof RECORD_PARTS)[number]
-/** The most characters one call returns: the rest comes with "from". */
-export const RECORD_CHARS = 40_000
+/** The most characters one call returns: the rest comes with "from". Codex cuts the middle out of longer answers. */
+export const RECORD_CHARS = 25_000
 const TAG = 'meeting_record'
 
 /** A record's text, if the file is a plain one in the folder such records are in; else null. */

@@ -252,6 +252,13 @@ test('a live share opens the page with its id and token only, with its policy, a
   const script = await get(s.port, '/slides.js')
   assert.equal(script.status, 200)
   assert.match(script.headers['content-type']!, /javascript/)
+  // The page's own request for it is known by the share's id and token, so strangers can't use up its allowance.
+  const own = /<script type="module" src="(\/slides\.js\?s=[\w-]+&amp;t=[\w-]+)"><\/script>/.exec(page.body)![1].replace('&amp;', '&')
+  let stranger = 200
+  for (let i = 0; i < 80; i++) stranger = (await get(s.port, '/slides.js')).status
+  assert.equal(stranger, 429)
+  assert.equal((await get(s.port, own)).status, 200)
+  assert.equal((await get(s.port, own.replace(/t=.*/, 't=wrong'))).status, 429)
   const params = new URLSearchParams(query)
   for (const bad of [`s=${params.get('s')}&t=wrong`, `s=wrong&t=${params.get('t')}`, `s=${params.get('s')}`, '']) {
     assert.equal((await get(s.port, `/slides?${bad}`)).status, 404, bad)
@@ -515,6 +522,30 @@ test("someone else who takes the link again each time it is cut off ends the sha
   // The log says the other cause that looks the same: two copies of the bot's own page.
   assert.ok(logs.some(l => /contested.*second copy of the slides page/.test(l)), logs.join('\n'))
   // The DELETE takes the bot's page out of the meeting; without its link the page blanks on its own timers.
+})
+
+test("someone who links, hangs up and links again just as the next may come in ends the share as contested too", async t => {
+  captureLogs(t)
+  const s = await service(t, { slidesTiming: { ...FAST, upgradeGapMs: 10, contestedLinks: 4 } })
+  const recall = fakeRecall()
+  const control = s.svc.slides.create({ botId: 'bot-1', images: IMAGES, start: recall.start, stop: recall.stop })
+  let contested = 0
+  control.on('contested', () => void contested++)
+  const started = control.start(0)
+  await until(() => recall.calls.length > 0)
+  const query = shareQuery(recall, 0)
+  for (let n = 0; n < 5; n++) {
+    assert.equal(contested, 0)
+    const holder = await link(s.port, query)
+    assert.equal(holder.outcome, 'open')
+    actAsPage(holder)
+    if (n === 0) assert.equal(await started, 'loaded')
+    holder.ws.close()
+    await holder.closed
+    await wait(20)
+  }
+  await until(() => contested > 0)
+  assert.equal(contested, 1)
 })
 
 test('stop(): the ended frame goes before the link closes, then the DELETE with exactly {"screenshare":true}; the token is dead', async t => {

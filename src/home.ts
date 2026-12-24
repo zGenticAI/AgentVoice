@@ -114,9 +114,11 @@ export function ownerDirProblem(dir: string, home = os.homedir(), you: You | nul
   const env = path.join(dir, '.env')
   const place = sharedPlace(fs.existsSync(env) ? env : dir, you)
   if (!place || !you) return ''
+  const linked = path.resolve(dir) === path.join(home, '.agentvoice')
   return (
-    `AGENTVOICE_HOME is ${tildePath(dir, home)}, and others could change what is in it: ${othersRefusal(place.at, place.stat, you, place.who, home)}. ` +
-    'Its .env holds your keys and says what AgentVoice does, so give it a folder only you can change, such as ~/.agentvoice.'
+    `${linked ? `Your AgentVoice folder, ~/.agentvoice, leads to ${tildePath(realPath(dir), home)}` : `AGENTVOICE_HOME is ${tildePath(dir, home)}`}, ` +
+    `and others could change what is in it: ${othersRefusal(place.at, place.stat, you, place.who, home)}. ` +
+    `Its .env holds your keys and says what AgentVoice does, so ${linked ? 'move it to a folder only you can change' : 'give it a folder only you can change, such as ~/.agentvoice'}.`
   )
 }
 

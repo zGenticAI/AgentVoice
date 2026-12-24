@@ -84,7 +84,7 @@ export interface SessionDeps {
    * Who seems to have said what, where SPEAKER_NAMES is on for the meeting's platform: asked for a name for each line,
    * and dropped on "please leave". Without it, everyone but Alex is "Speaker".
    */
-  speakerNames?: Pick<SpeakerNames, 'nameAt' | 'nameOf' | 'discard'>
+  speakerNames?: Pick<SpeakerNames, 'nameAt' | 'nameOf' | 'agentAudio' | 'agentStopped' | 'discard'>
   /** How long a question typed in the chat waits for the owner's session before it is told so there (ms). */
   chatCheckingMs?: number
   /** How long after a line its name is looked at again, with the events that came late (ms). */
@@ -1747,16 +1747,20 @@ export class MeetingSession {
   }
 
   /**
-   * Tells the speaker probe until when Alex's voice will play, as it goes out or plays on after a pause. Not while the
+   * Tells the speaker probe and speaker names until when Alex's voice will play, as it goes out or plays on after a pause. Not while the
    * page is paused: what goes out then is held, and plays only if the page resumes (resumePage tells the probe then).
    */
   private alexPlays(): void {
-    if (!this.leaving && !this.playback.paused) this.deps.speakerProbe?.agentAudio(this.clock(), this.playback.playsUntil)
+    if (this.leaving || this.playback.paused) return
+    this.deps.speakerProbe?.agentAudio(this.clock(), this.playback.playsUntil)
+    this.deps.speakerNames?.agentAudio(this.clock(), this.playback.playsUntil)
   }
 
-  /** Tells the speaker probe Alex's voice stopped: the page was paused or cleared. */
+  /** Tells the speaker probe and speaker names that Alex's voice stopped: the page was paused or cleared. */
   private alexStopped(): void {
-    if (!this.leaving) this.deps.speakerProbe?.agentStopped(this.clock())
+    if (this.leaving) return
+    this.deps.speakerProbe?.agentStopped(this.clock())
+    this.deps.speakerNames?.agentStopped(this.clock())
   }
 
   /**

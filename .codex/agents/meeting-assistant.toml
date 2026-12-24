@@ -3,10 +3,10 @@
 # (test/agent-floor.test.ts checks it). No model: it uses the session's.
 #
 # What it may do: Codex can't limit a custom agent's tools, only switch off its shell and a few other things. Its shell is
-# off as it comes (the last two lines of this file), because meeting text reaches it, so a question could try to steer
-# it: with no shell it reads no file of yours, and answers from the brief and get_profile only. It keeps the session's
-# other tools (every zoom-meeting tool, web search, and apply_patch for a model that edits with it) under the session's
-# sandbox and approvals: the floor profile in ../config.toml, and a prompt before join_meeting, set_brief and
+# off as it comes (the last line of this file), and so is its tool for looking at image files, because meeting text
+# reaches it, so a question could try to steer it: with neither it opens no file of yours, and answers from the brief and
+# get_profile only. It keeps the session's other tools (every zoom-meeting tool, web search, and apply_patch for a model
+# that edits with it, which here writes only in briefs/ and decks/) under the session's sandbox and approvals: the floor profile in ../config.toml, and a prompt before join_meeting, set_brief and
 # slides_control.
 #
 # To let it read your knowledge sources, turn its shell on: make the last line of this file "shell_tool = true" (between
@@ -71,4 +71,5 @@ When the meeting ends, call `get_meeting_record` with the meeting key and `part`
 '''
 
 [features]
+view_image = false
 shell_tool = false

@@ -16,8 +16,8 @@ import {
   analyzeClip, analyzeForce, analyzeHold, analyzeIdle, cadence, cutShort, suggest,
 } from './flux-analysis.ts'
 import { formatReport } from './flux-report.ts'
-import { othersCanChange, othersRefusal, youAre } from '../ownership.ts'
-import { redact } from '../terminal.ts'
+import { othersRefusal, sharedPlace, youAre } from '../ownership.ts'
+import { printable, redact } from '../terminal.ts'
 import { type Connect, STREAM_TIMING, type StreamRun, type StreamTiming, streamClip } from './flux-stream.ts'
 
 export const USAGE =
@@ -331,8 +331,8 @@ function openFailure(run: StreamRun): string {
  * stream after stream will not open.
  */
 export async function runProbe(args: ProbeArgs, deps: ProbeDeps): Promise<ProbeResult> {
-  const say = (text: string) => deps.out(redact(text, deps.secrets))
-  const log = (text: string) => deps.log(redact(text, deps.secrets))
+  const say = (text: string) => deps.out(printable(redact(text, deps.secrets)))
+  const log = (text: string) => deps.log(printable(redact(text, deps.secrets)))
   const timing: StreamTiming = { ...STREAM_TIMING, ...deps.timing }
   const forceAfterMs = deps.forceAfterMs ?? FORCE_AFTER_MS
   const holdMs = deps.holdMs ?? STT_HOLD_MS
@@ -639,10 +639,19 @@ export function writePrivate(file: string, text: string): void {
 export function privateProblem(file: string): string {
   const target = path.resolve(file)
   const dir = path.dirname(target)
-  const stat = fs.statSync(dir, { throwIfNoEntry: false })
   const you = youAre()
-  const who = stat && you ? othersCanChange(stat, you) : null
-  if (stat && you && who) return `${file} can't be written there, for you only: it would be in ${othersRefusal(dir, stat, you, who)}. Give a path in a folder only you can change.`
-  const there = fs.lstatSync(target, { throwIfNoEntry: false })
-  return there && !there.isFile() && !there.isSymbolicLink() ? `${file} is there already and isn't a plain file: give another path.` : ''
+  const place = sharedPlace(dir, you)
+  if (place && you) return `${file} can't be written there, for you only: others could change ${othersRefusal(place.at, place.stat, you, place.who)}. Give a path in a folder only you can change.`
+  // What it leads to, for a link: /dev/stdout is one.
+  const there = fs.statSync(target, { throwIfNoEntry: false })
+  if (there && !there.isFile()) return `${file} is there already and isn't a plain file: give another path.`
+  // The nearest folder there is must take a new entry, or this is only found once the run is over.
+  let nearest = dir
+  while (!fs.existsSync(nearest)) nearest = path.dirname(nearest)
+  try {
+    fs.accessSync(nearest, fs.constants.W_OK | fs.constants.X_OK)
+  } catch {
+    return `${file} can't be written: you can't make files in ${nearest}.`
+  }
+  return ''
 }

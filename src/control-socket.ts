@@ -8,7 +8,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { WORDS } from './commands.ts'
 import { config } from './config.ts'
-import { refuseInsidePackage } from './home.ts'
+import { OWNER_DIR, refuseInsidePackage } from './home.ts'
 import { othersRefusal, sharedPlace, youAre } from './ownership.ts'
 import { shellArg } from './terminal.ts'
 
@@ -53,9 +53,10 @@ export function controlSocketProblem(socketPath: string): string {
     )
   }
   // A CONTROL_SOCKET elsewhere: whoever can change a folder on the way to it, or a link in its path, could put a folder
-  // of their own there between this check and the connection. (The data folder is where the service itself lives.)
+  // of their own there between this check and the connection. (The data folder in your AgentVoice folder is
+  // where the service itself lives.)
   const you = youAre()
-  const place = path.resolve(dir) === path.resolve(config.dataDir) ? null : sharedPlace(dir, you)
+  const place = path.resolve(dir) === path.join(OWNER_DIR, 'data') ? null : sharedPlace(dir, you)
   if (place && you) {
     return (
       `The control socket ${socketPath} can't be used: others could change ${othersRefusal(place.at, place.stat, you, place.who)}. ` +

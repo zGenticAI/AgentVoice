@@ -34,12 +34,12 @@ if (args.briefFile) {
   try {
     brief = fs.readFileSync(args.briefFile, 'utf8')
   } catch (err) {
-    console.error(`Could not read the brief ${args.briefFile}: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`)
+    console.error(`Could not read the brief ${printableLine(args.briefFile)}: ${(err as NodeJS.ErrnoException).code ?? printableLine((err as Error).message)}`)
     process.exit(1)
   }
   const unfit = briefProblem(brief)
   if (unfit) {
-    console.error(`${args.briefFile}: ${unfit}`)
+    console.error(`${printableLine(args.briefFile)}: ${unfit}`)
     process.exit(1)
   }
 }

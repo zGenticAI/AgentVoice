@@ -11,7 +11,7 @@ import { identity } from '../identity.ts'
 import { fluxUrl } from '../pipeline/deepgram.ts'
 import { synthesize } from '../pipeline/tts.ts'
 import { USAGE, parseArgs, runProbe } from '../probe/flux-probe.ts'
-import { redact } from '../terminal.ts'
+import { printable, redact } from '../terminal.ts'
 
 const parsed = parseArgs(process.argv.slice(2))
 if ('error' in parsed) {
@@ -64,6 +64,6 @@ try {
     app: `agent-voice ${version}`.trim(),
   })
 } catch (err) {
-  console.error(redact(`flux-probe: ${(err as Error).message}`, secrets))
+  console.error(printable(redact(`flux-probe: ${(err as Error).message}`, secrets)))
   process.exitCode = 1
 }

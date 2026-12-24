@@ -54,6 +54,10 @@ test('who could change a folder: another user on the way to it, or a link of the
   assert.equal(sharedPlace(path.join(open, 'link'), you)?.at, open)
   fs.symlinkSync(path.join(open, 'av'), path.join(tmp, 'mine/link'))
   assert.equal(sharedPlace(path.join(tmp, 'mine/link'), you)?.at, open)
+  // A link on the way whose own end is fine: it leads through a folder others can write.
+  fs.symlinkSync(mine, path.join(open, 'hop'))
+  fs.symlinkSync(path.join(open, 'hop'), path.join(tmp, 'start'))
+  assert.equal(sharedPlace(path.join(tmp, 'start'), you)?.at, open)
   fs.chmodSync(open, 0o1777)
   assert.equal(sharedPlace(path.join(open, 'av'), you), null, "as in /tmp, where only an entry's owner may move it")
   // The same, to someone these folders don't belong to.
@@ -117,7 +121,7 @@ test('a private file is written beside the old one and put in its place: a link 
   const shared = path.join(tmp, 'shared')
   fs.mkdirSync(shared)
   fs.chmodSync(shared, 0o777)
-  assert.throws(() => writePrivate(path.join(shared, 'x.json'), 'mine'), /can't be written there, for you only: it would be in .*shared, which its group or others can write to/)
+  assert.throws(() => writePrivate(path.join(shared, 'x.json'), 'mine'), /can't be written there, for you only: others could change .*shared, which its group or others can write to/)
   assert.deepEqual(fs.readdirSync(shared), [])
   assert.match(privateProblem(shared), /isn't a plain file/)
   assert.deepEqual(fs.readdirSync(tmp).sort(), ['old.json', 'out.json', 'shared', 'theirs.txt'], 'no temporary file left')

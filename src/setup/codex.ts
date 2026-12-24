@@ -10,7 +10,7 @@ import path from 'node:path'
 import { CODEX_INSTALL } from '../commands.ts'
 import { isWithin, realPath, tildePath } from '../home.ts'
 import { DATA_DENIED, type Runner, runCommand } from './claude-code.ts'
-import { MANIFEST, SetupError, type SetupFile } from './files.ts'
+import { SetupError, type SetupFile } from './files.ts'
 
 /** The Codex AgentVoice was tested with, and the earliest it takes: TESTED= in scripts/install-codex.sh. */
 export const CODEX_TESTED = '0.171.0'
@@ -31,14 +31,12 @@ export const tomlString = (value: string): string => `"${value.replaceAll('\\', 
 const SERVER_LINES = /(?<=^\[mcp_servers\.zoom-meeting\]\n)(?:#[^\n]*\n)*command = [^\n]*\nargs = [^\n]*\nenv = [^\n]*\n/gm
 // The last of the floor's home-folder entries, after which the AgentVoice folder's go.
 const LAST_HOME_ENTRY = '"~/.local/share/opencode" = "deny"\n'
-// The first and last lines of the block that keeps a clone's own files read-only. An installed package is outside the
-// session folder, which its commands can't write: there, only setup's own record is kept from them.
-const CLONE_FILES = /^# What runs outside the sandbox [^]*?^"opencode\.json" = "read"\n/m
-const SESSION_FILES = `# What agentvoice setup wrote here, which it goes by when it is run again: read, never written by a command.\n"${MANIFEST}" = "read"\n`
-// The shell switch, the agent's last two lines: the shell off, as the package has it, or turned on by you. Versions
+// The floor's patterns for the names a .env goes by, which hold in the AgentVoice folder too.
+const ENV_PATTERNS = /^"\*\*\/(\.env[^"]*[*?][^"]*)" = "deny"$/gm
+// The shell switch, the agent's last line, with the switch for image files before it: the shell off, as the package has it, or turned on by you. Versions
 // before it was off had it commented out ("# shell_tool = false"), which is no choice of yours: those become off.
-const SHELL_OFF = '[features]\nshell_tool = false\n'
-const SHELL_ON = '[features]\nshell_tool = true\n'
+const SHELL_OFF = '[features]\nview_image = false\nshell_tool = false\n'
+const SHELL_ON = '[features]\nview_image = false\nshell_tool = true\n'
 const SHELL_OLD = '# [features]\n# shell_tool = false\n'
 
 /** Whether an agent file has the shell turned on, at its end. */
@@ -65,21 +63,25 @@ export interface CodexInput {
   agent?: string
 }
 
-/** The floor's entries for the AgentVoice folder: its .env names, the local token, the decks and the meetings' records, as keys. */
-export function homeEntries({ home, dataDir, homeDir = os.homedir() }: Pick<CodexInput, 'home' | 'dataDir' | 'homeDir'>): string[] {
+/** The floor's patterns for .env names in this config: the package's, or what setup makes of it. */
+export const envPatterns = (config: string): string[] => [...config.matchAll(ENV_PATTERNS)].map(m => m[1])
+
+/** The floor's entries for the AgentVoice folder: its .env names and those patterns, the local token, the decks and the meetings' records, as keys. */
+export function homeEntries({ home, dataDir, homeDir = os.homedir() }: Pick<CodexInput, 'home' | 'dataDir' | 'homeDir'>, patterns: readonly string[]): string[] {
   const atDefault = path.resolve(home) === path.join(homeDir, '.agentvoice')
   const key = (p: string) => {
     const rel = path.relative(homeDir, path.resolve(p))
     return atDefault && rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel}` : path.resolve(p)
   }
-  return [...HOME_ENV_NAMES.map(name => key(path.join(home, name))), ...DATA_DENIED.map(name => key(path.join(dataDir, name)))]
+  return [...[...HOME_ENV_NAMES, ...patterns].map(name => key(path.join(home, name))), ...DATA_DENIED.map(name => key(path.join(dataDir, name)))]
 }
 
 /** The files setup writes for Codex: what the tests check. */
 export function renderCodex(input: CodexInput): SetupFile[] {
   const { packageDir, home, node, bin, agent } = input
   const config = fs.readFileSync(path.join(packageDir, CODEX_CONFIG), 'utf8')
-  if (config.match(SERVER_LINES)?.length !== 1 || config.split(LAST_HOME_ENTRY).length !== 2 || !CLONE_FILES.test(config)) {
+  const patterns = envPatterns(config)
+  if (config.match(SERVER_LINES)?.length !== 1 || config.split(LAST_HOME_ENTRY).length !== 2 || !patterns.length) {
     throw new Error(`${path.join(packageDir, CODEX_CONFIG)} is not the config this setup knows how to change: the package is broken.`)
   }
   const server = [
@@ -91,9 +93,9 @@ export function renderCodex(input: CodexInput): SetupFile[] {
   ].join('\n')
   const entries = [
     '# Your AgentVoice folder, outside this one (agentvoice setup codex): its keys, the local token, prepared decks and the meetings\' records.',
-    ...homeEntries(input).map(key => `${tomlString(key)} = "deny"`),
+    ...homeEntries(input, patterns).map(key => `${tomlString(key)} = "deny"`),
   ].join('\n')
-  const written = config.replace(SERVER_LINES, () => `${server}\n`).replace(LAST_HOME_ENTRY, () => `${LAST_HOME_ENTRY}${entries}\n`).replace(CLONE_FILES, () => SESSION_FILES)
+  const written = config.replace(SERVER_LINES, () => `${server}\n`).replace(LAST_HOME_ENTRY, () => `${LAST_HOME_ENTRY}${entries}\n`)
 
   const template = fs.readFileSync(path.join(packageDir, CODEX_AGENT), 'utf8')
   const keepOn = agent !== undefined && shellTurnedOn(agent) && template.endsWith(SHELL_OFF)

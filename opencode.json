@@ -85,6 +85,8 @@
     {"action": "tool.use", "resource": "read:*/.env-*", "effect": "deny"},
     {"action": "tool.use", "resource": "read:.env_*", "effect": "deny"},
     {"action": "tool.use", "resource": "read:*/.env_*", "effect": "deny"},
+    {"action": "tool.use", "resource": "read:.env *", "effect": "deny"},
+    {"action": "tool.use", "resource": "read:*/.env *", "effect": "deny"},
     {"action": "tool.use", "resource": "read:.envrc", "effect": "deny"},
     {"action": "tool.use", "resource": "read:*/.envrc", "effect": "deny"},
     {"action": "tool.use", "resource": "read:local-token", "effect": "deny"},

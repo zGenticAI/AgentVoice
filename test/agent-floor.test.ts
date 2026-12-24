@@ -65,7 +65,7 @@ test('the committed settings deny reading those files to every Claude Code sessi
 test('the .env rules stop a session reading any real .env file, but not .env.example, the template the setup says to copy', () => {
   for (const name of ['.env', '.env.local', '.env.production.local', '.env.development.local', '.env.production', '.env.prod', '.env.development', '.env.dev', '.env.staging', '.env.test', '.env.bak',
     // The copies an editor, a tool or a person leaves, and other environments.
-    '.env~', '.env.save', '.env.swp', '.env.orig', '.env.copy', '.env.2026-11-20', '.env.eu', '.env.exp', '.env.example~', '.env.example.local', '.env-old', '.env_backup', '.envrc', '.env.Prod']) {
+    '.env~', '.env.save', '.env.swp', '.env.orig', '.env.copy', '.env.2026-11-20', '.env.eu', '.env.exp', '.env.example~', '.env.example.local', '.env-old', '.env_backup', '.envrc', '.env.Prod', '.env copy', '.env.~1~']) {
     assert.ok(denied(name), name)
   }
   for (const name of ['.env.example', '.environment.md', 'env.ts', 'README.md', 'profile.example.md', 'brief.example.md']) assert.ok(!denied(name), name)
@@ -231,9 +231,9 @@ test("installed, the floors setup writes keep the AgentVoice folder's keys, toke
   for (const [ownerDir, dataDir] of [['/home/sam/.agentvoice'], ['/srv/av home'], ['/srv/av home', '/var/lib/meetings']]) {
     const f = installedFloors('/home/sam', '/home/sam/agentvoice-session', ownerDir, dataDir)
     const at = (rel: string) => (dataDir && rel.startsWith('data/') ? `${dataDir}/${rel.slice(5)}` : `${ownerDir}/${rel}`)
-    // Its .env names (for Codex the ones it lists: a pattern has no exact form there), the token, the decks and every meeting's records.
+    // Its .env names (some spelled out for Codex, the rest by pattern), the token, the decks and every meeting's records.
     const denied = [
-      ...HOME_ENV_NAMES, 'data/local-token', 'data/decks/deck.pdf', 'data/decks/a1b2/deck.script.md', 'data/transcripts/2026-11-20-10-00-acme.md',
+      ...HOME_ENV_NAMES, '.env.prod.bak', '.env.2026-12-01', '.env-old', '.env copy', '.env.~1~', 'data/local-token', 'data/decks/deck.pdf', 'data/decks/a1b2/deck.script.md', 'data/transcripts/2026-11-20-10-00-acme.md',
       'data/minutes/2026-11-20-10-00-acme.md', 'data/speaker-probe/m1.jsonl', 'data/brief.md', 'data/pending-bots.json',
     ].map(at)
     for (const p of denied) {

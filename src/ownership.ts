@@ -108,7 +108,9 @@ export function sharedPlace(p: string, you: You | null = youAre()): SharedPlace 
       if (link.isSymbolicLink()) {
         // Whoever owns a link can't write through it, but can put another in its place, even where /tmp's rule holds.
         if (link.uid !== you.uid && link.uid !== 0) return { at, stat: link, who: 'owner' }
+        // Where it leads, one link at a time (that one can be someone else's), and in the end.
         try {
+          todo.push(path.resolve(fs.realpathSync(path.dirname(at)), fs.readlinkSync(at)))
           todo.push(fs.realpathSync(at))
         } catch {
           // It leads nowhere: nothing to look at there.

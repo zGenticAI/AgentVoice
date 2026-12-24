@@ -98,7 +98,7 @@ fi
 
 here="$(servers "$DIR")"
 echo "Codex $version is ready to use here. Start it at the root of this folder (the channel's command is a path from it):"
-echo "  cd \"$DIR\" && codex"
+echo "  cd $(printf %q "$DIR") && codex"
 if [ "$here" = "ours" ]; then
   echo "Codex trusts this folder and loads its config: the zoom-meeting channel, the meeting-assistant and the floor."
 else

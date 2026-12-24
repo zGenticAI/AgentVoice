@@ -46,7 +46,7 @@ test("the clone's own folder holds .env, data/ and profile.md, and AGENTVOICE_HO
   assert.equal(got.value.canvas, 'Slide rendering needs @napi-rs/canvas: run npm install (without --omit=optional).')
   assert.match(got.value.profileProblem, /: fix the path in \.env, or remove PROFILE_FILE to use profile\.md in this folder \(or none\)\.$/)
   assert.equal(got.value.brief, 'The brief is empty. Leave it out to use the shared brief (data/brief.md).')
-  assert.deepEqual(got.value.lifts, { npm: ['npm run slides'], agentvoice: [] })
+  assert.deepEqual(got.value.lifts, { npm: ['npm run slides', 'a shell command'], agentvoice: ['a shell command'] })
 
   // A copy (a source zip, cp -r: no .git) is a clone too, and reads its own .env.
   const { clone, tmp } = cloneCopy(t)

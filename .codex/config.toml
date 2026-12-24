@@ -59,12 +59,11 @@ approval_mode = "prompt"
 [mcp_servers.zoom-meeting.tools.slides_control]
 approval_mode = "prompt"
 
-# Codex's :workspace (write in this folder and the temp folders, read elsewhere, no network), minus writing
-# AgentVoice's own files, and minus the files
-# .claude/settings.json denies Claude Code, and the coding clients' own credentials. Codex's permission profiles are a
+# Codex's :workspace (write in this folder and the temp folders, read elsewhere, no network), minus writing in this
+# folder outside briefs/ and decks/, and minus the files .claude/settings.json denies Claude Code, and the coding clients' own credentials. Codex's permission profiles are a
 # beta feature. The channel is not sandboxed: it reads .env and its data folder itself.
 [permissions.agentvoice]
-description = "AgentVoice: Codex's workspace access, without keys, the usual home-folder credentials, meeting records or slide decks, and without writing AgentVoice's own files"
+description = "AgentVoice: Codex's workspace access, without keys, the usual home-folder credentials, meeting records or slide decks, and writing in this folder only in briefs/ and decks/"
 extends = ":workspace"
 
 [permissions.agentvoice.filesystem]
@@ -112,6 +111,8 @@ glob_scan_max_depth = 16
 "**/.env~" = "deny"
 "**/.env-*" = "deny"
 "**/.env_*" = "deny"
+"**/.env *" = "deny"
+"**/.env.~*" = "deny"
 "**/.envrc" = "deny"
 "**/.env.[a-df-zA-Z0-9]*" = "deny"
 "**/.env.e[a-wyzA-Z0-9]*" = "deny"
@@ -128,20 +129,11 @@ glob_scan_max_depth = 16
 "**/data/speaker-probe/**" = "deny"
 "**/data/brief.md" = "deny"
 "**/data/pending-bots.json" = "deny"
-# What runs outside the sandbox (the voice service, the channel, npm's scripts) and what tells the coding clients what
-# they may do: read, never written by a command, or one could leave code or looser rules for later. .codex and .git are
-# Codex's own to protect. To work on AgentVoice itself with Codex, start it with --sandbox workspace-write, away from
-# meetings (see docs/codex.md).
-"src" = "read"
-"bin" = "read"
-"scripts" = "read"
-"public" = "read"
-"node_modules" = "read"
-"data" = "read"
-"package.json" = "read"
-"package-lock.json" = "read"
-"tsconfig.json" = "read"
-".npmrc" = "read"
-".claude" = "read"
-".opencode" = "read"
-"opencode.json" = "read"
+# Everything else here: read, never written by a command or an edit, but for your briefs and decks. Much of it runs outside
+# the sandbox (the voice service, the channel, npm's scripts, the tests) or tells a coding client what it may do, also
+# under names that aren't there yet (opencode.jsonc, .mcp.json, AGENTS.md): one could leave code or looser rules for
+# later. To work on AgentVoice itself with Codex, start it with --sandbox workspace-write, away from meetings (see
+# docs/codex.md).
+"." = "read"
+"briefs" = "write"
+"decks" = "write"

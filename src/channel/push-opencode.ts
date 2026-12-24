@@ -282,15 +282,15 @@ const MCP_ASKS: readonly AlwaysAsk[] = [
   { action: 'zoom-meeting_slides_control', resource: '*', named: 'slides_control' },
 ]
 /**
- * Any shell command, and any edit: a saved approval for all of them (OpenCode's edit tool saves "*") would let meeting
- * text posted into the session, with nobody watching, run or change something. Checked with a command and a file no
- * narrower approval names, so one for a single harmless command stops nothing.
+ * The session's own tools that ask here. With any saved approval for one, however narrow, meeting text posted into the
+ * session with nobody watching could run, change or fetch something: "node *" runs anything, "ls *" also "ls > file",
+ * and a web page's address can carry what the session knows.
  */
-const OPEN_ASKS: readonly AlwaysAsk[] = [
-  { action: 'shell', resource: 'agentvoice-any-command', named: 'every shell command' },
-  { action: 'edit', resource: 'agentvoice-any-file', named: 'every edit' },
-  { action: 'edit', resource: 'profile.md', named: 'edits to profile.md' },
-  { action: 'edit', resource: 'opencode.json', named: 'edits to opencode.json' },
+const OWN_ASKS: readonly { action: string; named: string }[] = [
+  { action: 'shell', named: 'a shell command' },
+  { action: 'edit', named: 'an edit' },
+  { action: 'webfetch', named: 'web pages' },
+  { action: 'external_directory', named: 'a folder outside this one' },
 ]
 const CLONE_SLIDES = commandWords('clone', OWNER_DIR).run('slides')
 const CLONE_JOIN = commandWords('clone', OWNER_DIR).run('join')
@@ -304,7 +304,6 @@ export const ALWAYS_ASK: readonly AlwaysAsk[] = [
   { action: 'shell', resource: CLONE_SLIDES, named: CLONE_SLIDES },
   { action: 'shell', resource: commandWords('clone', OWNER_DIR).run('slides', 'start deck.pdf'), named: CLONE_SLIDES },
   { action: 'shell', resource: commandWords('clone', OWNER_DIR).run('join', '"https://zoom.us/j/1"'), named: CLONE_JOIN },
-  ...OPEN_ASKS,
 ]
 
 /**
@@ -324,23 +323,23 @@ export function alwaysAsk(mode: InstallMode, command: () => [string, string] = a
     { action: 'shell', resource: `${node} ${bin} slides prepare deck.pdf`, named: slides },
     { action: 'shell', resource: `${join} "https://zoom.us/j/1"`, named: join },
     { action: 'shell', resource: `${node} ${bin} join "https://zoom.us/j/1"`, named: join },
-    ...OPEN_ASKS,
   ]
 }
 
 /**
- * Which of the always-asked (alwaysAsk, in this mode) a project's saved approvals ("Allow always") let run without
- * asking, by name, and those approvals' IDs (only plain ones, for the line that says how to remove them); null if the
+ * Which of the always-asked (alwaysAsk, in this mode) and the session's own asking tools (OWN_ASKS) a project's saved
+ * approvals ("Allow always") let run without asking, by name, and those approvals' IDs (only plain ones, for the line that says how to remove them); null if the
  * list can't be read.
  */
 export function savedLifts(rows: unknown, asks: readonly AlwaysAsk[] = alwaysAsk(INSTALL_MODE)): { named: string[]; ids: string[] } | null {
   if (!Array.isArray(rows)) return null
   const named = new Set<string>()
   const ids = new Set<string>()
-  for (const ask of asks) {
+  for (const ask of [...asks, ...OWN_ASKS]) {
     for (const row of rows) {
       const r = record(row)
-      if (typeof r?.action !== 'string' || typeof r.resource !== 'string' || !wildcard(ask.action, r.action) || !wildcard(ask.resource, r.resource)) continue
+      if (typeof r?.action !== 'string' || typeof r.resource !== 'string' || !wildcard(ask.action, r.action)) continue
+      if ('resource' in ask && !wildcard(String(ask.resource), r.resource)) continue
       named.add(ask.named)
       if (typeof r.id === 'string' && /^[\w-]{1,100}$/.test(r.id)) ids.add(r.id)
     }

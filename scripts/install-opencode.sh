@@ -142,5 +142,5 @@ EOF
 
 echo
 echo "Done (OpenCode $version). Start OpenCode in $DIR:"
-echo "  cd \"$DIR\" && opencode"
+echo "  cd $(printf %q "$DIR") && opencode"
 echo "Change opencode.json or .opencode/ only between meetings: OpenCode restarts the channel when its config changes."

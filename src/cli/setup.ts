@@ -18,7 +18,7 @@ import { CLIENTS, type Client, SetupError, type SetupFile, applySetup, isKnown, 
 import { checkSessionFolder, gitInit, onPath, sessionFolder } from '../setup/folder.ts'
 import { agentvoiceCommand } from '../setup/node-path.ts'
 import { OPENCODE_LOCAL, localServer, openCodeVersion, renderOpenCode, sourceFolders, sourcesIn } from '../setup/opencode.ts'
-import { CONTROL, printable, shellArg } from '../terminal.ts'
+import { CONTROL, printable, printableLine, shellArg } from '../terminal.ts'
 
 export const SETUP_USAGE = [
   'Usage: agentvoice setup claude-code [<folder>] [--replace-changed] [--known-folder]',
@@ -196,7 +196,7 @@ async function setup(args: SetupArgs): Promise<void> {
       `opencode.json starts the channel with AGENTVOICE_HOME=${home}, since OpenCode's background service, which runs it,`,
       "doesn't see your terminal's environment.",
       reads.length
-        ? `Outside this folder, the meeting-assistant may read these folders:\n${reads.map(f => `  ${f}`).join('\n')}`
+        ? `Outside this folder, the meeting-assistant may read these folders:\n${reads.map(f => `  ${printableLine(f)}`).join('\n')}`
         : "Outside this folder, the meeting-assistant may read nothing yet: add your knowledge sources with --source <dir>.",
       `Before a meeting, start OpenCode's background service, then OpenCode in this folder (${WORDS.doc('opencode')}):`,
       '  opencode service start',

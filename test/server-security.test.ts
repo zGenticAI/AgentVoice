@@ -538,9 +538,16 @@ test('the public port takes so many connections at once, and gives a request sec
   assert.equal(page.outcome, 'open')
   const idle = net.connect(s.publicPort, '127.0.0.1')
   await new Promise<void>(resolve => idle.once('connect', resolve))
+  const closed = new Promise(resolve => idle.once('close', resolve))
+  assert.equal((await request(s.publicPort, { path: '/health' })).status, 200, 'the one that waited without a request makes room')
+  await closed
+  assert.equal((await joinRequest(s.control, s.auth)).status, 200)
+  const second = await upgrade(botAudio(s.publicPort, s.keyOf(1)))
+  assert.equal(second.outcome, 'open')
   await assert.rejects(request(s.publicPort, { path: '/health' }), 'one too many is closed')
   assert.equal(page.ws.readyState, WebSocket.OPEN, 'the meeting goes on')
-  idle.destroy()
+  assert.equal(second.ws.readyState, WebSocket.OPEN)
+  second.ws.close()
   page.ws.close()
 })
 

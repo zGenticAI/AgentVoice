@@ -58,9 +58,9 @@ test('the pages say exactly which tools ask first, as the committed configs set 
 
 test("docs/codex.md shows the agent file's shell switch as it is, and says where the floor stops", () => {
   const agent = read('.codex/agents/meeting-assistant.toml').trimEnd().split('\n')
-  const switchLines = agent.slice(-2)
-  assert.deepEqual(switchLines, ['[features]', 'shell_tool = false'])
-  assert.ok(CODEX.includes(`\`\`\`toml\n${switchLines.join('\n').replace('false', 'true')}\n\`\`\``), 'the page shows how to turn it on')
+  const switchLines = agent.slice(-3)
+  assert.deepEqual(switchLines, ['[features]', 'view_image = false', 'shell_tool = false'])
+  assert.ok(CODEX.includes(`\`\`\`toml\n${switchLines.join('\n').replace('shell_tool = false', 'shell_tool = true')}\n\`\`\``), 'the page shows how to turn it on')
   // test/agent-floor.test.ts pins the gap itself.
   assert.match(CODEX, /\*\*It stops at this folder\.\*\*/)
   assert.match(CODEX, /A `\.env` or a key in a knowledge-source folder elsewhere is readable to Codex's commands, the meeting-assistant's included/)
@@ -98,7 +98,7 @@ test('the pages quote what Alex says and what the reports end with as the code h
 test("docs/opencode.md's example message is what the channel posts", () => {
   const block = /A question, as the model saw it in the check \(made-up text[^\n]*\):\n```\n([\s\S]*?)\n```/.exec(OPENCODE)?.[1]
   assert.ok(block)
-  const first = /^(.*)\n<meeting_event>\n([\s\S]*)\n<\/meeting_event>$/.exec(block)
+  const first = /^(.*)\n(?:[^<].*\n|\n)*<meeting_event>\n([\s\S]*)\n<\/meeting_event>$/.exec(block)
   assert.ok(first, block)
   const ids = /kind=question question_id=(\S+) meeting=(\S+)/.exec(first[1])
   assert.ok(ids)

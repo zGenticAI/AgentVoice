@@ -9,22 +9,25 @@ A security release: the fixes for a scan of the whole project (12 medium finding
 ### What you need to do
 
 - **Installed from npm:** run `agentvoice setup <client>` again in each session folder, once with `--known-folder` (setup now keeps a list of the folders it made, and one made with 0.4.0 or earlier isn't on it yet).
+- **From a clone:** run `scripts/install-service.sh`, and `scripts/install-channel.sh` or `scripts/install-opencode.sh`, again if you installed with them. For Claude Code, add `"mcp__zoom-meeting__get_meeting_record"` to the allow list in `.claude/settings.local.json`, or the meeting-assistant can't fetch the minutes.
 - **Codex:** give it a session folder of its own (`~/agentvoice-codex`, say) if you set it up in the same one as another client. Its meeting-assistant's shell is now off as it comes, so it answers from the brief alone, not from your files: [Codex](docs/codex.md#the-meeting-assistants-tools) says how to turn it on, and what it can then read.
 - **OpenCode:** name the folders the meeting-assistant may read with `agentvoice setup opencode --source <dir>`.
 - **A bot page of your own** (`AGENT_PAGE_FILE`) copied from the default: take over its `?preview=` handling again.
+- **Decks prepared earlier** whose titles or headings hold hidden or unusual characters may be refused: the message says to prepare the deck again.
 - **Never share** in `profile.md` now also rules the spoken answers: restart the service after changing it.
 
 ### Security
 
 - What a coding session can read and do:
-  - A session can no longer open the transcripts, minutes and shared briefs of past meetings, which hold every meeting. A new channel tool, `get_meeting_record`, gives it the transcript or the minutes of a meeting it heard the end of, by its key, and no other.
-  - The files no session may read now include every name a copy of `.env` usually gets, in all three clients. `.env.example` stays readable.
-  - In Claude Code, `npm run join` and `npm run slides` ask every time, whatever you have allowed. In OpenCode, every shell command, edit, web page and folder outside the session's asks first, and nothing is posted into the session while an "Allow always" covers one of them. In Codex, commands can't write AgentVoice's own files.
+  - A session can no longer open the transcripts, minutes and shared briefs of past meetings, which hold every meeting. A new channel tool, `get_meeting_record`, gives it the transcript or the minutes by the meeting's key, for the last 20 meetings the channel heard end.
+  - The files no session may read now include the names editors and people give a copy of `.env` (`.env.bak`, `.env-old`, `.env copy` and the like), in all three clients. `.env.example` stays readable.
+  - The questions listed at a meeting's end are marked as untrusted meeting text, and the rule to follow "Never share" now stands outside that text.
+  - In Claude Code, `npm run join` and `npm run slides` ask every time, whatever you have allowed. In OpenCode, every shell command, edit, web page and folder outside the session's asks first, and nothing is posted into the session while an "Allow always" is saved for any of them, however narrow. In Codex, commands and edits write only in `briefs/` and `decks/`, so they can't leave code or settings for later, and the meeting-assistant can't open image files.
 - What a meeting says, and what a slide, a chat message or a display name holds, can no longer close the block it is given to a model in, nor hide text with invisible characters or in a cut line.
 - "Never share" from `profile.md` is in the rules for the spoken answers, over the brief and what the session added, and the session is told to read it before it answers a question.
-- Speaker names: a name that reads as the assistant's, "Speaker" or a phone caller's is marked "(participant)", also with lookalike or invisible characters; endings the service adds itself, such as "(in chat)" and "(2)", are taken off display names; and someone else showing the assistant's name counts as an unnamed speaker, so their words aren't credited to another person.
+- Speaker names: a name that reads as the assistant's, "Speaker" or a phone caller's is marked "(participant)", also with lookalike or invisible characters; endings the service adds itself, such as "(in chat)" and "(2)", are taken off display names; and someone else showing the assistant's name counts as an unnamed speaker, so their words aren't credited to another person: the service tells its own participant by its speaking while Alex's voice plays.
 - Questions in the chat: at most 6 typed answers a minute and 60 a meeting for each person, 12 and 200 for everyone, stopped ones included. "Never mind" typed in the chat drops only the sender's own typed questions. A long message that repeats the assistant's name is read much faster.
-- The public port limits connections, slow requests, and how often it sends pages and scripts to strangers; the slides paths no longer show whether slides are being shared; and a slides or share-test link closed for what it sent is cut within about a second. When another program has the port, the service says so, and still asks bots left in calls to leave. A tunnel's own rate limit is still worth having: see [Security](docs/security.md).
+- The public port limits connections (a new one takes the place of the longest idle), slow requests, and how often it sends pages and scripts to strangers; the slides paths no longer show whether slides are being shared; and a slides or share-test link closed for what it sent is cut within about a second. A slides link that is taken again and again, more than 10 times in a minute, ends the share. When another program has the port, the service says so, and still asks bots left in calls to leave. A tunnel's own rate limit is still worth having: see [Security](docs/security.md).
 - Stopping a presentation while its share is starting stops the share for certain.
 - The bot page's `?preview=` draws only its own states.
 - In a clone, `.env`, `profile.md`, `briefs/` and `decks/` are made private (yours only) at every start of the service, and `npm run check` says when they aren't.
@@ -33,7 +36,7 @@ A security release: the fixes for a scan of the whole project (12 medium finding
 - An `AGENTVOICE_HOME`, or a `CONTROL_SOCKET` outside the data folder, that another user of the computer could change is refused.
 - Commands the terminal shows are quoted for the shell, and file names, headings and other text from files can't act on the terminal.
 - An API key with a space or a line break in it is refused by name, and `check` never prints a key, whatever a library's error quotes.
-- `flux-probe --files` reads only the files it is given, and `--json` files are put in place whole, never written through a link.
+- `flux-probe --files` reads only the files it is given, and `--json` files are put in place whole, never written through a link, to something that isn't a file (`/dev/stdout`), or in a folder another user could change.
 
 ## 0.4.0
 

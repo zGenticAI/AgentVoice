@@ -127,6 +127,8 @@ install -m 600 profile.example.md profile.md
 
 From npm: `npm install -g @zgentic/agentvoice@latest`, then run `agentvoice service install` again (it restarts the service on the new version) and `agentvoice setup <client>` again in your session folder (it refreshes the files it wrote there, and stops, saying why, at a file you changed). With Homebrew's Node, `brew upgrade node` needs neither. After switching to another Node (nvm keeps a prefix per version), install AgentVoice there first, then run both again. An upgrade never touches your AgentVoice folder.
 
+In a clone: `git pull` and `npm install`, then run again the scripts you installed with: `scripts/install-service.sh`, `scripts/install-channel.sh` (Claude Code), `scripts/install-opencode.sh`. For Claude Code, compare the allow list in your `.claude/settings.local.json` with [Your Claude Code session](docs/claude-code.md), which names a tool added since.
+
 ### Uninstalling
 
 From npm: `agentvoice service uninstall` if you installed the service, then `npm uninstall -g @zgentic/agentvoice`. `~/.agentvoice`, with your settings, transcripts and minutes, stays until you delete it, and so does each session folder `agentvoice setup` made.

@@ -93,7 +93,8 @@ const REFUSALS_LOG_MS = 60_000
 // The public port's own limits, since anyone who knows its address can ask it for things, from the same connection to
 // the internet as the meetings' voice. The pages and scripts go out to a stranger from one allowance for everyone
 // (behind a tunnel every request comes from this computer, so there is nobody to tell apart): PUBLIC_BURST at once, then
-// PUBLIC_PER_SECOND, about 0.7 Mbit/s of the largest. What the bot's own browser asks for is outside it.
+// PUBLIC_PER_SECOND, about 0.7 Mbit/s of the largest. What the bot's own browser asks for is outside it: the bot page, a live share's
+// page, and their scripts, known by the token or share in the address.
 const PUBLIC_PER_SECOND = 5
 const PUBLIC_BURST = 60
 // Connections at once, the meetings' own included: far more than a tunnel opens for a few meetings.
@@ -1043,9 +1044,10 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
         return send(res, 200, shareTestPage.html, 'text/html; charset=utf-8', shareTestHeaders(shareTestPage, host))
       }
     }
-    // The slides page, only with a live share's id and token (so outside the allowance), and its script, the same at all times.
+    // The slides page, only with a live share's id and token (so outside the allowance), and its script, the same at all times
+    // (outside it too for the page itself, which asks for it with them).
     const slide = slides.request(req.method, url)
-    if (slide && url.pathname === SLIDES_SCRIPT_PATH && !mayServe(req, url)) return send(res, 429, 'too many requests')
+    if (slide && !slide.known && !mayServe(req, url)) return send(res, 429, 'too many requests')
     if (slide) return send(res, slide.status, slide.body, slide.type, slide.headers)
     send(res, 404, 'not found')
   }
@@ -1399,9 +1401,28 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     { headersTimeout: PUBLIC_HEADERS_MS, requestTimeout: PUBLIC_REQUEST_MS, connectionsCheckingInterval: PUBLIC_CHECK_MS },
     guarded(handlePublic, false),
   )
-  // Those over it are closed as they come, and the ones there already, the meetings' among them, are left alone.
-  publicServer.maxConnections = limits.connections
-  publicServer.on('drop', overLimit)
+  // At the limit, the connection that has waited longest without a request in hand is closed for the new one: someone who
+  // only opens connections can't keep a meeting's page out. With a request or a link on every one, the new one is closed.
+  const open = new Set<Duplex>()
+  const waiting = new Set<Duplex>()
+  publicServer.on('connection', socket => {
+    if (open.size >= limits.connections) {
+      overLimit()
+      const [longest] = waiting
+      if (!longest) return void socket.destroy()
+      open.delete(longest)
+      waiting.delete(longest)
+      longest.destroy()
+    }
+    open.add(socket)
+    waiting.add(socket)
+    socket.once('close', () => (open.delete(socket), waiting.delete(socket)))
+  })
+  publicServer.prependListener('request', (req, res) => {
+    waiting.delete(req.socket)
+    res.once('close', () => void (open.has(req.socket) && waiting.add(req.socket)))
+  })
+  publicServer.prependListener('upgrade', (_req, socket) => void waiting.delete(socket))
   publicServer.on('upgrade', guardedUpgrade('audio', onPublicUpgrade))
   const controlServer = http.createServer(guarded(handleControl))
   controlServer.on('upgrade', guardedUpgrade('control', onControlUpgrade))

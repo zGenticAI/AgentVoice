@@ -110,7 +110,7 @@ export function manifestProblem(value: unknown, id: string): string {
   if (!isObject(value) || !(keysAre(value, keys) || keysAre(value, keys.filter(k => k !== 'script')))) return 'its manifest has missing or unknown fields'
   if (value.format !== 1) return 'its manifest is of an unknown format'
   if (value.id !== id) return 'its manifest is for another deck'
-  if (!cleanText(value.label, MAX_LABEL, false) || !value.label) return 'its label is not valid'
+  if (!cleanText(value.label, MAX_LABEL, false) || !value.label) return 'its label is not valid: prepare the deck again'
   if (typeof value.created !== 'string' || !CREATED.test(value.created) || Number.isNaN(Date.parse(value.created))) return 'its creation time is not valid'
   if (!isWhole(value.pages, 1, MAX_PAGES)) return `its page count is not 1 to ${MAX_PAGES}`
   if (!isWhole(value.excluded, 0, value.pages - 1)) return 'its count of excluded pages is not valid'
@@ -124,9 +124,9 @@ export function manifestProblem(value: unknown, id: string): string {
     if (!isWhole(slide.n, last + 1, value.pages)) return 'its slides are not in page order'
     last = slide.n
     const at = `slide ${slide.n}`
-    if (!cleanText(slide.title, MAX_TITLE, false)) return `${at}'s title is not valid`
-    if (slide.pageLabel !== null && (!cleanText(slide.pageLabel, MAX_TITLE, false) || !slide.pageLabel)) return `${at}'s page label is not valid`
-    if (!cleanText(slide.text, MAX_PAGE_TEXT, true)) return `${at}'s text is not valid`
+    if (!cleanText(slide.title, MAX_TITLE, false)) return `${at}'s title is not valid: prepare the deck again`
+    if (slide.pageLabel !== null && (!cleanText(slide.pageLabel, MAX_TITLE, false) || !slide.pageLabel)) return `${at}'s page label is not valid: prepare the deck again`
+    if (!cleanText(slide.text, MAX_PAGE_TEXT, true)) return `${at}'s text is not valid: prepare the deck again`
     if (slide.file !== slideFile(slide.n)) return `${at}'s file name is not valid`
     if (!isWhole(slide.bytes, 1, MAX_IMAGE_BYTES)) return `${at}'s image is empty or over ${MAX_IMAGE_BYTES} bytes`
     if (typeof slide.sha256 !== 'string' || !HEX64.test(slide.sha256)) return `${at}'s image hash is not valid`

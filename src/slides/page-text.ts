@@ -12,21 +12,30 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu
  * someone sent can hide text from its reader in such characters, and the models would still read it.
  */
 export function cleanText(raw: string, max: number): { text: string; cut: boolean } {
-  const text = stripBlockTags(
-    raw
-      .normalize('NFC')
-      .replace(/\r\n?/g, '\n')
-      .replace(/[^\S\n]/gu, ' ')
-      .toWellFormed()
-      .replace(UNSEEN, c => (c === '\n' ? c : '')),
-  )
-    .split('\n')
-    .map(line => line.replace(/ {2,}/g, ' ').trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  const text = settled(raw.replace(/\r\n?/g, '\n').toWellFormed())
   if (text.length <= max) return { text, cut: false }
-  return { text: cutText(text, max).trimEnd(), cut: true }
+  // Again after the cut, which can leave a tag at the end ("<transcripts" cut to "<transcript").
+  return { text: settled(cutText(text, max)), cut: true }
+}
+
+// Each step can make work for another (a tag taken out leaves two spaces, or an accent beside its letter), and the
+// loader takes only text that is clean in every way (manifestProblem): so until nothing changes.
+function settled(text: string): string {
+  for (;;) {
+    const next = stripBlockTags(
+      text
+        .replace(/[^\S\n]/gu, ' ')
+        .replace(UNSEEN, c => (c === '\n' ? c : ''))
+        .normalize('NFC')
+        .split('\n')
+        .map(line => line.replace(/ {2,}/g, ' ').trim())
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim(),
+    )
+    if (next === text) return text
+    text = next
+  }
 }
 
 /** One line of text, for a title or a label. */

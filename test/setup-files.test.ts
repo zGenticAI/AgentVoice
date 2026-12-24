@@ -12,7 +12,7 @@ import { CLONE_SETUP } from '../src/commands.ts'
 import { PACKAGE_NAME } from '../src/home.ts'
 import { type Getent, groupOfYoursAlone, youAre } from '../src/ownership.ts'
 import { CLAUDE_AGENT, CLAUDE_CHANNEL_TOOLS, CLAUDE_LOCAL, CLAUDE_SETTINGS, renderClaudeCode } from '../src/setup/claude-code.ts'
-import { CODEX_AGENT, CODEX_CONFIG, HOME_ENV_NAMES, renderCodex } from '../src/setup/codex.ts'
+import { CODEX_AGENT, CODEX_CONFIG, HOME_ENV_NAMES, envPatterns, renderCodex } from '../src/setup/codex.ts'
 import { type Apply, type Client, FOLDERS_FILE, MANIFEST, type Manifest, SetupError, type SetupFile, applySetup, isKnown, knownFolders, parseManifest, rememberFolder, sha256, staleReasons, unifiedDiff } from '../src/setup/files.ts'
 import { checkSessionFolder, sessionFolder } from '../src/setup/folder.ts'
 import { OPENCODE_AGENT, OPENCODE_CONFIG, OPENCODE_LOCAL, renderOpenCode, sourceFolders } from '../src/setup/opencode.ts'
@@ -98,14 +98,13 @@ const lineChanges = (a: string, b: string) => {
   return { removed: la.filter(line => !lb.includes(line)), added: lb.filter(line => !la.includes(line)) }
 }
 
-test("Codex: the package's config with exactly three changes: the channel by absolute paths, the AgentVoice folder's entries, and what is read-only here", () => {
+test("Codex: the package's config with exactly two changes: the channel by absolute paths, and the AgentVoice folder's entries", () => {
   const files = byRel(renderCodex({ packageDir: ROOT, home: AV, dataDir: DATA, node: NODE, bin: BIN, homeDir: '/av-test-home/sam' }))
   assert.deepEqual(Object.keys(files), [CODEX_CONFIG, CODEX_AGENT])
   const template = read('.codex/config.toml')
   const written = files[CODEX_CONFIG].content
-  // The clone's own files, which an installed package has outside the session folder.
-  const cloneFiles = template.slice(template.indexOf('# What runs outside the sandbox')).trimEnd().split('\n')
-  assert.equal(cloneFiles.at(-1), '"opencode.json" = "read"')
+  const names = [...HOME_ENV_NAMES, ...envPatterns(template)]
+  assert.ok(names.includes('.env *') && names.includes('.env.[a-df-zA-Z0-9]*'), names.join(', '))
   assert.deepEqual(lineChanges(template, written), {
     removed: [
       '# The server scripts/install-channel.sh registers for Claude Code, by paths from the folder the session starts in. No',
@@ -114,7 +113,6 @@ test("Codex: the package's config with exactly three changes: the channel by abs
       'command = "node_modules/.bin/tsx"',
       'args = ["src/channel/server.ts"]',
       'env = { AGENTVOICE_CLIENT = "codex", TSX_DISABLE_CACHE = "1" }',
-      ...cloneFiles,
     ],
     added: [
       "# The installed package's channel, by absolute paths, written by agentvoice setup codex. Run it again after upgrading",
@@ -123,11 +121,9 @@ test("Codex: the package's config with exactly three changes: the channel by abs
       `args = ["${BIN}", "channel"]`,
       `env = { AGENTVOICE_CLIENT = "codex", AGENTVOICE_HOME = "${AV}" }`,
       "# Your AgentVoice folder, outside this one (agentvoice setup codex): its keys, the local token, prepared decks and the meetings' records.",
-      ...HOME_ENV_NAMES.map(name => `"~/.agentvoice/${name}" = "deny"`),
+      ...names.map(name => `"~/.agentvoice/${name}" = "deny"`),
       '"~/.agentvoice/data/local-token" = "deny"',
       ...DATA_ENTRIES.slice(1).map(name => `"~/.agentvoice/data/${name}" = "deny"`),
-      '# What agentvoice setup wrote here, which it goes by when it is run again: read, never written by a command.',
-      '".agentvoice-setup.json" = "read"',
     ],
   })
   // In place: the server's lines where the clone's were, the entries right after the last home-folder one.
@@ -145,13 +141,9 @@ test("Codex: the package's config with exactly three changes: the channel by abs
   assert.deepEqual(server(after).env, { AGENTVOICE_CLIENT: 'codex', AGENTVOICE_HOME: AV })
   const fsOf = (t: TomlTable) => ((t.permissions as TomlTable).agentvoice as TomlTable).filesystem as TomlTable
   const added = Object.keys(fsOf(after)).filter(key => !(key in fsOf(before)))
-  assert.deepEqual(added, [...HOME_ENV_NAMES.map(name => `~/.agentvoice/${name}`), ...DATA_ENTRIES.map(name => `~/.agentvoice/data/${name}`)])
+  assert.deepEqual(added, [...names.map(name => `~/.agentvoice/${name}`), ...DATA_ENTRIES.map(name => `~/.agentvoice/data/${name}`)])
   for (const key of added) assert.equal(fsOf(after)[key], 'deny')
   for (const key of added) delete fsOf(after)[key]
-  const [rootsBefore, rootsAfter] = [fsOf(before), fsOf(after)].map(entries => entries[':workspace_roots'] as TomlTable)
-  assert.equal(rootsAfter['.agentvoice-setup.json'], 'read')
-  delete rootsAfter['.agentvoice-setup.json']
-  for (const key of Object.keys(rootsBefore)) if (rootsBefore[key] === 'read') delete rootsBefore[key]
   for (const key of ['command', 'args', 'env']) {
     delete server(after)[key]
     delete server(before)[key]
@@ -182,7 +174,7 @@ test('Codex: an AgentVoice folder elsewhere is named in full, the data folder wh
   const custom = '/srv/av home'
   const files = byRel(renderCodex({ packageDir: ROOT, home: custom, dataDir: '/var/lib/av-data', node: NODE, bin: BIN, homeDir: '/av-test-home/sam' }))
   const fsKeys = Object.keys((((parseToml(files[CODEX_CONFIG].content).permissions as TomlTable).agentvoice as TomlTable).filesystem as TomlTable))
-  assert.deepEqual(fsKeys.filter(key => key.startsWith('/')), [...HOME_ENV_NAMES.map(name => `${custom}/${name}`), ...DATA_ENTRIES.map(name => `/var/lib/av-data/${name}`)])
+  assert.deepEqual(fsKeys.filter(key => key.startsWith('/')), [...[...HOME_ENV_NAMES, ...envPatterns(read('.codex/config.toml'))].map(name => `${custom}/${name}`), ...DATA_ENTRIES.map(name => `/var/lib/av-data/${name}`)])
   // ~/ only for the default folder: AGENTVOICE_HOME=~/notes/av is named in full, like any other.
   const other = byRel(renderCodex({ packageDir: ROOT, home: '/av-test-home/sam/notes/av', dataDir: '/av-test-home/sam/notes/av/data', node: NODE, bin: BIN, homeDir: '/av-test-home/sam' }))
   assert.match(other[CODEX_CONFIG].content, /^"\/av-test-home\/sam\/notes\/av\/\.env" = "deny"$/m)
@@ -198,10 +190,10 @@ test('Codex: an AgentVoice folder elsewhere is named in full, the data folder wh
 
 test("Codex: a meeting-assistant whose shell you turned on keeps it on, and counts as setup's own either way", () => {
   const template = read('.codex/agents/meeting-assistant.toml')
-  assert.ok(template.endsWith('\n[features]\nshell_tool = false\n'))
+  assert.ok(template.endsWith('\n[features]\nview_image = false\nshell_tool = false\n'))
   const on = template.replace(/shell_tool = false\n$/, 'shell_tool = true\n')
   // As earlier versions had it, the shell on because nothing turned it off: no choice of yours, so it becomes off.
-  const older = template.replace(/\[features\]\nshell_tool = false\n$/, '# [features]\n# shell_tool = false\n')
+  const older = template.replace(/\[features\]\nview_image = false\nshell_tool = false\n$/, '# [features]\n# shell_tool = false\n')
   const agent = (existing?: string) => byRel(renderCodex({ packageDir: ROOT, home: AV, dataDir: DATA, node: NODE, bin: BIN, homeDir: '/av-test-home/sam', agent: existing }))[CODEX_AGENT]
   assert.equal(agent(on).content, on, 'kept on')
   assert.equal(agent(older).content, template)

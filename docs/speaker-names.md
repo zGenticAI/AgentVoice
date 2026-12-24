@@ -18,6 +18,7 @@ How well the platforms' events line up with what Alex hears isn't documented any
 - Otherwise it stays "Speaker": two people talking at once, a line under a second ("Yes."), or no word from Recall. A missing name is better than a wrong one.
 - Recall's word can come late, so each line is looked at again 3 seconds later, and its name can appear or change then. Alex's answers never wait for that.
 - A phone caller is "Phone caller 1", "Phone caller 2" and so on, never the number. "Guest" and other placeholders stay "Speaker". Two people with the same name, or one that only looks the same, are told apart: "Sam Lee" and "Sam Lee (2)".
+- Someone else who shows Alex's name counts as a speaker without a name, so what they say isn't credited to anyone. Alex's own entry in the participant list is told from theirs by when it speaks: only while Alex's voice plays.
 - Several people around one laptop, or in a meeting room, all get the name that device shows.
 
 ## What a name is worth

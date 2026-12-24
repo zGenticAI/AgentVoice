@@ -53,6 +53,7 @@ export interface ShareTiming {
   postGapMs: number
   postsPerHour: number
   contestedReplacements: number
+  contestedLinks: number
   contestedMs: number
   upgradeGapMs: number
   cameraSuspectMs: number
@@ -79,6 +80,9 @@ export const TIMING: Readonly<ShareTiming> = Object.freeze({
   postsPerHour: 12,
   /** More than this many links replacing each other within contestedMs: someone else holds the share's address. */
   contestedReplacements: 2,
+  /** Or more than this many links in all, however each before it ended: one that hangs up and links again each second
+   *  would otherwise keep the bot's page out at upgradeGapMs. Far more than a poor connection makes the page need. */
+  contestedLinks: 10,
   contestedMs: 60_000,
   /** At most one link let in a second, for each share (ms). */
   upgradeGapMs: 1000,
@@ -120,8 +124,9 @@ export interface Share {
   /** Its token still opens the page and the link. */
   accepting: boolean
   link: Link | null
-  /** When a link was last let in for it, and when links replaced each other (for contested). */
+  /** When a link was last let in for it, and when links came in and replaced each other lately (for contested). */
   upgradedAt: number
+  links: number[]
   replacements: number[]
   /** Its last link was refused for what it sent, so the next one takes over from it. */
   refused: boolean
@@ -262,7 +267,9 @@ export class ShareControl implements SlideSurface {
     ws.on('error', () => {})
     try {
       if (this.over || !share.accepting || share !== this.share) return void ws.close(LINK_CLOSE.over, 'over')
-      share.upgradedAt = this.now()
+      const now = (share.upgradedAt = this.now())
+      share.links = share.links.filter(t => now - t < this.timing.contestedMs)
+      share.links.push(now)
       const old = share.link
       // One that was refused for what it sent is no link any more, but the next counts as taking over from it.
       const takesOver = old !== null || share.refused
@@ -273,13 +280,13 @@ export class ShareControl implements SlideSurface {
       this.wire(link)
       old?.ws.close(LINK_CLOSE.replaced, 'replaced')
       if (takesOver) {
-        const now = this.now()
         share.replacements = share.replacements.filter(t => now - t < this.timing.contestedMs)
         share.replacements.push(now)
         // A page that reloads or lost its link replaces it once; someone else with the address makes them take turns.
         this.log(`share ${share.epoch}'s link was taken over by a newer one (${share.replacements.length} in ${Math.round(this.timing.contestedMs / 1000)} s)`)
         if (share.replacements.length > this.timing.contestedReplacements) return this.contested()
       }
+      if (share.links.length > this.timing.contestedLinks) return this.contested()
       this.sendJson(link, { type: 'deck', v: 1, count: this.count, rev: this.rev })
     } catch (err) {
       this.fault('a link could not be set up', err)
@@ -489,6 +496,7 @@ export class ShareControl implements SlideSurface {
       link: null,
       upgradedAt: 0,
       replacements: [],
+      links: [],
       refused: false,
       postedAt: this.now(),
       stage: 'posted',
@@ -921,6 +929,8 @@ export interface RouteAnswer {
   body: string
   type: string
   headers?: Record<string, string>
+  /** Whether the request had a live share's id and token. */
+  known: boolean
 }
 
 /** The slides page as the service serves it: filled in and checked once, at start (src/slides/page.ts). */
@@ -1031,11 +1041,14 @@ export class SlideShares {
     if (method !== 'GET' || (url.pathname !== SLIDES_PAGE_PATH && url.pathname !== SLIDES_SCRIPT_PATH)) return null
     const page = this.opts.page
     if (page.problem || !this.host) return null
-    if (url.pathname === SLIDES_SCRIPT_PATH) return { status: 200, body: page.script, type: 'text/javascript', headers: { 'x-content-type-options': 'nosniff' } }
-    if (this.opts.stopping()) return null
     const found = this.find(url.searchParams.get('s') ?? '')
-    if (!found || !ShareControl.accepting(found.share) || !ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')) return null
-    return { status: 200, body: page.html, type: 'text/html; charset=utf-8', headers: this.headers() }
+    const known = found !== null && ShareControl.accepting(found.share) && ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')
+    if (url.pathname === SLIDES_SCRIPT_PATH) return { status: 200, body: page.script, type: 'text/javascript', headers: { 'x-content-type-options': 'nosniff' }, known }
+    if (this.opts.stopping() || !known) return null
+    // The page asks for its script with the share's id and token too (both base64url), so the server knows it for the
+    // bot's: it sends no Referer.
+    const own = `src="${SLIDES_SCRIPT_PATH}?s=${found.share.id}&amp;t=${found.share.token}"`
+    return { status: 200, body: page.html.replace(`src="${SLIDES_SCRIPT_PATH}"`, () => own), type: 'text/html; charset=utf-8', headers: this.headers(), known }
   }
 
   /** Counts a refusal, and logs the counts by reason at most once a minute. */
