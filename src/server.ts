@@ -289,6 +289,8 @@ export interface ServiceConfig {
   speakerNames?: readonly string[]
   /** CHAT_QUESTIONS: questions typed in the meeting chat are answered there. Off unless set. */
   chatQuestions?: boolean
+  /** RAISE_HAND: the assistant raises its hand for a question nobody answers, and the chat notice says so. Off unless set. */
+  raiseHand?: boolean
   /** How long Recall's events connection may stay unheard before it is cut, and how often it is pinged (ms). */
   recallSilenceMs?: number
   recallPingMs?: number
@@ -779,6 +781,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ...(eventsToken ? { eventsUrl: recall.recallEventsUrl(cfg.publicUrl, key, eventsToken) } : {}),
       ...(naming ? { names: true } : {}),
       ...(chatting ? { chat: true } : {}),
+      ...(!probing && cfg.raiseHand ? { hand: true } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
     const creation = deps.createBot(plan)
@@ -1620,12 +1623,17 @@ async function main(): Promise<void> {
       speakerProbe: config.speakerProbe,
       speakerNames: config.speakerNames,
       chatQuestions: config.chatQuestions,
+      raiseHand: config.raiseHand,
     },
     {
       createBot: recall.createBot,
       leaveCall: recall.leaveCall,
       startSession: (ws, opts, { bridge, brief, reconnectMs, speakerProbe, speakerNames, slides }) =>
-        new MeetingSession(ws, opts, { brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, speakerNames, slides }),
+        new MeetingSession(ws, opts, {
+          brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, speakerNames, slides,
+          // Not beside the speaker probe, which changes nothing of a meeting.
+          ...(config.raiseHand && !speakerProbe ? { raiseHand: {} } : {}),
+        }),
       screenshare: { start: recall.startScreenshare, stop: recall.stopScreenshare },
     },
   )

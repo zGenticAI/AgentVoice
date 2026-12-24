@@ -53,5 +53,6 @@ The rules for English know its grammar. The rules for the others know where the 
 ## What stays in English only
 
 - **Presenting slides.** With another language set, `SLIDES_PLATFORMS` is ignored, with a warning in the log.
+- **[A raised hand](in-a-meeting.md#a-raised-hand).** With another language set, `RAISE_HAND` is ignored, with a warning in the log.
 - `npm run check-name` tries a name on English lines. With another language set, a name that is one of its everyday words ("Vale" in Spanish) is refused too.
 - `npm run flux-probe` measures English clips.

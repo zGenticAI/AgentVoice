@@ -1179,6 +1179,46 @@ function saidAfterNameOf(text: string, sets: NameSets, readOn?: ReadOn): string[
   return said
 }
 
+// "Does anyone know", "do we know", "any idea": they ask the room, with or without the question mark, though "anyone" and
+// "you" otherwise say that a question is about the people there ("Can everyone see my screen?").
+const KNOWS = /^ (?:(?:do|does|did|would|can) )?(?:you|we|anyone|anybody|any of you|someone|somebody)(?: (?:all|guys|here|else|happen to|still|actually))* (?:know|remember|recall)\b|^ (?:can|could|would) (?:anyone|anybody|any of you|someone|somebody) (?:please )?(?:tell|remind) (?:me|us)\b|^ any idea\b|^ remind (?:me|us)\b/
+
+/**
+ * For the raised hand (src/brain/hand.ts): what the line says after a question it puts to the room, '' when it ends on it,
+ * or null when it puts none. Not one said to someone by name, nor about whoever is there or how the meeting runs ("Can you
+ * hear me?", "Shall we start?", "Who's next?"), nor a tag ("..., right?"). It never decides that a line is for the
+ * assistant: it says only that somebody may be glad of an answer.
+ */
+export function questionToTheRoom(text: string): string | null {
+  const sentences = sentencesOf(wordsOf(text, nameSets(identity)))
+  if (sentences.some(s => s.some(w => w.name))) return null
+  const at = sentences.findLastIndex(sentence => {
+    const said = sentence.slice(opening(sentence).end)
+    if (asksForAFact(said)) return true
+    // "We ship in May, so when does the pilot start?": its last clause.
+    const comma = said.findLastIndex((w, i) => i < said.length - 1 && /[,;:—–]/.test(w.after))
+    const clause = said.slice(comma + 1)
+    return comma >= 0 && !forSomeoneElse(said, false) && asksForAFact(clause.slice(opening(clause).end))
+  })
+  return at < 0 ? null : sentences.slice(at + 1).flat().map(w => w.raw + w.after).join('').trim()
+}
+
+function asksForAFact(all: Word[]): boolean {
+  // "What's the launch date, guys?", "Folks, what's the launch date?": the room, called.
+  let said = all.length > 3 && ROOM.has(all.at(-1)!.text) && /,/.test(all.at(-2)!.after) ? [...all.slice(0, -2), { ...all.at(-2)!, after: all.at(-1)!.after }] : all
+  if (ROOM.has(said[0]?.text) && /^\s*,/.test(said[0].after)) said = said.slice(1)
+  if (said.length < 3) return false
+  const line = textOf(said.slice(0, 40))
+  const [first, second] = said.map(w => w.text)
+  if (forSomeoneElse(said, false) || TAG.test(line) || PLEASANTRY.test(line)) return false
+  if (KNOWS.test(line)) return true
+  if (!endsOnMark(said) || ROOM_QUESTION.test(line) || TO_THE_ROOM.test(line)) return false
+  if (said.some(w => YOU.has(w.text) || ROOM.has(w.text))) return false
+  // "Can we move on?", "Should I share my screen?", "Am I on mute?". Not "do we have a date?".
+  if ((MODALS.has(first) && (second === 'we' || second === 'i')) || first === 'am') return false
+  return startsQuestion(said) || AUXILIARIES.has(first) || MODALS.has(first) || said.some(w => QUESTION_WORDS.has(w.text))
+}
+
 /** True when Alex's reply ended by handing the turn back: its last character is a question mark. */
 export function endsOnQuestion(text: string): boolean {
   return text.replace(/["'’”)\]\s]+$/, '').endsWith('?')

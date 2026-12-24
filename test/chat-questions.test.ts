@@ -408,7 +408,7 @@ test('CHAT_QUESTIONS is off unless 1 or true, with a warning for anything else',
 
 // --- The server --------------------------------------------------------------------------------------------------------
 
-async function serve(t: TestContext, over: { chatQuestions?: boolean; speakerProbe?: boolean }) {
+async function serve(t: TestContext, over: { chatQuestions?: boolean; raiseHand?: boolean; speakerProbe?: boolean }) {
   const dataDir = fs.mkdtempSync(path.join('/tmp', 'av-cq-'))
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
   const localToken = ensureLocalToken(dataDir)
@@ -474,4 +474,13 @@ test('off, or in a test meeting with the speaker probe, nothing of the chat is a
   const probe = await serve(t, { chatQuestions: true, speakerProbe: true })
   assert.equal(await probe.join({ speaker_probe: true }), 200)
   assert.equal(probe.plans[0].chat, undefined)
+})
+
+test('RAISE_HAND: the bot is made with the notice that says so, but not in a test meeting with the speaker probe', async t => {
+  const on = await serve(t, { raiseHand: true })
+  assert.equal(await on.join(), 200)
+  assert.deepEqual([on.plans[0].hand, on.plans[0].eventsUrl], [true, undefined])
+  const probe = await serve(t, { raiseHand: true, speakerProbe: true })
+  assert.equal(await probe.join({ speaker_probe: true }), 200)
+  assert.equal(probe.plans[0].hand, undefined)
 })

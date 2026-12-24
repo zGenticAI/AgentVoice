@@ -8,11 +8,12 @@ import { BriefAdditions, quotedQuestion } from '../brain/additions.ts'
 import type { Brain, BrainEvent, Wanted } from '../brain/brain.ts'
 import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
 import { type Source, linksLeftOut, ownersTexts, withoutLinks } from '../brain/details.ts'
+import { handReply, topicOf } from '../brain/hand.ts'
 import { type Mode, modeRequest } from '../brain/mode.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import type { GaveUp, LineVerdict, SessionAnswer, SessionBridge, ToSession } from '../bridge.ts'
 import {
-  BACK_LINE, CHECKING_LINES, FAILED_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, POSTED_LINE, PROGRESS_LINE, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINE, SOURCE_LINES,
+  BACK_LINE, CHECKING_LINES, FAILED_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, POSTED_LINE, PROGRESS_LINE, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINE, SOURCE_LINES, handPost,
 } from '../consent.ts'
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
@@ -28,6 +29,7 @@ import { type NarrationTag, Presenter, type PresenterHost, type PresenterSlide, 
 import type { SlideSurface } from '../slides/surface.ts'
 import { type Line, Transcript } from '../transcript.ts'
 import { FluxStream, SAMPLE_RATE, type TurnInfo } from './deepgram.ts'
+import { Hand, type HandHost, type HandRecord, type HandTiming, type Raised, newHandRecord } from './hand.ts'
 import { PAGE_LEAD_MS, Playback } from './playback.ts'
 import { AnswerTimer, type TurnEnd } from './timing.ts'
 import { synthesize } from './tts.ts'
@@ -44,7 +46,7 @@ export interface SessionOptions {
 
 export interface SessionDeps {
   /** Without stillWanted (a test's fake), an answer that took a while is always said. */
-  brain: Pick<Brain, 'respond'> & Partial<Pick<Brain, 'stillWanted'>>
+  brain: Pick<Brain, 'respond'> & Partial<Pick<Brain, 'stillWanted' | 'offer' | 'handAnswered'>>
   bridge: SessionBridge
   brief: () => string
   speak?: typeof synthesize
@@ -90,6 +92,8 @@ export interface SessionDeps {
   speakerNames?: Pick<SpeakerNames, 'nameAt' | 'nameOf' | 'agentAudio' | 'agentStopped' | 'discard'>
   /** How long a question typed in the chat waits for the owner's session before it is told so there (ms). */
   chatCheckingMs?: number
+  /** RAISE_HAND: it raises its hand for a question nobody answers (src/pipeline/hand.ts), with these timings in place of its own. Off without it, and outside English. */
+  raiseHand?: Partial<HandTiming>
   /** How long after a line its name is looked at again, with the events that came late (ms). */
   nameSettleMs?: number
   /**
@@ -283,6 +287,8 @@ interface MeetingRecords {
   chat: ChatBudget
   /** How the meeting wants Alex's answers: aloud unless someone has said otherwise (src/brain/mode.ts). */
   mode: Mode
+  /** When its hand was last raised, and how often nobody wanted it. */
+  hand: HandRecord
 }
 
 /** A question Alex is answering, or was stopped from answering, for the lines that follow straight on (see follows). */
@@ -347,7 +353,7 @@ const meetingRecords = new Map<string, MeetingRecords>()
 function recordsFor(meetingKey: string): MeetingRecords {
   let records = meetingRecords.get(meetingKey)
   if (!records) {
-    records = { sessions: new Set(), files: new Set(), left: null, reported: false, additions: new BriefAdditions(), chat: new ChatBudget(), mode: 'aloud' }
+    records = { sessions: new Set(), files: new Set(), left: null, reported: false, additions: new BriefAdditions(), chat: new ChatBudget(), mode: 'aloud', hand: newHandRecord() }
     meetingRecords.set(meetingKey, records)
     const finished = [...meetingRecords].filter(([, r]) => r.sessions.size === 0).map(([key]) => key)
     for (const key of finished.slice(0, Math.max(0, meetingRecords.size - MEETINGS_KEPT))) meetingRecords.delete(key)
@@ -505,6 +511,8 @@ export class MeetingSession {
   readonly presenter: Presenter | null = null
   // The narration sentence each of Alex's narration lines is, so the presenter hears where the meeting stopped hearing.
   private readonly lineTags = new WeakMap<Line, NarrationTag>()
+  // The raised hand, where RAISE_HAND is on.
+  private readonly hand: Hand | null = null
   // Whether someone is in the middle of a turn now, and since when the room has been quiet (epoch ms): for the
   // presenter, which changes slides and resumes only in a quiet room. Only timings.
   private roomTurnOpen = false
@@ -645,6 +653,8 @@ export class MeetingSession {
       })
     }
 
+    if (deps.raiseHand && !PACK) this.hand = new Hand(this.handHost(), this.records.hand, deps.raiseHand)
+
     this.wire(ws)
     this.control({ type: 'ready', sampleRate: SAMPLE_RATE, rejoin: this.rejoin })
     deps.bridge.notify({ type: 'meeting_started', meeting: opts.meetingKey })
@@ -726,6 +736,7 @@ export class MeetingSession {
     this.dropPause()
     this.watching = false
     this.forgetQuestion()
+    this.hand?.lower('off')
     if (this.playback.paused) this.playback.stop()
     // A consent line cut off is said again, in full, once the page is back.
     if (this.consent === 'saying') this.consent = 'due'
@@ -953,6 +964,16 @@ export class MeetingSession {
     if (isLeaveRequest(text)) return this.leaveAsAsked()
     // Alex can only answer everyone, so it doesn't answer what someone asked it privately.
     if (!m.toEveryone) return
+    // The line in the chat that says its hand is raised can be answered there.
+    const raised = this.hand?.up
+    const told = raised && !modeRequest(text, this.records.mode) ? handReply(text) : null
+    if (raised && (told === 'go' || told === 'not_now' || (told === 'not_now_and' && attention(text) !== 'asked'))) {
+      this.transcript.add(`${this.deps.speakerNames?.nameOf(m.pid) ?? PARTICIPANT_LABEL} ${IN_CHAT}`, text, 'participant')
+      this.hand!.lower(told === 'go' ? 'taken' : 'declined')
+      // Not among the verdicts: those are of what was said.
+      if (told === 'go') void this.answerHand(raised, { at: Date.now(), text, reading: 'hand', outcome: 'answering', duringConsent: false, handed: false })
+      return
+    }
     const wanted = modeRequest(text, this.records.mode)
     if (wanted) {
       // Always done. Its line in the chat counts as an answer to a question typed there, so past that limit it has none.
@@ -1180,15 +1201,18 @@ export class MeetingSession {
         ? 'thinking'
         : left > 0 && mode !== 'quiet'
           ? 'go ahead'
-          : mode === 'quiet'
-            ? 'staying quiet'
-            : mode === 'chat'
-              ? 'answering in the chat'
-              : ''
+          : this.hand?.up
+            ? 'raised hand'
+            : mode === 'quiet'
+              ? 'staying quiet'
+              : mode === 'chat'
+                ? 'answering in the chat'
+                : ''
     if (doing === 'go ahead') this.goAheadTimer = setTimeout(() => this.showDoing(), left + 1).unref()
     if (doing === this.doingShown) return
     this.doingShown = doing
-    this.control({ type: 'doing', state: doing })
+    // The hand says what it is up for, in words of the question alone.
+    this.control({ type: 'doing', state: doing, ...(doing === 'raised hand' && this.hand?.up?.topic ? { topic: this.hand.up.topic } : {}) })
   }
 
   private control(msg: object): void {
@@ -1291,6 +1315,15 @@ export class MeetingSession {
     // So it may be straight after a question, before the answer: not while the owner's session has it, when "that's fine"
     // answers "let me check".
     const straightAfter = talk?.soon === true && talk.question === this.question && !this.withSession()
+    // "Go ahead, Alex", to its raised hand: the question it was raised for is answered as if it had been asked of it.
+    const raised = filler ? null : (this.hand?.up ?? null)
+    const told = raised && handReply(text)
+    if (raised && told === 'go') {
+      this.untaken = null
+      const heard = verdict('hand', 'answering')
+      this.hand!.lower('taken')
+      return this.answerHand(raised, heard, turnEnd)
+    }
     // "Alex, stay quiet", "Alex, answer in the chat" or "Alex, you can talk again": from now on, for everyone. Before
     // "never mind", which "be quiet for now" is one of too.
     const wanted = filler
@@ -1302,6 +1335,12 @@ export class MeetingSession {
       // With a question ("you can talk again. What's the timeline?"), the answer is what says that it talks again.
       this.setMode(wanted.mode, 'said', { talk, confirm: !wanted.asks })
       if (!wanted.asks) return
+    }
+    // "Not now, Alex", or "never mind", and the hand comes down. Not when the line asks something of it as well.
+    if (raised && this.hand!.up && !wanted && (told === 'not_now' || (told === 'not_now_and' && attention(text) !== 'asked') || isCancelRequest(text))) {
+      this.untaken = null
+      verdict('hand', 'lowered_hand')
+      return this.hand!.lower('declined')
     }
     if (isCancelRequest(text) || ((awaiting || straightAfter) && isCancelRequest(`${identity.name}, ${text}`))) {
       this.untaken = null
@@ -1318,7 +1357,10 @@ export class MeetingSession {
     // the reply to Alex's question, as in a meeting without slides.
     const nameless = awaiting && (slidesWindow || window?.kind === 'called')
     const command = filler ? null : (this.presenter?.hear(text, { awaiting: nameless }) ?? null)
-    if (command) return void verdict('slides', 'slide_command', command)
+    if (command) {
+      this.hand?.lower('off')
+      return void verdict('slides', 'slide_command', command)
+    }
     const quiet = this.records.mode === 'quiet'
     const how = wanted?.asks ? 'asked' : attention(text)
     // Said straight after a question Alex has not answered yet: more of it, another one, or talk that stopped the answer.
@@ -1350,8 +1392,10 @@ export class MeetingSession {
       const left = verdict(filler ? 'filler' : how)
       if (!filler && this.withSession()) this.question!.since?.push(text)
       if (!filler) this.untaken = { text, how, at: this.clock(), verdict: left }
+      if (!filler) this.hand?.heard(text, left)
       return
     }
+    this.hand?.lower('off')
     // For Alex, which was asked to stay quiet: the owner finds the question in the minutes.
     if (quiet) {
       this.questions.push(whole ? `${whole.text} ${text}` : text)
@@ -1619,6 +1663,7 @@ export class MeetingSession {
     // The slides hold, until someone says carry on.
     this.presenter?.hold('asked')
     this.detailsWait?.abort()
+    this.hand?.lower('off')
     this.forgetQuestion()
     // A question waiting for the consent line to end is dropped too.
     this.lineCount++
@@ -1904,6 +1949,53 @@ export class MeetingSession {
     }
   }
 
+  /** Someone told Alex, whose hand was raised, to go ahead: it answers the question the hand was raised for. */
+  private answerHand({ question }: Raised, heard: Verdict, turnEnd: TurnEnd = {}): Promise<void> {
+    this.questions.push(question)
+    this.presenter?.hold('question')
+    return this.take({ text: question, last: question, added: 0, inParts: false, verdict: heard, at: this.clock(), signal: null, sound: null, timer: new AnswerTimer(turnEnd) })
+  }
+
+  /** What the raised hand uses of this session (src/pipeline/hand.ts). */
+  private handHost(): HandHost {
+    // Not while it presents, questions about the slides included.
+    const presenting = () => this.presenter !== null && !['ready', 'stopped', 'ended', 'disposed'].includes(this.presenter.current)
+    const stays = () => !this.ended && !this.leaving && !this.deaf && this.attached() && this.turn === null && this.records.mode !== 'quiet' && !presenting()
+    const given = () => ({ brief: this.deps.brief(), additions: this.additions.text(), ...(this.presenter ? { slides: this.presenter.forBrain() } : {}) })
+    return {
+      clock: () => this.clock(),
+      stays,
+      free: () =>
+        stays() &&
+        this.greeting === null &&
+        (this.consent === 'sent' || this.consent === 'heard') &&
+        !this.watching &&
+        !this.playback.paused &&
+        this.playback.playsUntil <= this.clock() &&
+        Date.now() >= this.awaitingUntil,
+      quietMs: () => this.quietMs(),
+      offer: async (question, signal) => {
+        const topic = await this.deps.brain.offer?.({ transcript: this.window(), question, ...given(), signal }).catch(() => null)
+        return typeof topic === 'string' ? topicOf(topic, question) : null
+      },
+      answered: async (question, since, signal) => (await this.deps.brain.handAnswered?.({ question, since: since.slice(-TALKED_ON_LINES), signal }).catch(() => false)) ?? false,
+      raised: topic => {
+        console.log(`[hand] nobody answered a question ${identity.name} has the answer to: its hand is up`)
+        this.showDoing()
+        void this.postTyped(handPost(topic))
+      },
+      lowered: how => {
+        console.log(`[hand] its hand is down: ${how}`)
+        this.showDoing()
+      },
+    }
+  }
+
+  /** How long nobody has been talking (ms), as speech recognition hears it. */
+  private quietMs(): number {
+    return this.roomTurnOpen ? 0 : Math.max(0, Date.now() - this.roomQuietSince)
+  }
+
   /** What the presenter uses of this session (src/slides/presenter.ts). */
   private presenterHost(): PresenterHost {
     return {
@@ -1926,7 +2018,7 @@ export class MeetingSession {
       quiet: () => this.records.mode === 'quiet',
       interrupt: () => this.interrupt(),
       playing: () => this.playback.paused || this.playback.playsUntil > this.clock(),
-      quietMs: () => (this.roomTurnOpen ? 0 : Math.max(0, Date.now() - this.roomQuietSince)),
+      quietMs: () => this.quietMs(),
       attached: () => this.attached(),
       busy: () => this.turn !== null,
       lineLeftMs: () => this.playback.lineLeft(),
@@ -2282,6 +2374,7 @@ export class MeetingSession {
     // No pause or resume goes to the page after this: the clear below ends a pause, and the goodbye is never paused.
     this.watching = false
     this.dropPause()
+    this.hand?.lower('off')
     this.forgetQuestion()
     // Nor is a turn ended for a page that is away: nothing more is transcribed.
     if (this.holdTimer) clearTimeout(this.holdTimer)
@@ -2382,6 +2475,7 @@ export class MeetingSession {
     this.presenter?.dispose()
     // why_not_answered is for a live meeting only.
     this.verdicts.clear()
+    this.hand?.lower('off')
     this.stopWaiting()
     // Nothing more goes to the page, a resume included.
     if (this.goAheadTimer) clearTimeout(this.goAheadTimer)
