@@ -38,6 +38,22 @@ test("waiting on purpose, the owner's session and a turn ended by timeout each s
   )
 })
 
+test('an answer that came in parts says when the first and the last came', () => {
+  let now = 0
+  const timer = new AnswerTimer(undefined, () => now)
+  for (now of [9000, 12_500, 18_200]) {
+    timer.part()
+    if (now === 9000) timer.mark('session_sound')
+  }
+  assert.match(timer.line('session_answered'), /the owner's session answered at 9\.00 s, heard from 9\.00 s, the last of its 3 parts came at 18\.20 s$/)
+  // A look at a later part is no wait for the answer: only one before the first is told.
+  timer.mark('looked')
+  assert.doesNotMatch(timer.line('session_answered'), /still wanted/)
+  const whole = new AnswerTimer(undefined, () => 5000)
+  whole.part()
+  assert.doesNotMatch(whole.line('session_answered'), /parts/)
+})
+
 test('a question that never got a sound says so, and only a plain word from speech recognition is logged', () => {
   assert.equal(timed([['started', 0]], { trigger: 'What about the budget?' }).line('failed'), 'failed: no sound')
 })

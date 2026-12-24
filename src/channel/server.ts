@@ -388,13 +388,18 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
       description:
         `Answer a meeting question. "spoken" is read aloud by ${NAME}; "detail" is posted in the meeting chat. Neither may hold anything get_profile's never_share covers. ` +
         `Says whether ${NAME} will say it: after about 60 seconds it has told the meeting it couldn't reach ${OWNER}'s notes, ` +
-        'and once the meeting has moved on it has stopped waiting; a later answer is only kept for the rest of the meeting.',
+        'and once the meeting has moved on it has stopped waiting; a later answer is only kept for the rest of the meeting. ' +
+        `People hear nothing until the first reply, so when there is more than one sentence to give, send the first sentence alone with "more" true, then the rest.`,
       inputSchema: {
         type: 'object',
         properties: {
           question_id: { type: 'string', description: WORDS.questionId },
           spoken: { type: 'string', description: 'One or two short, plain sentences to say aloud' },
           detail: { type: 'string', description: 'Optional longer text for the meeting chat' },
+          more: {
+            type: 'boolean',
+            description: `true when the rest of the answer follows in another reply with the same question_id: ${NAME} says this part at once, and waits about 20 seconds for the next. Leave it out of the last one.`,
+          },
         },
         required: ['question_id', 'spoken'],
       },
@@ -597,10 +602,13 @@ const REPLY_ACK_MS = 3000
  * What the reply tool says, from the voice service's acknowledgement (null: none came in time). The session
  * must never believe an answer was said when it was not.
  */
-function replyText(r: ToSession | null): string {
+function replyText(r: ToSession | null, more: boolean): string {
   if (r?.type !== 'ack') return `Sent to ${NAME}.`
   // It goes by what the meeting has said meanwhile (whereTo in src/pipeline/session.ts), after this is sent.
-  if (r.ok) return `${NAME} has it and says it next, unless the meeting has moved on: then ${NAME} posts it in the chat, or says nothing if someone has answered already.`
+  if (r.ok) {
+    const next = r.note ? ` ${r.note[0].toUpperCase()}${r.note.slice(1)}.` : more ? ' Send the rest now, with the same question_id.' : ''
+    return `${NAME} has it and says it next, unless the meeting has moved on: then ${NAME} posts it in the chat, or says nothing if someone has answered already.${next}`
+  }
   if (!r.late) return `${NAME} will not say it: ${r.note ?? 'it is not waiting for that answer'}. If it may come up again, add it with add_to_brief.`
   // Only after a timeout did the meeting hear that Alex couldn't reach the owner's notes. A voice service older
   // than the reason sends none, and only timed out.
@@ -608,8 +616,10 @@ function replyText(r: ToSession | null): string {
     r.why === 'stopped'
       ? `Too late: the meeting moved on before the answer came (${NAME} was told never mind, asked something else ` +
         `or asked to leave, or its page went), so ${NAME} will not say it.`
+      : r.why === 'rest'
+      ? `Too late: ${NAME} had stopped waiting for the rest of this answer, so it will not say this part.`
       : `Too late: ${NAME} had already told the meeting it couldn't reach ${OWNER}'s notes, so it will not say it.`
-  if (r.kept) return `${late} It is kept with the meeting's additions, so ${NAME} answers from it if it comes up again.${r.note ? ` ${r.note}` : ''}`
+  if (r.kept) return `${late} It is kept with the meeting's additions, so ${NAME} answers from it if it comes up again.${more ? ' Send the rest too, so that all of it is kept.' : ''}${r.note ? ` ${r.note}` : ''}`
   // Refused because Alex was asked to leave or the meeting is over: add_to_brief would be refused too.
   return `${late} Nothing is kept: ${r.note ?? 'the voice service gave no reason'}.`
 }
@@ -657,8 +667,11 @@ async function callTool(tool: string, args: Record<string, unknown>, signal: Abo
     case 'reply': {
       lastUsedAt = Date.now()
       if (!isLinked()) return text(`The answer could not be delivered. ${unavailable()}`)
-      const answer = { id: str('question_id'), spoken: str('spoken'), detail: str('detail') || undefined }
-      return text(replyText(await request({ type: 'reply', request_id: randomUUID(), ...answer }, REPLY_ACK_MS)))
+      const more = args.more === true
+      // An older service would take the first part for all of the answer.
+      if (more && !(await serviceCan('reply_parts'))) return text('Not sent: this voice service takes an answer in one reply only. Call reply again with all of it, without "more".')
+      const answer = { id: str('question_id'), spoken: str('spoken'), detail: str('detail') || undefined, ...(more ? { more } : {}) }
+      return text(replyText(await request({ type: 'reply', request_id: randomUUID(), ...answer }, REPLY_ACK_MS), more))
     }
     case 'get_transcript': {
       const asked = args.max_chars == null ? NaN : Number(args.max_chars)

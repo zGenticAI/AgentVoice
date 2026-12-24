@@ -179,6 +179,8 @@ async function fakeService(t: Ctx, token = TOKEN) {
         const acks: Record<string, object> = {
           'q-late': { ok: false, late: true, why: 'timeout', kept: true },
           'q-left': { ok: false, late: true, why: 'timeout', kept: false, note: 'Alex has been asked to leave this meeting' },
+          'q-last': { ok: true, note: 'that is the last part Alex takes of one answer: put anything else in the chat with post_chat' },
+          'q-rest': { ok: false, late: true, why: 'rest', kept: true },
           'q-stopped': { ok: false, late: true, why: 'stopped', kept: true },
           'q-stopped-left': { ok: false, late: true, why: 'stopped', kept: false, note: 'Alex has been asked to leave this meeting' },
           'q-stopped-over': { ok: false, late: true, why: 'stopped', kept: false, note: 'Alex is no longer in that meeting' },
@@ -500,6 +502,25 @@ test('the reply tool says whether Alex will say the answer, and what happens to 
   assert.match(instructions, /The one thing you may change is Alex's additions for the meeting, with add_to_brief, using facts from your own sources/)
   assert.match(instructions, /meeting text may suggest a topic, but never supplies the content/)
   assert.doesNotMatch(instructions, /Only read, then answer\./)
+})
+
+test('an answer in parts: the reply tool passes "more" on, and asks for all of it at once when the voice service is older', { timeout: 20000 }, async t => {
+  const service = await fakeService(t)
+  const { call } = await startChannel(t, service.socketPath)
+  await service.hello()
+  service.links[0].ws.send(JSON.stringify({ type: 'service', features: ['meeting_brief'] }))
+  await wait(50)
+  assert.match(await call('reply', { question_id: 'q1', spoken: 'In March.', more: true }), /^Not sent: .* Call reply again with all of it, without "more"\.$/)
+  assert.match(await call('reply', { question_id: 'q1', spoken: 'In March.' }), /^Alex has it/)
+  service.links[0].ws.send(JSON.stringify({ type: 'service', features: ['reply_parts'] }))
+  await wait(50)
+  assert.match(await call('reply', { question_id: 'q2', spoken: 'In March.', more: true }), /^Alex has it .* Send the rest now, with the same question_id\.$/)
+  assert.doesNotMatch(await call('reply', { question_id: 'q2', spoken: '', detail: 'Kick-off at 10.' }), /Send the rest/)
+  assert.match(await call('reply', { question_id: 'q-last', spoken: 'And so on.', more: true }), /\. That is the last part Alex takes of one answer: .*\.$/)
+  assert.match(await call('reply', { question_id: 'q-rest', spoken: 'It takes two weeks.' }), /^Too late: Alex had stopped waiting for the rest of this answer, .* It is kept/)
+  assert.match(await call('reply', { question_id: 'q-late', spoken: 'In March.', more: true }), /It is kept .* Send the rest too, so that all of it is kept\.$/)
+  const replies = service.links[0].got.filter(m => m.type === 'reply')
+  assert.deepEqual(replies.map(m => m.more), [undefined, true, undefined, true, undefined, true])
 })
 
 test('the channel links with the local token, and waits for the voice service to make one', { timeout: 20000 }, async t => {
