@@ -44,6 +44,16 @@ And how it answers from then on ([Quiet, or in the chat](in-a-meeting.md#quiet-o
 | Portuguese | "Alex, fique em silêncio" | "Alex, responda no chat" | "Alex, pode voltar a falar" |
 | Italian | "Alex, resta in silenzio" | "Alex, rispondi in chat" | "Alex, puoi parlare di nuovo" |
 
+And jokes ([Hellos and jokes](in-a-meeting.md#hellos-and-jokes)); a hello or a goodbye by name gets one back in these languages too:
+
+| | No jokes | Joke again |
+|---|---|---|
+| Spanish | "Alex, sin bromas" | "Alex, puedes volver a bromear" |
+| French | "Alex, pas de blagues" | "Alex, vous pouvez plaisanter à nouveau" |
+| German | "Alex, keine Witze" | "Alex, du darfst wieder scherzen" |
+| Portuguese | "Alex, sem piadas" | "Alex, pode brincar de novo" |
+| Italian | "Alex, niente battute" | "Alex, puoi scherzare di nuovo" |
+
 The rules for English know its grammar. The rules for the others know where the name stands and a list of words that start a question or a request, so they miss more:
 
 - **Say the name first, or last after a pause:** "Alex, ¿...?" or "¿Qué opinas, Alex?". With no pause after the name, a line that doesn't start with a word they know is taken as talk about Alex, and gets no answer.

@@ -5,7 +5,7 @@ Everything the assistant says about you, and everything it, your coding session 
 Installed from npm, each `npm run <command> -- …` on this page is `agentvoice <command> …` (a file you name in it is found from the folder you run it in), and `.env` and `data/` are in your AgentVoice folder: `~/.agentvoice/.env` and `~/.agentvoice/data/`.
 
 **`.env`: short values that go into sentences.**
-- `OWNER_NAME` (required): your name as the assistant says it. "Hello, I'm Alex, Sam's AI assistant. ... I can't agree to anything for Sam.", "Let me check that with Sam's notes.", the participant list ("Alex (Sam's AI assistant)") and the chat notice ("afterwards I send Sam a summary to keep"). There is no default: the service and the channel refuse to start without it, so no install ever introduces itself as someone else's assistant. The wording never uses a pronoun for you, so none needs setting.
+- `OWNER_NAME` (required): your name as the assistant says it. "Hi everyone, I'm Alex, Sam's AI assistant. ... I can't agree to anything for Sam.", "Let me check that with Sam's notes.", the participant list ("Alex (Sam's AI assistant)") and the chat notice ("afterwards I send Sam a summary to keep"). There is no default: the service and the channel refuse to start without it, so no install ever introduces itself as someone else's assistant. The wording never uses a pronoun for you, so none needs setting.
 - `OWNER_FULL_NAME` (optional, `OWNER_NAME` unless set): in the assistant's rules ("You are Alex, Sam Rivera's AI assistant") and the minutes ("the minutes of a meeting for Sam Rivera").
 - `COMPANY_NAME` (optional): in the assistant's rules ("Sam works at Acme." when the profile has no About, and "a question about Acme or Sam's work"), as a word Deepgram listens out for, and as a plain-text label on the bot page. Every sentence that would use it is left out when it is unset. It is never in the consent line, the chat notice or the minutes.
 
@@ -24,6 +24,17 @@ Each is one line of letters, spaces, apostrophes, hyphens and dots, at most 60 c
 Any other `## ` heading is ignored, with a warning at start-up, so a misspelt one is not silently lost; HTML comments are left out, so the example's notes can stay. The service builds the spoken answers' rules from the profile when it starts, so restart it after changing About, Hand to the session or Never share; `get_profile` reads the file again at every call. The spoken answers never see the knowledge sources or Never open: they come only from the brief and what your session added. They do get Never share, as rules that win over both: a question it covers is declined, and passed to you, even when the brief holds the answer. The rules are the model's to follow, not a filter, so keep what must never come out of the brief as well. Never share and Never open add to the agent's own rules (see [The meeting assistant](claude-code.md#the-meeting-assistant)), and can't loosen them.
 
 `npm run check` prints your settings, the profile sections it found, the consent line and the chat notice, with and without slides, and the opening lines of the assistant's rules as a meeting will get them: read them before a meeting does.
+
+### The voice
+
+`ELEVENLABS_VOICE_ID` chooses the voice. Two more settings in `.env` change how it speaks, once you restart the service:
+
+- `VOICE_SPEED`: 0.7 (slow) to 1.2 (fast). 1 is the voice's usual pace.
+- `VOICE_STABILITY`: 0 to 1. Lower is livelier, higher is more even.
+
+With one of them set, ElevenLabs may use its own defaults for the rest, rather than what you saved for the voice in your account, so listen to it before a meeting does. A value outside the range is ignored, with a warning in the log.
+
+### The consent line
 
 The consent wording (`src/consent.ts`) is fixed apart from the names in it: it says the assistant is an AI, that it is transcribing, that it can agree to nothing, and how to make it leave. A meeting with slides has a consent line and a chat notice of its own, which also say it has slides to present: the consent line says how to start them, and the chat notice how to pause them. Whoever runs the assistant is responsible for it being right under the recording and consent rules where they and the people they meet are.
 

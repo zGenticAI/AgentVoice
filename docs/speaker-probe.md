@@ -62,7 +62,7 @@ Every turn starts with the speaker's code word as its first word. Never say "Ale
 
 One meeting of 15 to 18 minutes on each platform (Zoom, Google Meet, and Microsoft Teams with a business tenant), and a second one on another day or network if you can: whether a timing stays put from one meeting to the next needs two.
 0. Before the bot: Alpha and Bravo are in the meeting. Bravo stays muted and silent. Note "2 present before the bot".
-1. Send the bot: `npm run join -- "<link>" --speaker-probe`, and admit it. Everyone stays silent through the whole consent line, about 17 s: this shows whether the bot's own participant fires speech_on while it talks.
+1. Send the bot: `npm run join -- "<link>" --speaker-probe`, and admit it. Everyone stays silent through the whole consent line, about 15 s: this shows whether the bot's own participant fires speech_on while it talks.
 2. Charlie joins late. Echo dials in. Wait 10 s.
 3. Single turns, one at a time, with at least 2 s of silence between them: Alpha, Bravo, Charlie, Echo, Foxtrot's first person, Foxtrot's second. Each says 3 short and 3 long turns: 36 turns.
 4. Quick handovers, 10 pairs: the second speaker starts within half a second of the first stopping (Alpha then Bravo, Bravo then Charlie, Charlie then Echo, Echo then Foxtrot, and so on), each a long turn. This tests a late speech_off, as on Meet and Teams.

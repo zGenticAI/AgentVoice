@@ -202,7 +202,7 @@ test('all of it in the chat: Alex says so once it is there, or says the details 
   const off = setup(t, [DETAILS], { sendChat: () => Promise.reject(new Error('Recall 400')) })
   off.says('Alex, can you put the budget in the chat?')
   await until(() => off.log.length === 1)
-  assert.match(off.log[0], /^say: - Total: 40,250/)
+  assert.match(off.log[0], /^say: Total: 40,250/)
 })
 
 test('asked to answer in the chat: the answer and its details are one message', async t => {

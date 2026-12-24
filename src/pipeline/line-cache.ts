@@ -5,7 +5,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { TTS_MODEL, synthesize } from './tts.ts'
+import { config } from '../config.ts'
+import { type Speak, TTS_MODEL, speakLive } from './tts.ts'
 
 // The page plays 16 kHz mono PCM16: 32,000 bytes a second.
 const BYTES_PER_SECOND = 32_000
@@ -16,16 +17,14 @@ const LEAD_MS = 1_000
 // warm() leaves a line ElevenLabs has not finished in this long to stream live (ms).
 const WARM_TIMEOUT_MS = 30_000
 
-type Synth = (text: string, signal?: AbortSignal) => AsyncGenerator<Buffer>
-
 export interface LineCacheOptions {
   /** The folder the audio files go in (data/tts-cache). */
   dir: string
   /** The only texts ever kept: Alex's fixed lines. Anything else streams live and is never kept. */
   lines: readonly string[]
   /** Makes a line's audio (ElevenLabs, unless a test passes a fake). */
-  synth?: Synth
-  /** What the audio depends on besides the words: the voice, model and format. A new voice gives new files. */
+  synth?: Speak
+  /** What the audio depends on besides the words: the voice, its settings, the model and the format. A new voice gives new files. */
   voiceKey?: string
   /**
    * The clock (ms), so tests can check the pacing without waiting. By default one that only goes
@@ -48,9 +47,10 @@ export interface WarmResult {
   removed: number
 }
 
-/** The voice, model and format Alex's audio is made with, as .env sets them. */
-export function defaultVoiceKey(): string {
-  return `${process.env.ELEVENLABS_VOICE_ID?.trim() ?? ''}|${TTS_MODEL}|pcm_16000`
+/** The voice, model and format Alex's audio is made with, as .env sets them, and the voice's settings where .env has any. */
+export function defaultVoiceKey(voice = config.voice): string {
+  const settings = Object.entries(voice).map(([name, value]) => `|${name}=${value}`).join('')
+  return `${process.env.ELEVENLABS_VOICE_ID?.trim() ?? ''}|${TTS_MODEL}|pcm_16000${settings}`
 }
 
 /** Waits ms, or until the signal aborts, whichever is first. */
@@ -73,7 +73,7 @@ const playable = (audio: Buffer) => audio.length > 0 && audio.length % 2 === 0
 export class LineCache {
   private readonly dir: string
   private readonly lines: ReadonlySet<string>
-  private readonly synth: Synth
+  private readonly synth: Speak
   private readonly voiceKey: string
   private readonly now: () => number
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -82,22 +82,22 @@ export class LineCache {
   constructor(opts: LineCacheOptions) {
     this.dir = opts.dir
     this.lines = new Set(opts.lines)
-    this.synth = opts.synth ?? synthesize
+    this.synth = opts.synth ?? speakLive
     this.voiceKey = opts.voiceKey ?? defaultVoiceKey()
     this.now = opts.now ?? (() => performance.now())
     this.sleep = opts.sleep ?? wait
   }
 
   /**
-   * Speaks a line, as synthesize does (pass it as the session's speak). A fixed line comes from memory
+   * Speaks a line, as speakLive does (pass it as the session's speak). A fixed line comes from memory
    * or disk; one not made yet streams live and is kept once it has streamed in full. Anything else
-   * streams live and is never kept.
+   * streams live and is never kept. previous goes with those alone: a fixed line sounds the same whatever came before it.
    */
-  readonly speak = (text: string, signal?: AbortSignal): AsyncGenerator<Buffer> => this.play(text, signal)
+  readonly speak: Speak = (text, signal, previous) => this.play(text, signal, previous)
 
-  private async *play(text: string, signal?: AbortSignal): AsyncGenerator<Buffer> {
+  private async *play(text: string, signal?: AbortSignal, previous?: string): AsyncGenerator<Buffer> {
     if (!this.lines.has(text)) {
-      yield* this.synth(text, signal)
+      yield* this.synth(text, signal, previous)
       return
     }
     const audio = await this.load(text)

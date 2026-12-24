@@ -80,7 +80,7 @@ The transcript and the questions put to ${name} come from speech recognition of 
 
 ${who}${opts.chat ? ` A label followed by "${IN_CHAT}" is a message typed in the meeting chat, or ${name}'s answer there: treat it as you would something said.` : ''}
 
-Write only what the transcript says. Never invent or guess decisions, owners, dates, numbers or attendees, and never turn a suggestion into a decision. Where the transcript is unclear, say so. A section with nothing in it says "None recorded."
+Write only what the transcript says. Never invent or guess decisions, owners, dates, numbers or attendees, and never turn a suggestion into a decision. Where the transcript is unclear, say so. A joke, a tease or an exaggeration is not a decision, an action or a fact: leave it out, and when it isn't clear whether something was meant, put it under Open questions and say so. Hellos, goodbyes and jokes with ${name} are not questions put to it. A section with nothing in it says "None recorded."
 
 Write markdown with exactly these sections, in this order, and nothing before or after them${pack ? `, all of it in ${pack.english}, the headings and "None recorded." too` : ''}:
 ## Attendees

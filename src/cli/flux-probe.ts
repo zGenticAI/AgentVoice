@@ -50,7 +50,7 @@ try {
     secrets,
     voice: Boolean(env('ELEVENLABS_API_KEY') && env('ELEVENLABS_VOICE_ID')),
     name: identity.name,
-    speak: (text, model) => synthesize(text, undefined, model, { language: 'en' }),
+    speak: (text, model) => synthesize(text, undefined, model, { language: 'en', voice: {} }),
     ask: async prompt => {
       const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
       try {

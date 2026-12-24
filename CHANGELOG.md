@@ -13,12 +13,19 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - Longer answers from your coding session start sooner. The session now sends the first sentence as soon as it knows it, and Alex says it while the session writes the rest; details go to the chat last ([Answers in parts](docs/claude-code.md#answers-in-parts)). It works with Claude Code, Codex and OpenCode, and the `[timing]` log line shows when the first and the last part came. In a trial with Claude Code and a few short notes, that was about a second for an answer with details, and nothing for one sentence. The time the session takes to look things up stays the same.
 - Alex sounds more like a colleague. Its answers start with the point, in everyday words, tie in with what was just said, and don't all begin the same way; the rules on what it may say, promise or share are as strict as before. "One moment." and "Still checking" each have two more ways of being said, in all six languages.
 - Alex knows who asked, where you have turned names on with `SPEAKER_NAMES`. Someone else's talk straight after a question is no longer read into it, a question Alex asks back waits for the person it asked, and Alex sometimes uses their first name. When it isn't clear who spoke, nothing changes ([What Alex does with it](docs/speaker-names.md#what-alex-does-with-it)). Not tried in a real meeting yet.
+- Alex joins in with a shorter, friendlier line. It greets everyone, still says that it is an AI, that it is transcribing, that it can agree to nothing and how to make it leave, and no longer says that it speaks only when asked, since it now returns a hello.
+- Alex says hello and goodbye back. "Hi, Alex." gets "Hi there." and "Bye, Alex." gets "Bye, take care.", at once, and at most once each in two minutes ([Hellos and jokes](docs/in-a-meeting.md#hellos-and-jokes)).
+- Alex can take a joke. When someone teases it by name ("Alex, you're hired!"), it may say one light line back, about itself and nobody else. It never starts a joke, and stays plain when the talk is serious. Anyone can say "Alex, no jokes". For a meeting with customers, put the line "Humour: off" in its brief; `HUMOUR=0` turns it off everywhere. A joke is never put in the minutes as a decision or an action.
+- Alex's voice carries on from one sentence to the next, since ElevenLabs is now told what Alex said just before. `VOICE_SPEED` and `VOICE_STABILITY` set how fast and how evenly it speaks ([The voice](docs/make-it-yours.md#the-voice)).
+- Alex says numbers and dates as people do, in shorter sentences, and no longer reads out stars, links or emoji that slip into an answer.
 
 ### What you need to do
 
+- **Read the new consent line** before a meeting hears it: `npm run check` prints it. You are responsible for it being right under the recording and consent rules where you and the people you meet are.
+- **For customer meetings:** put the line `Humour: off` in the brief if you want no jokes there.
 - **For answers in parts:** restart the service and your coding session. Installed from npm, run `agentvoice setup <client>` again in each session folder first, and from a clone, `scripts/install-opencode.sh` if you use OpenCode. Until then, answers come whole, as before.
 - **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'` and `'answering in the chat'`, and for `'raised hand'` if you turn that on, or the page shows those words as they are.
-- **Meetings in another language:** the chat notice, two chat messages, six spoken lines and the five source lines are new. Have someone who speaks the language read them: `npm run check` prints them.
+- **Meetings in another language:** the chat notice, two chat messages, nine spoken lines and the five source lines are new, and the consent line is shorter. Have someone who speaks the language read them: `npm run check` prints them.
 
 ### Fixed
 

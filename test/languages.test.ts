@@ -267,7 +267,7 @@ test('a process set to Spanish uses all of it', () => {
     }))`
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, OWNER_NAME: 'Sam', AGENT_NAME: 'Alex', AGENT_NAME_VARIANTS: '', AGENT_NAME_MISHEARD: '', AGENT_BOT_NAME: '', ALEX_BOT_NAME: '', COMPANY_NAME: '', SLIDES_PLATFORMS: '', MEETING_LANGUAGE: 'es' }
   const got = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: ROOT, env: env as NodeJS.ProcessEnv, encoding: 'utf8' }))
-  assert.match(got.join, /^Hola, soy Alex, asistente de IA de Sam\./)
+  assert.match(got.join, /^Hola a todos, soy Alex, asistente de IA de Sam\./)
   assert.deepEqual([got.how, got.leave, got.own, got.typed, got.errors], ['asked', true, true, true, []])
   assert.match(got.url, /flux-general-multi.*language_hint=es&language_hint=en/)
   assert.match(got.limit, /^He llegado al límite/)

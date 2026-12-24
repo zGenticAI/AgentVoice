@@ -16,7 +16,7 @@ import { agentvoiceCommand } from '../setup/node-path.ts'
 import { cloneFileWarnings } from '../local-token.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
-import { BACK_LINE, IN_CHAT_POST, JOIN_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
+import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
@@ -165,7 +165,7 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 if (!owned.errors.length && !named.errors.length) {
   const chat = config.chatQuestions
   const hand = config.raiseHand
-  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails }).split('\n')
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails, humour: config.humour }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
   console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat, hand })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
@@ -219,6 +219,7 @@ console.log(`  Meeting language: ${PACK ? `${PACK.english}, and English` : 'Engl
 if (PACK) {
   console.log(`  Asked to stay quiet, to answer in the chat, and to talk again: ${[QUIET_POST, IN_CHAT_POST, BACK_LINE].join(' | ')}`)
   console.log(`  While it takes a moment, and while your session looks something up: ${[...SLOW_LINES, ...PROGRESS_LINES].join(' | ')}`)
+  console.log(`  Said back to a hello, a goodbye and "no jokes": ${[HELLO_LINE, GOODBYE_LINE, NO_JOKES_LINE].join(' | ')}`)
   console.log(`  Under details in the chat, and said when all of an answer went there: ${[...Object.values(SOURCE_LINES), POSTED_LINE].join(' | ')}`)
   console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line, the chat notice and these lines before you use them.`)
 }
@@ -228,6 +229,11 @@ console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered
 console.log(`  Raised hand: ${config.raiseHand ? 'for a question nobody answers, when your brief has the answer' : 'never'} (RAISE_HAND)`)
 // The figures, links and source of an answer said aloud: in the chat unless CHAT_DETAILS is off.
 console.log(`  Details of an answer: ${config.chatDetails ? 'posted in the meeting chat when they are better read than heard' : 'not posted'} (CHAT_DETAILS)`)
+// A light word back to a joke: unless HUMOUR is off.
+console.log(`  Jokes: ${config.humour ? 'answered in a few words, unless a meeting\'s brief says "Humour: off"' : 'never answered with one'} (HUMOUR)`)
+// The voice's own settings, unless VOICE_SPEED or VOICE_STABILITY is set.
+const voice = [config.voice.speed === undefined ? '' : `speed ${config.voice.speed} (VOICE_SPEED)`, config.voice.stability === undefined ? '' : `stability ${config.voice.stability} (VOICE_STABILITY)`].filter(Boolean)
+console.log(`  Voice: ${voice.join(', ') || 'as it is set in your ElevenLabs account (VOICE_SPEED, VOICE_STABILITY)'}`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.
 if (PACK) console.log('  Slides: presenting is in English only, so it is off (MEETING_LANGUAGE)')
 else console.log(

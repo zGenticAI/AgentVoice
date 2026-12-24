@@ -7,14 +7,18 @@ import WebSocket from 'ws'
 import { BriefAdditions, quotedQuestion } from '../brain/additions.ts'
 import type { Brain, BrainEvent, Wanted } from '../brain/brain.ts'
 import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
+import { COURTESY_GAP_MS, courtesy } from '../brain/courtesy.ts'
 import { type Source, linksLeftOut, ownersTexts, withoutLinks } from '../brain/details.ts'
 import { handReply, topicOf } from '../brain/hand.ts'
+import { type LightRecord, jokesRequest, lightLine, mayBeLight, plainByBrief } from '../brain/humour.ts'
 import { type Mode, modeRequest } from '../brain/mode.ts'
+import { spoken } from '../brain/spoken.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import { type GaveUp, type LineVerdict, type SessionAnswer, type SessionBridge, type ToSession, wholeAnswer } from '../bridge.ts'
 import {
-  BACK_LINE, CHECKING_LINES, FAILED_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, handPost,
+  BACK_LINE, CHECKING_LINES, FAILED_LINE, GOODBYE_LINE, HELLO_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, NO_JOKES_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, handPost,
 } from '../consent.ts'
+import { config } from '../config.ts'
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
 import { sameSecret } from '../network.ts'
@@ -32,7 +36,7 @@ import { FluxStream, SAMPLE_RATE, type TurnInfo } from './deepgram.ts'
 import { Hand, type HandHost, type HandRecord, type HandTiming, type Raised, newHandRecord } from './hand.ts'
 import { PAGE_LEAD_MS, Playback } from './playback.ts'
 import { AnswerTimer, type TurnEnd } from './timing.ts'
-import { synthesize } from './tts.ts'
+import { PREVIOUS_CHARS, type Speak, speakLive } from './tts.ts'
 import { type Outcome, type Reading, type Verdict, Verdicts } from './verdicts.ts'
 
 export interface SessionOptions {
@@ -46,10 +50,10 @@ export interface SessionOptions {
 
 export interface SessionDeps {
   /** Without stillWanted (a test's fake), an answer that took a while is always said. */
-  brain: Pick<Brain, 'respond'> & Partial<Pick<Brain, 'stillWanted' | 'offer' | 'handAnswered'>>
+  brain: Pick<Brain, 'respond'> & Partial<Pick<Brain, 'stillWanted' | 'offer' | 'handAnswered' | 'lightReply'>>
   bridge: SessionBridge
   brief: () => string
-  speak?: typeof synthesize
+  speak?: Speak
   flux?: () => Flux
   /** The Recall calls a bot session makes (the real ones unless a test passes fakes; without botLeftCall, no probe). */
   recall?: Pick<typeof recall, 'sendChat' | 'leaveCall' | 'deleteMedia' | 'howBotEnded'> & Partial<Pick<typeof recall, 'botLeftCall'>>
@@ -94,6 +98,8 @@ export interface SessionDeps {
   chatCheckingMs?: number
   /** RAISE_HAND: it raises its hand for a question nobody answers (src/pipeline/hand.ts), with these timings in place of its own. Off without it, and outside English. */
   raiseHand?: Partial<HandTiming>
+  /** Whether it may take a joke, where neither the brief nor the meeting says otherwise (HUMOUR, unless a test says). */
+  humour?: boolean
   /** How long after a line its name is looked at again, with the events that came late (ms). */
   nameSettleMs?: number
   /**
@@ -297,6 +303,11 @@ interface MeetingRecords {
   mode: Mode
   /** When its hand was last raised, and how often nobody wanted it. */
   hand: HandRecord
+  /** When it last answered a hello and a goodbye (by the clock). */
+  courtesies: { hello: number; goodbye: number }
+  /** Whether it may joke, as far as the people in it have said ("Alex, no jokes"), and the light lines it has had. */
+  jokes: boolean
+  light: LightRecord
 }
 
 /** One line someone said, and where in the meeting's audio, by which the platform's word of who was speaking names them. */
@@ -375,13 +386,16 @@ const withoutSources = (text: string) => text.replace(SOURCE_SAID, '').trim()
 /** How often it looks whether the page has played an answer, before its details are posted (ms). */
 const HEARD_CHECK_MS = 50
 
+/** How much of the meeting Claude sees to tell a joke from a serious moment (characters). */
+const LIGHT_CONTEXT_CHARS = 2000
+
 const MEETINGS_KEPT = 100
 const meetingRecords = new Map<string, MeetingRecords>()
 
 function recordsFor(meetingKey: string): MeetingRecords {
   let records = meetingRecords.get(meetingKey)
   if (!records) {
-    records = { sessions: new Set(), files: new Set(), left: null, reported: false, additions: new BriefAdditions(), chat: new ChatBudget(), mode: 'aloud', hand: newHandRecord() }
+    records = { sessions: new Set(), files: new Set(), left: null, reported: false, additions: new BriefAdditions(), chat: new ChatBudget(), mode: 'aloud', hand: newHandRecord(), courtesies: { hello: -Infinity, goodbye: -Infinity }, jokes: true, light: { at: -Infinity, count: 0 } }
     meetingRecords.set(meetingKey, records)
     const finished = [...meetingRecords].filter(([, r]) => r.sessions.size === 0).map(([key]) => key)
     for (const key of finished.slice(0, Math.max(0, meetingRecords.size - MEETINGS_KEPT))) meetingRecords.delete(key)
@@ -499,7 +513,7 @@ export class MeetingSession {
   // after the line has all gone out, and "Alex, never mind" must not clear that either.
   private consentPlaysUntil = 0
   // Someone said just "Alex?" (or announced a question) during the consent line: the window it opened would
-  // run out before people could speak (the line takes about 17 s), so it opens again, in full, once the
+  // run out before people could speak (the line takes about 15 s), so it opens again, in full, once the
   // line has played.
   private calledDuringConsent = false
   // Counts the lines that asked Alex something or told it to stop, so a question that waited for the
@@ -552,6 +566,10 @@ export class MeetingSession {
   // presenter, which changes slides and resumes only in a quiet room. Only timings.
   private roomTurnOpen = false
   private roomQuietSince = Date.now()
+  // What Alex has said so far in the turn it is in, for the voice to carry on from (say). Only in memory.
+  private saidInTurn: { signal: AbortSignal; text: string } | null = null
+  // Claude is being asked for a light line back (takeJoke): dropped as soon as anyone says anything else.
+  private joke: AbortController | null = null
   // The question being answered, until the meeting has heard the answer, something else is said to Alex, or it is stopped.
   // Only in memory.
   private question: OpenQuestion | null = null
@@ -1018,6 +1036,12 @@ export class MeetingSession {
       // "Alex, you can talk again. What's the timeline?" is a question too.
       if (!wanted.asks) return
     }
+    const jokes = jokesRequest(text)
+    if (jokes) this.records.jokes = jokes === 'on'
+    if (jokes === 'off') {
+      if (this.records.chat.allows(m.pid)) void this.postTyped(NO_JOKES_LINE)
+      return
+    }
     if (isCancelRequest(text)) {
       this.stopTyping(m.pid)
       return this.cancel()
@@ -1094,26 +1118,27 @@ export class MeetingSession {
    */
   private async typedReply(text: string, signal: AbortSignal, aloud?: { question: OpenQuestion; heard: Verdict }): Promise<string[]> {
     const said: string[] = []
-    const spoken = () => this.cleared(said.join(' '))
+    const written = () => this.cleared(said.join(' '))
     const events = this.deps.brain.respond({
       transcript: this.window(),
       latest: text,
       ...(aloud ? { posted: true, ...(aloud.question.inParts ? { inParts: true } : {}) } : { typed: true }),
       brief: this.deps.brief(),
       additions: this.additions.text(),
+      humour: this.humour(),
       signal,
       ...(this.presenter ? { slides: this.presenter.forBrain() } : {}),
     })
     for await (const event of events) {
       if (signal.aborted) return []
       if (event.kind === 'say') said.push(event.text)
-      else if (event.kind === 'details') return [spoken(), withSource(event)]
+      else if (event.kind === 'details') return [written(), withSource(event)]
       else if (event.kind === 'refused') {
         said.push(REFUSAL_LINE)
         if (aloud) aloud.heard.outcome = 'refused'
       } else if (event.kind === 'ask_session') {
         // Past the limit, the owner finds the question in the minutes, as one no session was there for.
-        if (!aloud && !this.records.chat.allowsHandOff()) return [[spoken(), SESSION_OFFLINE_LINE].join(' ').trim()]
+        if (!aloud && !this.records.chat.allowsHandOff()) return [[written(), SESSION_OFFLINE_LINE].join(' ').trim()]
         const question = { question: event.question, asked_by: `meeting participant${aloud ? '' : ', in the meeting chat'}${ANSWER_IN}`, meeting: this.opts.meetingKey, context: this.handOffContext() }
         let gaveUp: GaveUp | undefined
         const asking = this.deps.bridge.ask(question, undefined, signal, why => (gaveUp = why))
@@ -1128,10 +1153,10 @@ export class MeetingSession {
         const answer = first && (await this.unlessStopped(wholeAnswer(first), signal))
         if (signal.aborted) return []
         if (aloud) aloud.heard.outcome = answer ? 'answered_in_chat' : gaveUp === 'no_taker' ? 'no_taker' : 'no_session_answer'
-        return [[spoken(), answer ? answer.spoken : SESSION_OFFLINE_LINE].join(' ').trim(), answer?.detail?.trim() ?? '']
+        return [[written(), answer ? answer.spoken : SESSION_OFFLINE_LINE].join(' ').trim(), answer?.detail?.trim() ?? '']
       }
     }
-    return [spoken()]
+    return [written()]
   }
 
   /**
@@ -1395,6 +1420,7 @@ export class MeetingSession {
         ...(another ? { another } : {}),
       })
     }
+    if (!filler) this.joke?.abort()
     // The window is for whoever Alex asked, or who called it. What someone else says to the others meanwhile leaves it open.
     // One that a call during the consent line opened is still to come: it opens in full once the line has played.
     const waits = awaiting || (!filler && this.calledDuringConsent)
@@ -1439,6 +1465,22 @@ export class MeetingSession {
       this.untaken = null
       verdict('cancel', 'stopped')
       return this.cancel()
+    }
+    // "Alex, no jokes": from now on, for everyone. "You can joke again" undoes it, and is answered as anything asked of it is.
+    const jokes = filler ? null : jokesRequest(text)
+    if (jokes) this.records.jokes = jokes === 'on'
+    if (jokes === 'off') {
+      this.untaken = null
+      const heard = verdict('jokes', 'no_jokes')
+      if (this.records.mode === 'chat' || this.hand?.up) return void this.postTyped(NO_JOKES_LINE)
+      // An answer it cut off early, or that is still being made, starts again, plain this time. That says it too.
+      const { question } = this
+      const early = question && (question.sound === null ? this.answeringNow() : talk?.cut && talk.soon && talk.question === question)
+      if (question && early && !this.withSession()) {
+        question.verdict.outcome = 'answering'
+        return void this.take({ ...question, at: this.clock(), signal: null, sound: null, slow: false, timer: new AnswerTimer(turnEnd) })
+      }
+      return this.mayChime() ? this.chime(NO_JOKES_LINE, heard) : undefined
     }
     // Words heard while the page is away (said just before it dropped) are kept, but not answered: Alex could not say
     // the answer, and the meeting may have moved on by the time the page is back. With its verdict.
@@ -1494,6 +1536,7 @@ export class MeetingSession {
       if (!filler) this.untaken = { text, span, how, at: this.clock(), verdict: left }
       if (!filler) this.hand?.heard(text, left)
       if (another && another !== 'follow_on') this.lookAgain({ text, span }, left, turnEnd)
+      if (!filler && !another) this.answerLightly(text, how, left)
       return
     }
     // For Alex after all (it goes with the question before it, say): the window is over, as with any line it takes.
@@ -1587,7 +1630,7 @@ export class MeetingSession {
     if (heard.outcome === 'answered') return void this.postOnceHeard(details, signal)
     heard.outcome = 'answered'
     await this.postAnswerTo(question, () => this.postTyped(details))
-    if (!signal.aborted) await this.say(question.sent ? POSTED_LINE : details, signal)
+    if (!signal.aborted) await this.say(question.sent ? POSTED_LINE : spoken(details), signal)
   }
 
   /**
@@ -1630,7 +1673,7 @@ export class MeetingSession {
     await this.postAnswerTo(question, () => this.postParts(reply))
     if (question.sent || signal.aborted) return
     if (heard.outcome === 'answered_in_chat') heard.outcome = heard.handed ? 'session_answered' : 'answered'
-    await this.say(reply.find(Boolean)!, signal)
+    await this.say(spoken(reply.find(Boolean)!), signal)
   }
 
   /** Answers a question, once the consent line is over if it is being said. */
@@ -1800,8 +1843,61 @@ export class MeetingSession {
     setTimeout(look, this.deps.nameSettleMs ?? NAME_SETTLE_MS).unref()
   }
 
+  /** Whether Alex may say a word of its own, such as "Hi there.": only aloud, in a quiet room, with nothing else to say, and never while it presents or its hand is up. */
+  private mayChime(): boolean {
+    return this.records.mode === 'aloud' && !this.roomTurnOpen && !this.hand?.up && this.idle()
+  }
+
+  /** Says one such line, for the line it answers. It opens no window: nothing is asked. */
+  private chime(line: string, heard: Verdict): Promise<void> {
+    return this.runTurn(signal => {
+      this.turnVerdicts.set(signal, heard)
+      return this.say(line, signal)
+    })
+  }
+
+  /** A line that asked Alex nothing: a hello or a goodbye to it gets one back, and a joke may (takeJoke). Anything else gets nothing, as ever. */
+  private answerLightly(text: string, how: Attention, left: Verdict): void {
+    if ((how !== 'nothing_asked' && how !== 'mentioned') || !this.mayChime()) return
+    const kind = courtesy(text)
+    if (kind === 'hello' || kind === 'goodbye') {
+      const { courtesies } = this.records
+      if (this.clock() - courtesies[kind] < COURTESY_GAP_MS) return
+      courtesies[kind] = this.clock()
+      left.outcome = 'greeted'
+      void this.chime(kind === 'hello' ? HELLO_LINE : GOODBYE_LINE, left)
+    } else if (!kind && how === 'nothing_asked') void this.takeJoke(text, left)
+  }
+
+  /** Whether Alex may joke now: the owner's setting and brief, and what the people in the meeting have asked for. */
+  private humour(): boolean {
+    // What the session added may be let go when there is much of it, so this is kept.
+    if (plainByBrief(this.additions.text())) this.records.jokes = false
+    return (this.deps.humour ?? config.humour) && this.records.jokes && !plainByBrief(this.deps.brief())
+  }
+
+  /**
+   * Something said to Alex by name that asks nothing and may be a joke ("Alex, you're hired!"): Claude says whether it is, and
+   * the light line back. Said only if nobody has said anything since: a joke that comes late is worse than none.
+   */
+  private async takeJoke(text: string, left: Verdict): Promise<void> {
+    const { brain } = this.deps
+    const may = () => this.humour() && mayBeLight(this.records.light, this.clock())
+    if (!brain.lightReply || !may()) return
+    const asking = new AbortController()
+    this.joke = asking
+    const reply = await brain.lightReply({ transcript: this.window(LIGHT_CONTEXT_CHARS), line: text, signal: asking.signal }).catch(() => null)
+    if (this.joke === asking) this.joke = null
+    const line = lightLine(reply)
+    if (!line || asking.signal.aborted || !this.mayChime() || !may()) return
+    this.records.light = { at: this.clock(), count: this.records.light.count + 1 }
+    left.outcome = 'light'
+    await this.chime(line, left)
+  }
+
   /** Nothing follows on from the question any more: it was stopped, or its page went. */
   private forgetQuestion(): void {
+    this.joke?.abort()
     this.question = null
     this.untaken = null
     this.talk = null
@@ -1931,6 +2027,7 @@ export class MeetingSession {
       ...(question.inParts ? { inParts: true } : {}),
       brief: this.deps.brief(),
       additions: this.additions.text(),
+      humour: this.humour(),
       timing: { firstWords: () => timer.mark('first_words'), cached: hit => timer.cached(hit) },
       signal,
       ...slides,
@@ -1940,7 +2037,7 @@ export class MeetingSession {
       timer.mark('to_say')
       if (event.kind === 'say') {
         heard.outcome = 'answered'
-        await this.say(event.text, signal)
+        await this.say(spoken(event.text), signal)
       } else if (event.kind === 'details') {
         await this.giveDetails(withSource(event), question, heard, signal)
       } else if (event.kind === 'refused') {
@@ -2043,7 +2140,7 @@ export class MeetingSession {
       // What people say from here on is said after this part, and counts for the next one.
       question.since = []
       try {
-        await this.say(now.spoken, signal)
+        await this.say(spoken(now.spoken), signal)
       } catch (err) {
         // The voice failed, which Alex says. The details, those still to come included, go to the chat all the same, unless
         // it is told to stop, or asked something else, before they come.
@@ -2113,12 +2210,14 @@ export class MeetingSession {
     this.speaking = true
     this.control({ type: 'speaking', on: true })
     const either = stop ? AbortSignal.any([signal, stop]) : signal
+    // "Let me check that" is followed by a wait: the answer after it starts afresh.
+    const previous = !stop && this.saidInTurn?.signal === signal ? this.saidInTurn.text : ''
     // The question this line answers, if any: "One moment." is no answer.
     const question = this.question?.signal === signal && !SLOW_LINES.includes(text) ? this.question : null
     try {
       let skipped = false
       let started = false
-      for await (const chunk of (this.deps.speak ?? synthesize)(text, either)) {
+      for await (const chunk of (this.deps.speak ?? speakLive)(text, either, previous)) {
         if (either.aborted) break
         // An answer never starts over someone who is still talking: they may be finishing the question.
         if (question && !started) {
@@ -2151,6 +2250,7 @@ export class MeetingSession {
         this.alexPlays()
       }
       complete = !either.aborted && !skipped
+      this.saidInTurn = complete && !stop ? { signal, text: `${previous} ${text}`.trim().slice(-PREVIOUS_CHARS) } : null
       return complete
     } finally {
       signal.removeEventListener('abort', stopped)
@@ -2188,21 +2288,12 @@ export class MeetingSession {
 
   /** What the raised hand uses of this session (src/pipeline/hand.ts). */
   private handHost(): HandHost {
-    // Not while it presents, questions about the slides included.
-    const presenting = () => this.presenter !== null && !['ready', 'stopped', 'ended', 'disposed'].includes(this.presenter.current)
-    const stays = () => !this.ended && !this.leaving && !this.deaf && this.attached() && this.turn === null && this.records.mode !== 'quiet' && !presenting()
-    const given = () => ({ brief: this.deps.brief(), additions: this.additions.text(), ...(this.presenter ? { slides: this.presenter.forBrain() } : {}) })
+    const stays = () => this.unoccupied()
+    const given = () => ({ brief: this.deps.brief(), additions: this.additions.text(), humour: this.humour(), ...(this.presenter ? { slides: this.presenter.forBrain() } : {}) })
     return {
       clock: () => this.clock(),
       stays,
-      free: () =>
-        stays() &&
-        this.greeting === null &&
-        (this.consent === 'sent' || this.consent === 'heard') &&
-        !this.watching &&
-        !this.playback.paused &&
-        this.playback.playsUntil <= this.clock() &&
-        Date.now() >= this.awaitingUntil,
+      free: () => this.idle(),
       quietMs: () => this.quietMs(),
       offer: async (question, signal) => {
         const topic = await this.deps.brain.offer?.({ transcript: this.window(), question, ...given(), signal }).catch(() => null)
@@ -2219,6 +2310,25 @@ export class MeetingSession {
         this.showDoing()
       },
     }
+  }
+
+  /** Whether Alex is in the meeting with nothing to answer. Not while it presents, questions about the slides included. */
+  private unoccupied(): boolean {
+    const presenting = this.presenter !== null && !['ready', 'stopped', 'ended', 'disposed'].includes(this.presenter.current)
+    return !this.ended && !this.leaving && !this.deaf && this.attached() && this.turn === null && this.records.mode !== 'quiet' && !presenting
+  }
+
+  /** Unoccupied, with all it has said played, the consent line included, and no reply to wait for. */
+  private idle(): boolean {
+    return (
+      this.unoccupied() &&
+      this.greeting === null &&
+      (this.consent === 'sent' || this.consent === 'heard') &&
+      !this.watching &&
+      !this.playback.paused &&
+      this.playback.playsUntil <= this.clock() &&
+      Date.now() >= this.awaitingUntil
+    )
   }
 
   /** How long nobody has been talking (ms), as speech recognition hears it. */
@@ -2725,6 +2835,7 @@ export class MeetingSession {
     // why_not_answered is for a live meeting only.
     this.verdicts.clear()
     this.hand?.lower('off')
+    this.joke?.abort()
     this.stopWaiting()
     // Nothing more goes to the page, a resume included.
     if (this.goAheadTimer) clearTimeout(this.goAheadTimer)

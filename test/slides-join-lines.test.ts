@@ -64,10 +64,10 @@ test('a meeting with slides changes only the chat notice and the silence timer: 
 test('the consent line and chat notice of a meeting with slides: the approved wording, the AI said, the leave phrase kept', () => {
   assert.equal(
     SLIDES_LINES.join,
-    "Hello, I'm Alex, Sam's AI assistant. I'm transcribing this meeting so I can answer questions when you say my name. " +
+    "Hi everyone, I'm Alex, Sam's AI assistant. I'm transcribing this meeting so I can answer questions when you say my name. " +
       'I also have slides to present for Sam: say "Alex, start the presentation" when you\'re ready. ' +
-      "Otherwise I'll only speak when asked, and I can't agree to anything for Sam. " +
-      'If you\'d like me to leave, say "Alex, please leave", or remove me from the participant list.',
+      "I can't agree to anything for Sam. " +
+      'If you\'d like me to leave, say "Alex, please leave", or remove me from the meeting.',
   )
   assert.equal(
     joinChatMessage(undefined, 30, { slides: true }),
@@ -78,7 +78,8 @@ test('the consent line and chat notice of a meeting with slides: the approved wo
   )
   // Today's wording is untouched.
   assert.equal(joinChatMessage(undefined, 30, {}), joinChatMessage(undefined, 30))
-  assert.ok(JOIN_LINE.includes("I'll only speak when asked"))
+  // Alex answers a hello, so neither line may say that it speaks only when asked.
+  for (const line of [JOIN_LINE, SLIDES_LINES.join]) assert.doesNotMatch(line, /only speak/)
   assert.ok(!JOIN_LINE.includes('slides'))
   // What each teaches is read as it says.
   assert.equal(slideCommand('Alex, start the presentation')?.kind, 'start')
@@ -130,7 +131,7 @@ test('the fixed lines of a meeting with slides: as written, named for another as
   }
   const nova = slidesLines(PRIYA)
   for (const line of slidesFixedLines(nova)) assert.doesNotMatch(line, /Alex|Sam|Acme/, line)
-  assert.match(nova.join, /^Hello, I'm Nova, Priya's AI assistant\. .*say "Nova, start the presentation"/)
+  assert.match(nova.join, /^Hi everyone, I'm Nova, Priya's AI assistant\. .*say "Nova, start the presentation"/)
   assert.equal(nova.waitForOwner, "I'll wait for Priya on that.")
   // The line before the idle stop in questions teaches the phrase that starts the slides, with the name: it is one.
   assert.equal(nova.idleStop, 'I\'ll stop sharing my slides for now. Say "Nova, start the presentation" to bring them back.')
@@ -144,7 +145,7 @@ test('the line cache keeps the slides lines only once presenting is on for a pla
   assert.deepEqual(config.slidesPlatforms, [], 'npm test pins SLIDES_PLATFORMS empty')
   assert.equal(cachedLines(), FIXED_LINES)
   assert.equal(cachedLines([]), FIXED_LINES)
-  assert.equal(FIXED_LINES.length, 16)
+  assert.equal(FIXED_LINES.length, 19)
   assert.deepEqual(cachedLines(['zoom']), [...FIXED_LINES, ...SLIDES_FIXED_LINES])
 })
 

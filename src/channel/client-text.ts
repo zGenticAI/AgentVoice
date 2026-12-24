@@ -55,7 +55,7 @@ export interface ClientWords {
 /** How to answer a question, and what happens to a reply that comes too late: the same in every client. */
 function answering(name: string, owner: string): string {
   return (
-    '"spoken" is read aloud to the meeting: one or two short, plain sentences. Put any longer detail (links, lists, numbers) in "detail", ' +
+    '"spoken" is read aloud to the meeting: one or two short, plain sentences, with numbers and dates as they are said ("four point two million euros"). Put any longer detail (links, lists, numbers) in "detail", ' +
     `which is posted in the meeting chat. When there is more to give than one sentence, send the first one alone with "more" true, and ${name} says it ` +
     `at once; then the rest, in another reply. Reply within about 30 seconds; people are waiting. ${name} waits about 60 seconds for your reply, ` +
     `then tells the meeting it couldn't reach ${owner}'s notes. If the meeting moves on first (${name} is told never mind, ` +
