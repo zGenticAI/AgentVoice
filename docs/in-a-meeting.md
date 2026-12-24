@@ -51,6 +51,19 @@ This has not been tried in a real meeting yet.
 
 Removing Alex from the meeting (from the participant list, or from the waiting room) counts the same as "Alex, please leave": once Recall says the host removed the bot, the transcript and any minutes of the meeting are deleted and no minutes are written. See "How it ended" under [Minutes](minutes-and-data.md#minutes).
 
+## Details in the chat
+
+Alex says a short answer, and posts what is better read than heard in the meeting chat: exact figures, dates, a link, a list. It also does when someone asks ("Alex, can you put that in the chat?"). Most answers need no post.
+
+- **Where it came from** is the last line of the post: "From Sam's brief for this meeting.", "From Sam's notes." (what your session added), "From Sam's slides.", "From what was said in this meeting." or "General knowledge, not from Sam's notes.". Claude picks one of these five and can pick wrongly. The post is a help, not a proof.
+- **Links:** only one that is in your brief, in what your session added, or in the slides. Any other is taken out before it is posted, so nobody in the meeting can have Alex post a link of theirs. The log says how many were left out.
+- **What you never share** is never posted either: the rules are the same as for what it says.
+- **When:** once the answer has been said. Told "never mind" or talked over first, it posts nothing. If all of the answer goes to the chat, Alex says "I've put that in the chat.".
+- **In the record:** the post is in the transcript and the minutes, marked "(in chat)".
+- An answer from your coding session brings its own detail for the chat, as before, with no line added.
+
+`CHAT_DETAILS=0` in `.env` turns it off (restart the service). This has not been tried in a real meeting yet.
+
 ## When the meeting has moved on
 
 A question handed to your coding session can take half a minute, and people go on talking. When the answer comes, Alex waits until nobody is talking. If people have said more than "okay, thanks" meanwhile, Claude reads what they said before Alex speaks:

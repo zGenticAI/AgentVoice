@@ -119,6 +119,17 @@ export function chatQuestionsSetting(raw: string, warn: (message: string) => voi
   return onSetting('CHAT_QUESTIONS', 'questions in the meeting chat are not answered', raw, warn)
 }
 
+/**
+ * CHAT_DETAILS: whether an answer said aloud may put its figures, links and source in the meeting chat (src/brain/details.ts).
+ * On unless it is 0 or false; anything else leaves it on, with a warning.
+ */
+export function chatDetailsSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  const value = raw.trim().toLowerCase()
+  if (value === '0' || value === 'false') return false
+  if (value && value !== '1' && value !== 'true') warn(`[config] CHAT_DETAILS=${raw.trim()} is not 0 or false, so the details of an answer still go to the chat`)
+  return true
+}
+
 function onSetting(name: string, off: string, raw: string, warn: (message: string) => void): boolean {
   const value = raw.trim()
   if (value === '1' || value.toLowerCase() === 'true') return true
@@ -278,6 +289,8 @@ export const config = {
   speakerProbe: speakerProbeSetting(optional('SPEAKER_PROBE')),
   // Whether questions typed in the meeting chat are answered there: not unless set (chatQuestionsSetting).
   chatQuestions: chatQuestionsSetting(optional('CHAT_QUESTIONS')),
+  // Whether an answer said aloud may put its details in the meeting chat: yes unless turned off (chatDetailsSetting).
+  chatDetails: chatDetailsSetting(optional('CHAT_DETAILS')),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
   speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).

@@ -67,7 +67,7 @@ test('with the identity npm test pins, the fixed lines are the approved wording 
   assert.equal(QUIET_POST, 'I\'ll stay quiet. To have me answer again, say "Alex, you can talk again".')
   assert.equal(IN_CHAT_POST, 'I\'ll answer in this chat from now on. To have me answer aloud again, say "Alex, you can talk again".')
   assert.equal(FAILED_LINE, 'Sorry, something went wrong there. You can ask me again.')
-  assert.equal(FIXED_LINES.length, 11)
+  assert.equal(FIXED_LINES.length, 12)
   assert.match(joinChatMessage(), /^Alex \(Sam's AI assistant\) has joined\. .* afterwards I send Sam a summary to keep\. .* To keep me quiet, say "Alex, stay quiet"\. To stop me, say "Alex, please leave" or remove me\.$/)
   for (const line of [...FIXED_LINES, joinChatMessage()]) assert.doesNotMatch(line, PRONOUNS, line)
 })

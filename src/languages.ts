@@ -128,6 +128,11 @@ const es: LanguagePack = {
     back: 'De acuerdo. Vuelvo a responder en voz alta.',
     quiet: `Me quedo en silencio. Para que vuelva a responder, digan "${es.aloudPhrase(name)}".`,
     inChat: `A partir de ahora respondo en este chat. Para que vuelva a responder en voz alta, digan "${es.aloudPhrase(name)}".`,
+    posted: 'Lo he puesto en el chat.',
+    sources: {
+      brief: `Del resumen de ${owner} para esta reunión.`, session: `De las notas de ${owner}.`, slides: `De las diapositivas de ${owner}.`,
+      meeting: 'De lo que se ha dicho en esta reunión.', general: `Conocimiento general, no de las notas de ${owner}.`,
+    },
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} se ha unido: es un asistente de IA. Transcribo esta reunión${o.names ? ', anotando quién dijo qué según los nombres que se ven aquí,' : ''}${o.chat ? ' y leo este chat' : ''} ` +
@@ -200,6 +205,11 @@ const fr: LanguagePack = {
     back: "D'accord. Je réponds de nouveau à voix haute.",
     quiet: `Je reste silencieux. Pour que je réponde de nouveau, dites "${fr.aloudPhrase(name)}".`,
     inChat: `Je réponds désormais dans ce chat. Pour que je réponde de nouveau à voix haute, dites "${fr.aloudPhrase(name)}".`,
+    posted: "Je l'ai mis dans le chat.",
+    sources: {
+      brief: `D'après le brief ${deFr(owner)} pour cette réunion.`, session: `D'après les notes ${deFr(owner)}.`, slides: `D'après les diapositives ${deFr(owner)}.`,
+      meeting: "D'après ce qui a été dit dans cette réunion.", general: `Connaissances générales, pas les notes ${deFr(owner)}.`,
+    },
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} a rejoint la réunion : c'est un assistant IA. Je transcris cette réunion${o.names ? ", en notant qui a dit quoi d'après les noms affichés ici," : ''}${o.chat ? ' et je lis ce chat' : ''} ` +
@@ -266,6 +276,11 @@ const de: LanguagePack = {
     back: 'Gut. Ich antworte wieder laut.',
     quiet: `Ich bleibe still. Wenn ich wieder antworten soll, sagen Sie "${de.aloudPhrase(name)}".`,
     inChat: `Ich antworte ab jetzt in diesem Chat. Wenn ich wieder laut antworten soll, sagen Sie "${de.aloudPhrase(name)}".`,
+    posted: 'Ich habe es in den Chat geschrieben.',
+    sources: {
+      brief: `Aus dem Briefing von ${owner} für dieses Meeting.`, session: `Aus den Notizen von ${owner}.`, slides: `Aus den Folien von ${owner}.`,
+      meeting: 'Aus dem, was in diesem Meeting gesagt wurde.', general: `Allgemeinwissen, nicht aus den Notizen von ${owner}.`,
+    },
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} ist beigetreten: ein KI-Assistent. Ich transkribiere dieses Meeting${o.names ? `${o.chat ? ', vermerke' : ' und vermerke'} anhand der hier angezeigten Namen, wer was gesagt hat` : ''}${o.chat ? `${o.names ? ', und' : ' und'} lese diesen Chat` : ''}, ` +
@@ -331,6 +346,11 @@ const pt: LanguagePack = {
     back: 'Certo. Volto a responder em voz alta.',
     quiet: `Vou ficar em silêncio. Para que eu volte a responder, digam "${pt.aloudPhrase(name)}".`,
     inChat: `A partir de agora respondo neste chat. Para que eu volte a responder em voz alta, digam "${pt.aloudPhrase(name)}".`,
+    posted: 'Coloquei no chat.',
+    sources: {
+      brief: `Do resumo de ${owner} para esta reunião.`, session: `Das notas de ${owner}.`, slides: `Dos slides de ${owner}.`,
+      meeting: 'Do que foi dito nesta reunião.', general: `Conhecimento geral, não das notas de ${owner}.`,
+    },
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} entrou: é um assistente de IA. Eu transcrevo esta reunião${o.names ? ', anotando quem disse o quê pelos nomes mostrados aqui,' : ''}${o.chat ? ' e leio este chat' : ''} ` +
@@ -400,6 +420,11 @@ const it: LanguagePack = {
     back: 'Va bene. Torno a rispondere a voce.',
     quiet: `Resto in silenzio. Per farmi rispondere di nuovo, dite "${it.aloudPhrase(name)}".`,
     inChat: `Da ora rispondo in questa chat. Per farmi rispondere di nuovo a voce, dite "${it.aloudPhrase(name)}".`,
+    posted: "L'ho scritto in chat.",
+    sources: {
+      brief: `Dal brief di ${owner} per questa riunione.`, session: `Dalle note di ${owner}.`, slides: `Dalle slide di ${owner}.`,
+      meeting: 'Da quanto detto in questa riunione.', general: `Conoscenza generale, non dalle note di ${owner}.`,
+    },
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} è entrato: è un assistente IA. Trascrivo questa riunione${o.names ? ', annotando chi ha detto cosa in base ai nomi mostrati qui,' : ''}${o.chat ? ' e leggo questa chat' : ''} ` +

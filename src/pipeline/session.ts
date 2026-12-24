@@ -7,11 +7,12 @@ import WebSocket from 'ws'
 import { BriefAdditions, quotedQuestion } from '../brain/additions.ts'
 import type { Brain, BrainEvent, Wanted } from '../brain/brain.ts'
 import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
+import type { Source } from '../brain/details.ts'
 import { type Mode, modeRequest } from '../brain/mode.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import type { GaveUp, LineVerdict, SessionAnswer, SessionBridge, ToSession } from '../bridge.ts'
 import {
-  BACK_LINE, CHECKING_LINES, FAILED_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, PROGRESS_LINE, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINE,
+  BACK_LINE, CHECKING_LINES, FAILED_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, POSTED_LINE, PROGRESS_LINE, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINE, SOURCE_LINES,
 } from '../consent.ts'
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
@@ -322,6 +323,9 @@ interface Talk {
   /** It stopped that question's answer. */
   cut: boolean
 }
+
+/** An answer's details as they are posted: with the line that says where they came from. */
+const withSource = (details: { text: string; source: Source }) => `${details.text}\n${SOURCE_LINES[details.source]}`
 
 const MEETINGS_KEPT = 100
 const meetingRecords = new Map<string, MeetingRecords>()
@@ -1023,6 +1027,7 @@ export class MeetingSession {
     for await (const event of events) {
       if (signal.aborted) return []
       if (event.kind === 'say') said.push(event.text)
+      else if (event.kind === 'details') return [said.join(' ').trim(), withSource(event)]
       else if (event.kind === 'refused') {
         said.push(REFUSAL_LINE)
         if (aloud) aloud.heard.outcome = 'refused'
@@ -1373,6 +1378,17 @@ export class MeetingSession {
   }
 
   /**
+   * Puts an answer's details in the chat, once it has been said: the turn doesn't wait for Recall to post them. When
+   * nothing was said, Alex says where the answer is, once it is there, or the details themselves if the chat doesn't take them.
+   */
+  private async giveDetails(details: string, heard: Verdict, signal: AbortSignal): Promise<void> {
+    if (heard.outcome === 'answered') return void this.postTyped(details)
+    heard.outcome = 'answered'
+    const posted = await this.postTyped(details)
+    if (!signal.aborted) await this.say(posted ? POSTED_LINE : details, signal)
+  }
+
+  /**
    * Answers a question asked aloud in the chat, as the meeting has asked. When it can't be posted (the host has turned
    * the chat off, say), Alex says it after all, rather than leave the question unanswered.
    */
@@ -1385,7 +1401,7 @@ export class MeetingSession {
     if (signal.aborted) return
     question.posted = false
     if (heard.outcome === 'answered_in_chat') heard.outcome = heard.handed ? 'session_answered' : 'answered'
-    await this.say(reply[0], signal)
+    await this.say(reply.find(Boolean)!, signal)
   }
 
   /** Answers a question, once the consent line is over if it is being said. */
@@ -1634,6 +1650,8 @@ export class MeetingSession {
       if (event.kind === 'say') {
         heard.outcome = 'answered'
         await this.say(event.text, signal)
+      } else if (event.kind === 'details') {
+        await this.giveDetails(withSource(event), heard, signal)
       } else if (event.kind === 'refused') {
         heard.outcome = 'refused'
         await this.say(REFUSAL_LINE, signal)

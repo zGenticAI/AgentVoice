@@ -144,7 +144,7 @@ test('the line cache keeps the slides lines only once presenting is on for a pla
   assert.deepEqual(config.slidesPlatforms, [], 'npm test pins SLIDES_PLATFORMS empty')
   assert.equal(cachedLines(), FIXED_LINES)
   assert.equal(cachedLines([]), FIXED_LINES)
-  assert.equal(FIXED_LINES.length, 11)
+  assert.equal(FIXED_LINES.length, 12)
   assert.deepEqual(cachedLines(['zoom']), [...FIXED_LINES, ...SLIDES_FIXED_LINES])
 })
 

@@ -16,7 +16,7 @@ import { agentvoiceCommand } from '../setup/node-path.ts'
 import { cloneFileWarnings } from '../local-token.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
-import { BACK_LINE, IN_CHAT_POST, JOIN_LINE, QUIET_POST, SLIDES_LINES, joinChatMessage } from '../consent.ts'
+import { BACK_LINE, IN_CHAT_POST, JOIN_LINE, POSTED_LINE, QUIET_POST, SLIDES_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
@@ -164,7 +164,7 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 // What the meeting hears and the model is told, with these settings: read them before a meeting does.
 if (!owned.errors.length && !named.errors.length) {
   const chat = config.chatQuestions
-  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0 }).split('\n')
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
   console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
@@ -217,10 +217,13 @@ console.log(
 console.log(`  Meeting language: ${PACK ? `${PACK.english}, and English` : 'English'} (MEETING_LANGUAGE)`)
 if (PACK) {
   console.log(`  Asked to stay quiet, to answer in the chat, and to talk again: ${[QUIET_POST, IN_CHAT_POST, BACK_LINE].join(' | ')}`)
+  console.log(`  Under details in the chat, and said when all of an answer went there: ${[...Object.values(SOURCE_LINES), POSTED_LINE].join(' | ')}`)
   console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line, the chat notice and these lines before you use them.`)
 }
 // Questions typed in the meeting chat: off unless CHAT_QUESTIONS is on.
 console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered there' : 'not read'} (CHAT_QUESTIONS)`)
+// The figures, links and source of an answer said aloud: in the chat unless CHAT_DETAILS is off.
+console.log(`  Details of an answer: ${config.chatDetails ? 'posted in the meeting chat when they are better read than heard' : 'not posted'} (CHAT_DETAILS)`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.
 if (PACK) console.log('  Slides: presenting is in English only, so it is off (MEETING_LANGUAGE)')
 else console.log(
