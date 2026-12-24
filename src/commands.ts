@@ -81,7 +81,7 @@ export const PROFILE_HERE = WORDS.profileHere
 // Sentences used only where one mode is known (they name npm or the clone's scripts, so they live here too).
 /** How a clone is set up, for the commands that only an installed package has. */
 export const CLONE_SETUP =
-  'set it up as its README says (cp .env.example .env, scripts/install-service.sh, ' +
+  'set it up as its README says (install -m 600 .env.example .env, scripts/install-service.sh, ' +
   'scripts/install-channel.sh, scripts/install-codex.sh, scripts/install-opencode.sh)'
 /** Why a command only an installed package has (init, setup, service) refuses in a clone, and the clone's way instead. */
 export const cloneRefusal = (root: string): string => `This is a cloned folder (${root}): ${CLONE_SETUP}.`

@@ -2,9 +2,10 @@
 // that folder only (local scope), started by absolute paths into the installed package with the AgentVoice folder in
 // its own environment (AGENTVOICE_HOME). The floor (.claude/settings.json, deny rules only) and the meeting-assistant
 // are the package's, byte for byte. .claude/settings.local.json is yours: setup only adds to it what the
-// meeting-assistant needs to run in the background, where it can't answer a prompt: its six channel tools, and reading
-// the transcripts and minutes the meeting names, which are outside the project when installed from npm. Read rules,
-// not additionalDirectories (which would let edit modes write the data folder); the floor's deny rules still win.
+// meeting-assistant needs to run in the background, where it can't answer a prompt: its seven channel tools. An ended
+// meeting's transcript and minutes come from one of them (get_meeting_record), so the folders they are in, which hold
+// every meeting's, are denied: by name in the floor, and by their place here when ALEX_DATA_DIR gives the data folder
+// another name. The rules an earlier version added to let it read those folders are taken out again.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,8 +13,8 @@ import path from 'node:path'
 import { isWithin, realPath } from '../home.ts'
 import { SetupError, type SetupFile, parseJsonObject } from './files.ts'
 
-/** The meeting-assistant's six channel tools, allowed in settings.local.json. */
-export const CLAUDE_CHANNEL_TOOLS = ['next_question', 'get_profile', 'reply', 'post_chat', 'add_to_brief', 'get_transcript'].map(tool => `mcp__zoom-meeting__${tool}`)
+/** The meeting-assistant's seven channel tools, allowed in settings.local.json. */
+export const CLAUDE_CHANNEL_TOOLS = ['next_question', 'get_profile', 'reply', 'post_chat', 'add_to_brief', 'get_transcript', 'get_meeting_record'].map(tool => `mcp__zoom-meeting__${tool}`)
 export const CLAUDE_SETTINGS = '.claude/settings.json'
 export const CLAUDE_AGENT = '.claude/agents/meeting-assistant.md'
 export const CLAUDE_LOCAL = '.claude/settings.local.json'
@@ -23,13 +24,20 @@ export function pathForms(dir: string): string[] {
   return [...new Set([path.resolve(dir), realPath(dir)])]
 }
 
-/** The read rules for the transcripts and minutes: an absolute path, written as //..., Claude Code's form for one. */
-export function claudeReadRules(dataDir: string): string[] {
+/** The rules earlier versions allowed: an absolute path, written as //..., Claude Code's form for one. */
+function oldReadRules(dataDir: string): string[] {
   return pathForms(dataDir).flatMap(dir => [`Read(/${dir}/transcripts/**)`, `Read(/${dir}/minutes/**)`])
 }
 
-/** What setup adds to permissions.allow, in this order. */
-export const claudeAllows = (dataDir: string): string[] => [...CLAUDE_CHANNEL_TOOLS, ...claudeReadRules(dataDir)]
+/** What of the data folder no session reads, as paths in it: a folder ends in "/". */
+export const DATA_DENIED = ['local-token', 'decks/', 'transcripts/', 'minutes/', 'speaker-probe/', 'brief.md', 'pending-bots.json'] as const
+
+/** What setup adds to permissions.deny: the data folder's own files, where the floor's data/... rules don't name it. */
+export function claudeDataDenies(dataDir: string): string[] {
+  return pathForms(dataDir)
+    .filter(dir => path.basename(dir) !== 'data')
+    .flatMap(dir => DATA_DENIED.map(p => `Read(/${dir}/${p.endsWith('/') ? `${p}**` : p})`))
+}
 
 export interface ClaudeCodeInput {
   /** The package's folder, whose templates are copied. */
@@ -48,10 +56,19 @@ export function renderClaudeCode({ packageDir, dataDir, local }: ClaudeCodeInput
   if (typeof permissions !== 'object' || permissions === null || Array.isArray(permissions)) {
     throw new SetupError(`${CLAUDE_LOCAL} has a "permissions" that isn't an object: fix or remove it, then run this again.`)
   }
-  const allow = (permissions as { allow?: unknown }).allow ?? []
-  if (!Array.isArray(allow)) throw new SetupError(`${CLAUDE_LOCAL} has a "permissions.allow" that isn't a list: fix or remove it, then run this again.`)
-  const added = claudeAllows(dataDir).filter(rule => !allow.includes(rule))
-  const merged = { ...mine, permissions: { ...permissions, allow: [...allow, ...added] } }
+  const list = (name: 'allow' | 'deny'): unknown[] => {
+    const rules = (permissions as Record<string, unknown>)[name] ?? []
+    if (!Array.isArray(rules)) throw new SetupError(`${CLAUDE_LOCAL} has a "permissions.${name}" that isn't a list: fix or remove it, then run this again.`)
+    return rules
+  }
+  const old = oldReadRules(dataDir)
+  const allow = list('allow').filter(rule => !old.includes(rule as string))
+  const deny = list('deny')
+  const denied = [...deny, ...claudeDataDenies(dataDir).filter(rule => !deny.includes(rule))]
+  const merged = {
+    ...mine,
+    permissions: { ...permissions, allow: [...allow, ...CLAUDE_CHANNEL_TOOLS.filter(rule => !allow.includes(rule))], ...(denied.length ? { deny: denied } : {}) },
+  }
   return [
     { rel: CLAUDE_SETTINGS, content: template(CLAUDE_SETTINGS) },
     { rel: CLAUDE_AGENT, content: template(CLAUDE_AGENT) },

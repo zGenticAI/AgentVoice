@@ -34,7 +34,7 @@ import { INSTALL_MODE, OWNER_DIR, ROOT, type SlidesPlatform, config, publicUrlPr
 import { cachedLines } from './consent.ts'
 import { prepareControlSocket } from './control-socket.ts'
 import { identity } from './identity.ts'
-import { ensureLocalToken, prepareDataDir, prepareOwnerDir } from './local-token.ts'
+import { ensureLocalToken, prepareCloneFiles, prepareDataDir, prepareOwnerDir } from './local-token.ts'
 import { checkNameAtStartup } from './name-check.ts'
 import { hasLocalToken, sameSecret } from './network.ts'
 import { loadAgentPage } from './pages.ts'
@@ -48,7 +48,7 @@ import { type MeetingDeck, SlidesRefused, meetingDeck } from './slides/join.ts'
 import { loadSlidesPage } from './slides/page.ts'
 import { slidesNote, slidesPlatformProblem } from './slides/platforms.ts'
 import { MAX_SCRIPT_CHARS } from './slides/script.ts'
-import { type ShareControl, type ShareTiming, SlideShares, type SlidesPage } from './slides/share.ts'
+import { SLIDES_SCRIPT_PATH, type ShareControl, type ShareTiming, SlideShares, type SlidesPage } from './slides/share.ts'
 import { type ShareTestPage, loadShareTestPage, shareTestHeaders } from './sharetest/page.ts'
 import {
   LINK_MAX_BYTES, SHARE_TEST_ACTIONS, SHARE_TEST_LINK_PATH, SHARE_TEST_PAGE_PATH, type ShareTestAction, type TestLineOutcome,
@@ -90,6 +90,19 @@ const MAX_BRIDGE_MESSAGE_BYTES = 1024 * 1024
 const RECALL_UPGRADE_GAP_MS = 1000
 // Refusals of Recall's events connection are logged as a count, at most this often.
 const REFUSALS_LOG_MS = 60_000
+// The public port's own limits, since anyone who knows its address can ask it for things, from the same connection to
+// the internet as the meetings' voice. The pages and scripts go out to a stranger from one allowance for everyone
+// (behind a tunnel every request comes from this computer, so there is nobody to tell apart): PUBLIC_BURST at once, then
+// PUBLIC_PER_SECOND, about 0.7 Mbit/s of the largest. What the bot's own browser asks for is outside it: the bot page, a live share's
+// page, and their scripts, known by the token or share in the address.
+const PUBLIC_PER_SECOND = 5
+const PUBLIC_BURST = 60
+// Connections at once, the meetings' own included: far more than a tunnel opens for a few meetings.
+const PUBLIC_CONNECTIONS = 512
+// How long a request may take to arrive, headers and all, and how often that is checked (ms).
+const PUBLIC_HEADERS_MS = 10_000
+const PUBLIC_REQUEST_MS = 15_000
+const PUBLIC_CHECK_MS = 5_000
 
 class JoinError extends Error {}
 
@@ -287,6 +300,8 @@ export interface ServiceConfig {
   slidesPage?: SlidesPage
   /** The slide shares' timings, which tests make short (src/slides/share.ts). */
   slidesTiming?: Partial<ShareTiming>
+  /** The public port's limits, which tests make small: PUBLIC_PER_SECOND, PUBLIC_BURST and PUBLIC_CONNECTIONS. */
+  publicLimits?: { perSecond?: number; burst?: number; connections?: number }
   /** SLIDES_PLATFORMS: the platforms a meeting may be joined with slides on (config.slidesPlatforms unless a test passes one). */
   slidesPlatforms?: readonly string[]
 }
@@ -349,7 +364,10 @@ export interface Service<S extends ServiceSession> {
   readonly sessions: ReadonlySet<S>
   /** The slide shares of the meetings with slides, and the public routes they answer (src/slides/share.ts). */
   readonly slides: SlideShares
-  /** Listens on both listeners, then asks the bots a run that crashed left in their calls to leave (PENDING_BOTS_FILE). */
+  /**
+   * Listens on both listeners, then asks the bots a run that crashed left in their calls to leave (PENDING_BOTS_FILE):
+   * also when the public port is taken, before it gives up.
+   */
   listen(): Promise<void>
   /**
    * For a shutdown: takes no more joins or pages, and asks every bot not yet out of its call to leave, once each,
@@ -856,8 +874,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     return `There is no brief (${briefFile} is empty, and none was given for this meeting): it answers from ${identity.owner}'s profile alone, and hands the rest to ${identity.owner}'s session.`
   }
 
-  /** Asks the bots a run that crashed, or was killed, left in their calls to leave (from PENDING_BOTS_FILE). */
-  function recover(): void {
+  /** The bots a run that crashed, or was killed, left in their calls (from PENDING_BOTS_FILE), as meetings of this one. */
+  function leftBots(): Meeting<S>[] {
+    const left: Meeting<S>[] = []
     let saved: unknown
     try {
       saved = JSON.parse(fs.readFileSync(pendingFile, 'utf8'))
@@ -865,16 +884,48 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         console.error(`[leave] could not read ${pendingFile} (${errorName(err)}), so the bots it lists are not asked to leave`)
       }
-      return
+      return left
     }
     for (const entry of Array.isArray(saved) ? saved : []) {
       const { key, botId, deadline } = (entry ?? {}) as Record<string, unknown>
       if (typeof key !== 'string' || typeof botId !== 'string' || !/^[\w-]{1,100}$/.test(botId) || meetings.has(key)) continue
       const meeting: Meeting<S> = { key, botId, state: 'waiting', deadline: typeof deadline === 'number' ? deadline : Date.now() }
       meetings.set(key, meeting)
-      leave(meeting, 'the service last stopped without seeing it out of its call')
+      left.push(meeting)
     }
+    return left
+  }
+
+  const LEFT = 'the service last stopped without seeing it out of its call'
+
+  /** Asks those bots to leave, until each is out. */
+  function recover(): void {
+    for (const meeting of leftBots()) leave(meeting, LEFT)
     save()
+  }
+
+  /**
+   * The public port can't be had, so this service won't start: the bots an earlier run left are asked to leave all the
+   * same, once each, since the tunnel now takes their pages, and the meetings' audio, to whatever has the port. One that
+   * Recall can't be reached for stays in PENDING_BOTS_FILE, for the next start.
+   */
+  async function recoverUnstarted(): Promise<void> {
+    stopping = true
+    const asked = leftBots().map(async meeting => {
+      console.log(`[leave] bot ${meeting.botId}: ${LEFT}, so it is asked to leave its call`)
+      if (!(await askToLeave(meeting))) console.warn(`[leave] could not get bot ${meeting.botId} out of its call (Recall can't be reached, or has trouble): remove it from the meeting by hand if you can`)
+    })
+    await within(Promise.allSettled(asked), cfg.stopWaitMs ?? STOP_WAIT_MS)
+  }
+
+  /** Why the public port can't be had, in words that say what it means. */
+  function publicPortProblem(err: unknown): Error {
+    const { code } = err as NodeJS.ErrnoException
+    if (code !== 'EADDRINUSE') return err as Error
+    return new Error(
+      `Port ${cfg.port} (PORT, the public port) is taken by another program, so the voice service can't start, and your tunnel leads to that program meanwhile. ` +
+        `If you don't know it, stop the tunnel first. See what it is (sudo lsof -nP -iTCP:${cfg.port} -sTCP:LISTEN) and stop it, or set another PORT in ${WORDS.envFile} and point the tunnel at that.`,
+    )
   }
 
   // The owner's controls of the slides: through the bridge (slides_status, slides_control) and /api/slides alike. A
@@ -945,11 +996,45 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   }
 
   // --- Public listener: only what the meeting bot needs ---------------------------------------------
+
+  const limits = { perSecond: PUBLIC_PER_SECOND, burst: PUBLIC_BURST, connections: PUBLIC_CONNECTIONS, ...cfg.publicLimits }
+  // The allowance left for strangers' pages and scripts, as of when it was last counted.
+  let allowance = limits.burst
+  let countedAt = performance.now()
+  let limited = 0
+  let limitedLoggedAt = -Infinity
+
+  /** Something was turned away at the public port's limits: said as a count, at most once a minute. */
+  function overLimit(): void {
+    limited++
+    if (Date.now() - limitedLoggedAt < REFUSALS_LOG_MS) return
+    console.warn(`[security] the public port is being asked for more than its limits allow: ${limited} request(s) or connection(s) turned away`)
+    limited = 0
+    limitedLoggedAt = Date.now()
+  }
+
+  /** Whether an address has the page token, as the bot's own page does (and the requests that page makes, as their Referer). */
+  const isBotPage = (url: URL | null): boolean => !!url && !!cfg.agentPageToken && sameSecret(url.searchParams.get('token') ?? '', cfg.agentPageToken)
+
+  /** Whether a page or script may go out now: the bot's always, a stranger's from the allowance. */
+  function mayServe(req: http.IncomingMessage, url: URL): boolean {
+    if (isBotPage(url) || (req.headers.referer !== undefined && isBotPage(URL.parse(req.headers.referer)))) return true
+    const now = performance.now()
+    allowance = Math.min(limits.burst, allowance + ((now - countedAt) / 1000) * limits.perSecond)
+    countedAt = now
+    if (allowance >= 1) {
+      allowance--
+      return true
+    }
+    overLimit()
+    return false
+  }
+
   function handlePublic(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = requestUrl(req)
     if (!url) return send(res, 400, 'bad request')
     const file = served.get(url.pathname)
-    if (req.method === 'GET' && file) return send(res, 200, file.body, file.type)
+    if (req.method === 'GET' && file) return mayServe(req, url) ? send(res, 200, file.body, file.type) : send(res, 429, 'too many requests')
     // Anyone can reach this through the tunnel, so it says nothing about meetings or the session link.
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true }), 'application/json')
     // The screen-share test's page: only while a share is on, with its token. Otherwise not found, as any other path.
@@ -959,8 +1044,10 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
         return send(res, 200, shareTestPage.html, 'text/html; charset=utf-8', shareTestHeaders(shareTestPage, host))
       }
     }
-    // The slides page and its script: only while a meeting's slide share is live (the page with its id and token).
+    // The slides page, only with a live share's id and token (so outside the allowance), and its script, the same at all times
+    // (outside it too for the page itself, which asks for it with them).
     const slide = slides.request(req.method, url)
+    if (slide && !slide.known && !mayServe(req, url)) return send(res, 429, 'too many requests')
     if (slide) return send(res, slide.status, slide.body, slide.type, slide.headers)
     send(res, 404, 'not found')
   }
@@ -972,7 +1059,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     // Recall's participant events, only with SPEAKER_NAMES, CHAT_QUESTIONS or SPEAKER_PROBE on: otherwise not found, as any other path.
     if ((cfg.speakerProbe || cfg.chatQuestions || (cfg.speakerNames ?? config.speakerNames).length) && url.pathname === recall.RECALL_EVENTS_PATH) return onRecallUpgrade(req, socket, head, url, handOver)
     if (url.pathname === SHARE_TEST_LINK_PATH) return onShareTestUpgrade(req, socket, head, url, handOver)
-    // A slides page's link, only while a meeting's slide share is live: otherwise not found, as any other path.
+    // A slides page's link, only with a live share's id and token: otherwise not found, as any other path.
     if (slides.upgrade(req, socket, head, url, { handOver, refuse })) return
     // Only the bot page's audio.
     if (url.pathname !== '/audio') return refuse(socket, 404, 'not found')
@@ -1082,21 +1169,26 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if (stopping) return refuse(socket, 503, 'the voice service is stopping')
     if (meeting.state === 'leaving' || !events.accepting) return refuseEvents(socket, 403, 'forbidden')
     if (Date.now() - events.lastAcceptedAt < RECALL_UPGRADE_GAP_MS) return refuseEvents(socket, 429, 'too many connections')
-    events.lastAcceptedAt = Date.now()
     handOver()
-    // The callback runs before any other upgrade is handled. take() listens for errors before any frame can arrive.
-    recallWss.handleUpgrade(req, socket, head, ws => events.take(ws))
+    // The callback runs before any other upgrade is handled, and only for a handshake that is complete: so only a
+    // connection let in counts for the gap. take() listens for errors before any frame can arrive.
+    recallWss.handleUpgrade(req, socket, head, ws => {
+      events.lastAcceptedAt = Date.now()
+      events.take(ws)
+    })
   }
 
   /**
    * The screen-share test page's link, for a share that is starting or live (or replaced, in its grace) with its token,
    * compared in constant time. Anything else is not found, as any other path, so the path says nothing when no share is
-   * on; so is everything once the service is stopping. The newest connection wins (src/sharetest/share-test.ts).
+   * on; so is everything once the service is stopping. At most one is let in a second for a share (429), and the newest
+   * connection wins (src/sharetest/share-test.ts).
    */
   function onShareTestUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, url: URL, handOver: () => void): void {
     const found = shareFor(url.searchParams.get('t') ?? '')
     if (!found?.meeting.shareTest) return refuse(socket, 404, 'not found')
     const test = found.meeting.shareTest
+    if (!test.allowUpgrade(found.share)) return refuse(socket, 429, 'too many connections')
     handOver()
     // The callback runs before any other upgrade is handled. take() listens for errors before any frame can arrive.
     shareTestWss.handleUpgrade(req, socket, head, ws => test.take(ws, found.share, req.headers.origin))
@@ -1305,7 +1397,32 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     refuse(socket, 404, 'not found')
   }
 
-  const publicServer = http.createServer(guarded(handlePublic, false))
+  const publicServer = http.createServer(
+    { headersTimeout: PUBLIC_HEADERS_MS, requestTimeout: PUBLIC_REQUEST_MS, connectionsCheckingInterval: PUBLIC_CHECK_MS },
+    guarded(handlePublic, false),
+  )
+  // At the limit, the connection that has waited longest without a request in hand is closed for the new one: someone who
+  // only opens connections can't keep a meeting's page out. With a request or a link on every one, the new one is closed.
+  const open = new Set<Duplex>()
+  const waiting = new Set<Duplex>()
+  publicServer.on('connection', socket => {
+    if (open.size >= limits.connections) {
+      overLimit()
+      const [longest] = waiting
+      if (!longest) return void socket.destroy()
+      open.delete(longest)
+      waiting.delete(longest)
+      longest.destroy()
+    }
+    open.add(socket)
+    waiting.add(socket)
+    socket.once('close', () => (open.delete(socket), waiting.delete(socket)))
+  })
+  publicServer.prependListener('request', (req, res) => {
+    waiting.delete(req.socket)
+    res.once('close', () => void (open.has(req.socket) && waiting.add(req.socket)))
+  })
+  publicServer.prependListener('upgrade', (_req, socket) => void waiting.delete(socket))
   publicServer.on('upgrade', guardedUpgrade('audio', onPublicUpgrade))
   const controlServer = http.createServer(guarded(handleControl))
   controlServer.on('upgrade', guardedUpgrade('control', onControlUpgrade))
@@ -1344,6 +1461,13 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       await prepareControlSocket(cfg.controlSocket)
       try {
         await listenOn(publicServer, { port: cfg.port, host: cfg.host })
+      } catch (err) {
+        const problem = publicPortProblem(err)
+        await recoverUnstarted()
+        await closeServers()
+        throw problem
+      }
+      try {
         await listenOn(controlServer, { path: cfg.controlSocket })
         // Inside a folder only you can open already; and readable and writable by you only, where that counts too.
         fs.chmodSync(cfg.controlSocket, 0o600)
@@ -1467,8 +1591,9 @@ async function main(): Promise<void> {
   if (problem) throw new Error(problem)
   for (const warning of [...retiredSettings(process.env), ...PROFILE.warnings]) console.warn(warning)
   // Transcripts, minutes, the brief, the local token and the control socket: reachable by you only. Installed from npm,
-  // the owner's folder around them too, with .env and its keys.
+  // the owner's folder around them too, with .env and its keys; in a clone, your own files in its folder.
   if (INSTALL_MODE === 'installed') prepareOwnerDir(OWNER_DIR)
+  else prepareCloneFiles(OWNER_DIR)
   prepareDataDir(config.dataDir)
   prepareDecksDir(decksDir(config.dataDir))
   const localToken = ensureLocalToken(config.dataDir)

@@ -65,7 +65,7 @@ test('this suite runs from a clone, so its words are the clone words, and the on
   assert.equal(CANVAS_MISSING, 'Slide rendering needs @napi-rs/canvas: run npm install (without --omit=optional).')
   assert.equal(
     CLONE_SETUP,
-    'set it up as its README says (cp .env.example .env, scripts/install-service.sh, scripts/install-channel.sh, ' +
+    'set it up as its README says (install -m 600 .env.example .env, scripts/install-service.sh, scripts/install-channel.sh, ' +
       'scripts/install-codex.sh, scripts/install-opencode.sh)',
   )
   assert.equal(INSTALL_FIRST, `Install AgentVoice first (npm install -g ${PACKAGE_NAME})`)

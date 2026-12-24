@@ -1099,6 +1099,32 @@ test('"Alex, pause" or the owner\'s pause, then hearing lost: the owner\'s resum
   done(s)
 })
 
+test('a share that comes up after its start was stopped is stopped too, and the owner can always stop one that is still up', async () => {
+  const s = start()
+  await narrating(s)
+  s.said('Alex, stop presenting.')
+  await until(() => s.surface.calls.includes('stop'))
+  const load = s.surface.start.bind(s.surface)
+  let loaded!: () => void
+  const loading = new Promise<void>(resolve => (loaded = resolve))
+  s.surface.start = (at: number) => loading.then(() => load(at))
+  s.said('Alex, start the presentation.')
+  await until(() => s.spoken.filter(l => l === SLIDES_LINES.sharing).length === 2, 'the second start')
+  s.presenter.owner('stop')
+  await until(() => s.surface.calls.filter(c => c === 'stop').length === 2, 'stopped while it loads')
+  loaded()
+  await until(() => s.surface.calls.filter(c => c === 'stop').length === 3, 'the late share is stopped')
+  assert.equal(s.surface.state, 'off')
+  // One that is up all the same, with nothing being presented: the owner's stop and end reach it.
+  for (const action of ['stop', 'end'] as const) {
+    s.surface.state = 'loaded'
+    s.surface.calls.length = 0
+    s.presenter.owner(action)
+    await until(() => s.surface.calls.includes('stop'), action)
+  }
+  done(s)
+})
+
 test('hearing lost while a detour slide is narrated again: it stops there, held as deaf, and goes back to the bookmark once it hears', async () => {
   const s = start({ latency: 40 })
   await narrating(s)

@@ -1,7 +1,8 @@
 # Profile
 
-<!-- Copy this file to profile.md (or point PROFILE_FILE in .env at your own copy) and make it yours. profile.md is
-     gitignored: it is yours, and it may name private paths. These notes are comments, left out when it is read, so
+<!-- Copy this file to profile.md, readable by you only (install -m 600 profile.example.md profile.md), or point
+     PROFILE_FILE in .env at your own copy, and make it yours. profile.md is gitignored: it is yours, and it may name
+     private paths. These notes are comments, left out when it is read, so
      they can stay.
 
      Only the five "## " sections below are read; any other "## " heading is ignored, with a warning (npm run check

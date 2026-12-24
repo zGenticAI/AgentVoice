@@ -13,7 +13,8 @@ import { briefProblem } from '../brief.ts'
 import { WORDS } from '../commands.ts'
 import { ROOT, config } from '../config.ts'
 import { identity } from '../identity.ts'
-import { writePrivate } from '../probe/flux-probe.ts'
+import { privateProblem, writePrivate } from '../probe/flux-probe.ts'
+import { printableLine, shellArg } from '../terminal.ts'
 import { decksDir } from '../slides/deck.ts'
 import { joinScript } from '../slides/join.ts'
 import { PROBE_OFF } from '../speakers/probe.ts'
@@ -33,12 +34,12 @@ if (args.briefFile) {
   try {
     brief = fs.readFileSync(args.briefFile, 'utf8')
   } catch (err) {
-    console.error(`Could not read the brief ${args.briefFile}: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`)
+    console.error(`Could not read the brief ${printableLine(args.briefFile)}: ${(err as NodeJS.ErrnoException).code ?? printableLine((err as Error).message)}`)
     process.exit(1)
   }
   const unfit = briefProblem(brief)
   if (unfit) {
-    console.error(`${args.briefFile}: ${unfit}`)
+    console.error(`${printableLine(args.briefFile)}: ${unfit}`)
     process.exit(1)
   }
 }
@@ -53,12 +54,12 @@ if (args.slidesFile) {
     retentionDays: config.deckRetentionDays,
   })
   if (!checked.ok) {
-    console.error(checked.problem)
+    console.error(printableLine(checked.problem))
     process.exit(1)
   }
   slides = { script: checked.text, ...(args.from !== undefined ? { from: args.from } : {}) }
   if (checked.warnings) {
-    console.log(`The script has ${checked.warnings} warning${checked.warnings === 1 ? '' : 's'}: ${WORDS.run('slides', `check ${args.slidesFile}`)} lists them.`)
+    console.log(`The script has ${checked.warnings} warning${checked.warnings === 1 ? '' : 's'}: ${WORDS.run('slides', `check ${shellArg(args.slidesFile)}`)} lists them.`)
   }
 }
 
@@ -83,6 +84,11 @@ function unreachable(err: Error): never {
 }
 
 if (args.shareTest) {
+  const unfit = args.jsonFile ? privateProblem(args.jsonFile) : ''
+  if (unfit) {
+    console.error(unfit)
+    process.exit(1)
+  }
   const code = await shareTest(args)
   // The report may still be on its way to a pipe: exit once it has gone.
   await new Promise(resolve => process.stdout.write('', resolve))

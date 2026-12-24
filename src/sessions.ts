@@ -4,6 +4,7 @@
 // npm run slides -- status and control through the control socket).
 // Kept apart from server.ts so it can be tested without starting the service.
 import type { BridgeHandlers, LineVerdict, SessionAnswer } from './bridge.ts'
+import { quotedQuestion } from './brain/additions.ts'
 import { identity } from './identity.ts'
 import { OWNER_ACTIONS, type OwnerAction, type PresenterStatus } from './slides/presenter.ts'
 
@@ -65,7 +66,7 @@ function meetingCount(sessions: Iterable<LiveSession>): number {
 export function lateAnswerText(question: string, answer: SessionAnswer): string {
   const detail = answer.detail?.trim()
   return (
-    `${OWNER}'s session answered "${question}" after ${NAME} had stopped waiting for it, ` +
+    `${OWNER}'s session answered ${quotedQuestion(question)} after ${NAME} had stopped waiting for it, ` +
     `so the meeting has not heard this answer: ${answer.spoken.trim()}${detail ? ` (More detail: ${detail})` : ''}`
   )
 }

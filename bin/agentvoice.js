@@ -16,6 +16,9 @@ process.env.INIT_CWD = process.cwd()
 // was set to: it compiles at each start (about 0.1 s more), and never touches either folder. It is read when tsx
 // loads. (The slide converter's child has a temp folder of its own, in the decks folder.)
 process.env.TSX_DISABLE_CACHE = '1'
+// Nor does it read a tsconfig.json: it would take the one of the folder you are in, whose path aliases can name any file
+// as the module this command imports.
+delete process.env.TSX_TSCONFIG_PATH
 const { register } = await import('tsx/esm/api')
-register()
+register({ tsconfig: false })
 await import(new URL('../src/cli/agentvoice.ts', import.meta.url).href)

@@ -48,6 +48,7 @@ src/channel/join-rule.ts
 src/channel/profile-tool.ts
 src/channel/push-opencode.ts
 src/channel/questions.ts
+src/channel/record-tool.ts
 src/channel/server.ts
 src/channel/sink.ts
 src/chat.ts
@@ -82,6 +83,7 @@ src/minutes.ts
 src/name-check.ts
 src/name-corpus.ts
 src/network.ts
+src/ownership.ts
 src/pages.ts
 src/pipeline/deepgram.ts
 src/pipeline/line-cache.ts
@@ -135,6 +137,7 @@ src/speakers/events.ts
 src/speakers/names.ts
 src/speakers/probe.ts
 src/speakers/report.ts
+src/terminal.ts
 src/transcript.ts
 src/untrusted.ts
 test/fixtures/name-corpus.json

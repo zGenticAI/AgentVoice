@@ -126,7 +126,7 @@ async function start(t: TestContext, overrides: Partial<ServiceConfig> = {}, fak
       dataDir,
       maxMeetings: 5,
       maxMeetingMinutes: 180,
-      shareTestTiming: { helloWaitMs: 400, lingerMs: 300, sayWaitMs: 300 },
+      shareTestTiming: { helloWaitMs: 400, lingerMs: 300, sayWaitMs: 300, upgradeGapMs: 0 },
       ...overrides,
     },
     {
@@ -382,6 +382,34 @@ test('one connection per share: the newest wins, the one before it is closed (40
   assert.equal(view.frames.length, 1)
   assert.ok(view.frames[0].shown_at! >= view.frames[0].sent_at)
   second.ws.close()
+})
+
+test('a refused link is logged once and read no more, and is cut if its client ignores the close; one link a second for a share', async t => {
+  const lines: string[] = []
+  const log = console.log
+  console.log = (...args: unknown[]) => void lines.push(args.map(String).join(' '))
+  t.after(() => (console.log = log))
+  const s = await start(t, { shareTestTiming: { helloWaitMs: 400, lingerMs: 300, sayWaitMs: 300, upgradeGapMs: 400, refuseGraceMs: 150 } })
+  const { link } = await sharing(s)
+  assert.equal((await upgrade(linkUrl(s, s.tokenOf(0)), ORIGIN)).outcome, 429)
+  // A client that never answers the close, and goes on sending.
+  ;(link.ws as unknown as { _receiver: { removeAllListeners(e: string): void } })._receiver.removeAllListeners('conclude')
+  const began = Date.now()
+  let sent = 0
+  const flood = setInterval(() => {
+    for (let i = 0; i < 20; i++) if (link.ws.readyState === WebSocket.OPEN) link.ws.send('hello?', () => void sent++)
+  }, 5)
+  await link.code()
+  clearInterval(flood)
+  assert.ok(Date.now() - began < 3000, `cut after ${Date.now() - began} ms, not after ws's 30 s`)
+  assert.ok(sent > 40, `${sent} messages went out`)
+  assert.equal(lines.filter(l => /sent something that is not JSON|sent more than it may/.test(l)).length, 1, lines.join('\n'))
+  const view = (await statusOf(s)).shares[0]
+  assert.deepEqual([view.link_open, view.link_close_code, view.link_closed_by], [false, 1008, 'service'])
+  await new Promise(r => setTimeout(r, 400))
+  const next = await upgrade(linkUrl(s, s.tokenOf(0)), ORIGIN)
+  assert.equal(next.outcome, 'open')
+  next.ws.close()
 })
 
 test('a link that sends more than 4 KiB, binary, not JSON, or more than 20 messages a second is closed, and the service stays up', async t => {

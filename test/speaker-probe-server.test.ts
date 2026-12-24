@@ -272,6 +272,14 @@ test("Recall's connection needs exactly /recall/, no Origin, a meeting this serv
   assert.equal((await link(recallPath(s.keyOf(2), a.token))).outcome, 403, 'a meeting without the probe')
   assert.equal((await link(recallPath(a.key, PAGE_TOKEN))).outcome, 403, 'the page token opens nothing here')
 
+  // A handshake ws refuses (a websocket version nobody speaks) takes no turn: the next one gets in at once.
+  const bad = http.request({
+    host: '127.0.0.1', port: s.publicPort, path: recallPath(a.key, a.token),
+    headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '7', 'sec-websocket-key': Buffer.alloc(16).toString('base64') },
+  })
+  const answered = new Promise<number>((resolve, reject) => bad.on('error', reject).on('response', res => (res.resume(), resolve(res.statusCode!))))
+  bad.end()
+  assert.equal(await answered, 400)
   const first = await link(recallPath(a.key, a.token))
   assert.equal(first.outcome, 'open')
   assert.equal((await link(recallPath(a.key, a.token))).outcome, 429, 'a second within the second')

@@ -12,6 +12,9 @@
     <string>__DIR__/node_modules/tsx/dist/cli.mjs</string>
     <string>src/server.ts</string>
   </array>
+  <!-- tsx keeps compiled code in memory, not in a folder another user could make first (see bin/agentvoice.js). -->
+  <key>EnvironmentVariables</key>
+  <dict><key>TSX_DISABLE_CACHE</key><string>1</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>__DIR__/data/agent-voice.log</string>

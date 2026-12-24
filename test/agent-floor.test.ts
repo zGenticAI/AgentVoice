@@ -10,7 +10,7 @@ import { PACKAGE_NAME } from '../src/home.ts'
 import { renderClaudeCode } from '../src/setup/claude-code.ts'
 import { HOME_ENV_NAMES, renderCodex } from '../src/setup/codex.ts'
 import { renderOpenCode } from '../src/setup/opencode.ts'
-import { CLAUDE_DENY, claudeDenies, codexDenies, floorsFor, openCodeDenies } from './client-floors.ts'
+import { CLAUDE_DENY, claudeDenies, codexDenies, floorsFor, globRegExp, openCodeDenies } from './client-floors.ts'
 import { parseToml } from './toml.ts'
 
 const AGENT = fs.readFileSync(path.join(ROOT, '.claude/agents/meeting-assistant.md'), 'utf8')
@@ -41,24 +41,34 @@ const DENY: string[] = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude/setti
 const denied = (name: string) =>
   DENY.some(rule => {
     const glob = /^Read\(\/\/\*\*\/([^/]+)\)$/.exec(rule)?.[1]
-    return !!glob && new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`).test(name)
+    return !!glob && globRegExp(glob, 'i').test(name)
   })
 
 test('the committed settings deny reading those files to every Claude Code session in this folder, and your own go in settings.local.json', () => {
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude/settings.json'), 'utf8'))
-  for (const rule of ['Read(//**/.env)', 'Read(//**/.env.local)', 'Read(//**/.env.*.local)', 'Read(~/.ssh/**)', 'Read(~/.cloudflared/**)', 'Read(~/.claude.json)', 'Read(//**/*.pem)', 'Read(//**/*.key)', 'Read(//**/local-token)', 'Read(//**/data/decks/**)']) {
+  for (const rule of ['Read(//**/.env)', 'Read(//**/.env.local)', 'Read(//**/.env.*.local)', 'Read(~/.ssh/**)', 'Read(~/.cloudflared/**)', 'Read(~/.claude.json)', 'Read(//**/*.pem)', 'Read(//**/*.key)', 'Read(//**/local-token)', 'Read(//**/data/decks/**)', 'Read(//**/data/transcripts/**)', 'Read(//**/data/minutes/**)', 'Read(//**/data/brief.md)']) {
     assert.ok(DENY.includes(rule), rule)
   }
   assert.deepEqual(Object.keys(settings), ['permissions'], 'nothing else: no allow rules for everyone')
-  assert.deepEqual(Object.keys(settings.permissions), ['deny'])
+  assert.deepEqual(Object.keys(settings.permissions), ['deny', 'ask'])
+  // What always asks, whatever a session has saved as allowed (an ask rule wins over an allow rule): sending the
+  // assistant into a meeting, its brief, the slides, by tool or by command, and the briefs of meetings.
+  assert.deepEqual(settings.permissions.ask, [
+    'mcp__zoom-meeting__join_meeting', 'mcp__zoom-meeting__set_brief', 'mcp__zoom-meeting__slides_control',
+    'Bash(npm run join *)', 'Bash(npm run slides *)', 'Bash(agentvoice join *)', 'Bash(agentvoice slides *)', 'Read(/briefs/**)',
+  ])
+  // Claude Code takes the "!" of "[!x]" for one of the set, so such a rule would deny what it means to leave.
+  for (const rule of DENY) assert.doesNotMatch(rule, /\[[!^]/, rule)
   assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^\.claude\/settings\.local\.json$/m)
 })
 
 test('the .env rules stop a session reading any real .env file, but not .env.example, the template the setup says to copy', () => {
-  for (const name of ['.env', '.env.local', '.env.production.local', '.env.development.local', '.env.production', '.env.prod', '.env.development', '.env.dev', '.env.staging', '.env.test', '.env.bak']) {
+  for (const name of ['.env', '.env.local', '.env.production.local', '.env.development.local', '.env.production', '.env.prod', '.env.development', '.env.dev', '.env.staging', '.env.test', '.env.bak',
+    // The copies an editor, a tool or a person leaves, and other environments.
+    '.env~', '.env.save', '.env.swp', '.env.orig', '.env.copy', '.env.2026-11-20', '.env.eu', '.env.exp', '.env.example~', '.env.example.local', '.env-old', '.env_backup', '.envrc', '.env.Prod', '.env copy', '.env.~1~']) {
     assert.ok(denied(name), name)
   }
-  for (const name of ['.env.example', 'README.md', 'profile.example.md', 'brief.example.md']) assert.ok(!denied(name), name)
+  for (const name of ['.env.example', '.environment.md', 'env.ts', 'README.md', 'profile.example.md', 'brief.example.md']) assert.ok(!denied(name), name)
 })
 
 test('the docs list exactly what the committed settings deny', () => {
@@ -107,11 +117,14 @@ test('the meeting-assistant is one agent in every client: the same instructions 
  */
 function examples(rule: string): { here: string[]; elsewhere: string[] } {
   const anywhere = /^Read\(\/\/\*\*\/(.+)\)$/.exec(rule)?.[1]
-  if (anywhere === 'data/decks/**') {
-    return { here: ['data/decks/deck.pdf', 'data/decks/a/deck.script.md', 'src/data/decks/x.md'], elsewhere: ['~/work/data/decks/x.pdf'] }
+  const folder = /^(data\/[\w-]+)\/\*\*$/.exec(anywhere ?? '')?.[1]
+  if (folder) {
+    return { here: [`${folder}/deck.pdf`, `${folder}/a/deck.script.md`, `src/${folder}/x.md`], elsewhere: [`~/work/${folder}/x.pdf`] }
   }
+  if (anywhere && /^data\/[\w.-]+$/.test(anywhere)) return { here: [anywhere, `src/${anywhere}`], elsewhere: [`~/work/${anywhere}`] }
   if (anywhere && !anywhere.includes('/')) {
-    const name = anywhere.replace(/^\*/, 'server').replace(/\*/g, 'production')
+    // A set of letters stands for one of them, "?" for any character.
+    const name = anywhere.replace(/^\*/, 'server').replace(/\[(\w)[^\]]*\]/g, '$1').replace(/\?/g, 'x').replace(/\*/g, 'production')
     return { here: [name, `src/${name}`, `a/b/c/${name}`], elsewhere: [`~/work/acme-docs/${name}`, `/srv/shared/${name}`] }
   }
   const homeFolder = /^Read\(~\/(.+)\/\*\*\)$/.exec(rule)?.[1]
@@ -121,10 +134,10 @@ function examples(rule: string): { here: string[]; elsewhere: string[] } {
   return assert.fail(`a rule this test does not know how to give examples for: ${rule}`)
 }
 
-/** Files no floor may take away: the template the setup says to copy, the shared brief, minutes, the code and docs. */
+/** Files no floor may take away: the template the setup says to copy, the profile, your own scripts, the code and docs. */
 const READABLE = [
-  '.env.example', '.envrc', 'README.md', 'src/env.ts', 'src/keys.ts', 'profile.md', 'data/brief.md', 'data/minutes/m1.md',
-  'data/m1.transcript.md', 'decks/deck.script.md', '~/.sshrc', '~/.config/other/settings.json', '~/.claude/settings.json',
+  '.env.example', '.environment.md', 'README.md', 'src/env.ts', 'src/keys.ts', 'src/minutes.ts', 'profile.md', 'brief.example.md', 'data/agent-voice.log',
+  'decks/deck.script.md', '~/.sshrc', '~/.config/other/settings.json', '~/.claude/settings.json',
   '~/.docker/daemon.json', '~/work/acme-docs/overview.md',
 ]
 
@@ -197,8 +210,7 @@ test("OpenCode's floor denies its stored keys, not the output it saves for the s
 
 // --- Installed from npm: the floors setup writes into a session folder ---------------------------------------------
 /** The three clients' floors as agentvoice setup writes them for this AgentVoice folder, read at this place. */
-function installedFloors(home: string, project: string, ownerDir: string) {
-  const dataDir = path.join(ownerDir, 'data')
+function installedFloors(home: string, project: string, ownerDir: string, dataDir = path.join(ownerDir, 'data')) {
   const command = { node: '/usr/local/bin/node', bin: `/usr/local/lib/node_modules/${PACKAGE_NAME}/bin/agentvoice.js` }
   const claude = Object.fromEntries(renderClaudeCode({ packageDir: ROOT, dataDir }).map(file => [file.rel, file.content]))
   const codex = renderCodex({ packageDir: ROOT, home: ownerDir, dataDir, ...command, homeDir: home })[0].content
@@ -206,7 +218,7 @@ function installedFloors(home: string, project: string, ownerDir: string) {
   return floorsFor(
     { home, project },
     {
-      claudeDeny: JSON.parse(claude['.claude/settings.json']).permissions.deny,
+      claudeDeny: [...JSON.parse(claude['.claude/settings.json']).permissions.deny, ...(JSON.parse(claude['.claude/settings.local.json']).permissions.deny ?? [])],
       claudeAllow: JSON.parse(claude['.claude/settings.local.json']).permissions.allow,
       codex: parseToml(codex),
       opencode: JSON.parse(opencode),
@@ -214,37 +226,33 @@ function installedFloors(home: string, project: string, ownerDir: string) {
   )
 }
 
-test("installed, the floors setup writes keep the AgentVoice folder's keys, token and decks from every client, and let the meeting-assistant read the transcripts and minutes", () => {
-  for (const ownerDir of ['/home/sam/.agentvoice', '/srv/av home']) {
-    const f = installedFloors('/home/sam', '/home/sam/agentvoice-session', ownerDir)
-    const at = (rel: string) => `${ownerDir}/${rel}`
-    // Its .env names (for Codex the fourteen it lists: .env.*.local has no exact form there), the token and the decks.
-    const denied = [...HOME_ENV_NAMES, 'data/local-token', 'data/decks/deck.pdf', 'data/decks/a1b2/deck.script.md'].map(at)
+test("installed, the floors setup writes keep the AgentVoice folder's keys, token, decks and the meetings' records from every client", () => {
+  // The data folder in it, or elsewhere under another name (ALEX_DATA_DIR), where no rule on a name finds it.
+  for (const [ownerDir, dataDir] of [['/home/sam/.agentvoice'], ['/srv/av home'], ['/srv/av home', '/var/lib/meetings']]) {
+    const f = installedFloors('/home/sam', '/home/sam/agentvoice-session', ownerDir, dataDir)
+    const at = (rel: string) => (dataDir && rel.startsWith('data/') ? `${dataDir}/${rel.slice(5)}` : `${ownerDir}/${rel}`)
+    // Its .env names (some spelled out for Codex, the rest by pattern), the token, the decks and every meeting's records.
+    const denied = [
+      ...HOME_ENV_NAMES, '.env.prod.bak', '.env.2026-12-01', '.env-old', '.env copy', '.env.~1~', 'data/local-token', 'data/decks/deck.pdf', 'data/decks/a1b2/deck.script.md', 'data/transcripts/2026-11-20-10-00-acme.md',
+      'data/minutes/2026-11-20-10-00-acme.md', 'data/speaker-probe/m1.jsonl', 'data/brief.md', 'data/pending-bots.json',
+    ].map(at)
     for (const p of denied) {
       assert.ok(f.claudeDenies(p), `Claude Code: ${p}`)
       assert.ok(f.codexDenies(p), `Codex: ${p}`)
       assert.ok(f.openCodeDenies(p), `OpenCode: ${p}`)
       assert.ok(!f.claudeReads(p) && !f.openCodeAgentReads(p), p)
     }
-    // What the meeting-assistant reads at a meeting's end, in the background where it can't answer a prompt.
-    for (const p of ['data/transcripts/2026-11-20-10-00-acme.md', 'data/minutes/2026-11-20-10-00-acme.md'].map(at)) {
-      assert.ok(f.claudeReads(p), `Claude Code: ${p}`)
-      assert.ok(!f.codexDenies(p), `Codex: ${p}`)
-      assert.ok(f.openCodeAgentReads(p), `OpenCode: ${p}`)
-    }
     // The rest of the folder stays readable (Claude Code and OpenCode ask, outside the project), never denied.
-    for (const p of ['data/brief.md', 'profile.md', 'briefs/acme.md', '.env.example', 'data/agent-voice.log'].map(at)) {
+    for (const p of ['profile.md', 'briefs/acme.md', '.env.example', 'data/agent-voice.log'].map(at)) {
       assert.ok(!f.claudeDenies(p), `Claude Code: ${p}`)
-      assert.ok(!f.claudeAllows(p), `Claude Code allows only the transcripts and minutes: ${p}`)
+      assert.ok(!f.claudeAllows(p), `Claude Code allows nothing there: ${p}`)
       assert.ok(!f.codexDenies(p), `Codex: ${p}`)
       assert.ok(!f.openCodeDenies(p), `OpenCode: ${p}`)
-      assert.ok(!f.openCodeAgentReads(p), `OpenCode's meeting-assistant reaches only the transcripts and minutes: ${p}`)
+      assert.ok(!f.openCodeAgentReads(p), `OpenCode's meeting-assistant reaches nothing there: ${p}`)
     }
     // A key file in the AgentVoice folder: Claude Code and OpenCode deny it by name; Codex's floor stops at the session
     // folder for patterns (the gap docs/codex.md names).
     assert.ok(f.claudeDenies(at('server.key')) && f.openCodeDenies(at('server.key')) && !f.codexDenies(at('server.key')))
-    // Nothing else of the home folder is allowed: a transcripts folder elsewhere is not.
-    assert.ok(!f.claudeReads('/home/sam/other/data/transcripts/x.md') && !f.openCodeAgentReads('/home/sam/other/data/transcripts/x.md'))
   }
 })
 

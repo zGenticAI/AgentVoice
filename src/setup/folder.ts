@@ -15,12 +15,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { CLONE_SETUP } from '../commands.ts'
 import { PACKAGE_NAME, isWithin, realPath, tildePath } from '../home.ts'
-import { type Client, MANIFEST, type Manifest, SetupError, othersCanChange, othersRefusal, readManifest, sameFolder, sessionExample, youAre } from './files.ts'
+import { CLIENT_NAMES } from '../channel/client-text.ts'
+import { othersCanChange, othersRefusal, youAre } from '../ownership.ts'
+import { CONTROL, shellArg } from '../terminal.ts'
+import { type Client, MANIFEST, type Manifest, SetupError, isKnown, readManifest, sameFolder, sessionExample } from './files.ts'
 
 export { sessionExample }
 
-/** A control character: no path with one goes into a config (a line break would end a TOML or unit line). */
-export const CONTROL = /[\u0000-\u001f\u007f]/
 /** The characters Claude Code's rules (and Codex's, OpenCode's) read as a pattern, not as part of a path. */
 export const GLOB = /[*?[\]{}()]/
 
@@ -96,13 +97,17 @@ export interface FolderCheck {
   uid?: number | null
   /** Whether no one but you is in a group (groupOfYoursAlone, from the system's lists, unless given). */
   groupOfYours?: (gid: number) => boolean
+  /** Whether a record in the folder is of one setup made (isKnown's, unless given). */
+  known?: (manifest: Manifest) => boolean
+  /** --known-folder: you say setup made the folder, which the list doesn't have. */
+  sayKnown?: boolean
 }
 
 /**
  * Checks the session folder as setup takes it, and throws SetupError saying why one can't be used. Returns whether it
  * is there, and the record of an earlier setup there for this AgentVoice folder.
  */
-export function checkSessionFolder({ folder, client, ownerDir, dataDir, packageDir, homeDir = os.homedir(), uid, groupOfYours }: FolderCheck): { exists: boolean; manifest: Manifest | null } {
+export function checkSessionFolder({ folder, client, ownerDir, dataDir, packageDir, homeDir = os.homedir(), uid, groupOfYours, known = m => isKnown(m, ownerDir), sayKnown = false }: FolderCheck): { exists: boolean; manifest: Manifest | null } {
   const you = youAre(uid, groupOfYours)
   const shown = tildePath(folder, homeDir)
   const example = sessionExample(client)
@@ -183,8 +188,27 @@ export function checkSessionFolder({ folder, client, ownerDir, dataDir, packageD
     if (you && othersCanChange(stat, you)) {
       throw new SetupError(
         `${shown} can be written by its group or others (its mode is ${(stat.mode & 0o777).toString(8)}), so the floor and the client ` +
-          `configs setup wrote there may have been changed. Check what is in it, then run chmod 700 ${JSON.stringify(folder)} ` +
+          `configs setup wrote there may have been changed. Check what is in it, then run chmod 700 ${shellArg(folder)} ` +
           `and this again; or set up a new, empty folder, for example: ${example}`,
+      )
+    }
+    // The record is a file like any other, which a repository you cloned or an archive you unpacked can hold, with
+    // settings (hooks, allowed commands) that setup would keep: only the list in your AgentVoice folder says setup made it.
+    if (!sayKnown && !known(manifest)) {
+      throw new SetupError(
+        `${shown} has a record of agentvoice setup, but isn't on your AgentVoice folder's list of the folders setup made. ` +
+          'If it came from somewhere else (a repository, an archive), don\'t start a coding client in it: its settings can run commands. ' +
+          'If you made it yourself with agentvoice setup 0.4.0 or earlier, which kept no list, look at the settings in it ' +
+          `(.claude/, .codex/ and .opencode/), then run this again with --known-folder. Or set up a new, empty folder, for example: ${example}`,
+      )
+    }
+    // Codex lets its commands write the folder it starts in, the other clients' settings, agent and channel command there
+    // included: they would load what a command left. So Codex has a folder of its own.
+    const others = (Object.keys(manifest.clients) as Client[]).filter(other => other !== client && (other === 'codex' || client === 'codex'))
+    if (others.length) {
+      throw new SetupError(
+        `${shown} is set up for ${others.map(other => CLIENT_NAMES[other]).join(' and ')}, and Codex can't share a folder with another client: its commands can ` +
+          `write the folder it starts in, and so change what the other one is told it may do. Give ${CLIENT_NAMES[client]} a folder of its own, for example: ${example}`,
       )
     }
     return { exists: true, manifest }

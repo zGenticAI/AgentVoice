@@ -10,7 +10,7 @@ import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT } from '../src/config.ts'
 import {
   PACKAGE_NAME, PACKAGE_VERSION, aliasOf, insidePackage, installModeOf, isWithin, ownerDirFor, packagePathError, realPath, tildePath,
 } from '../src/home.ts'
-import { prepareOwnerDir } from '../src/local-token.ts'
+import { cloneFileWarnings, prepareCloneFiles, prepareOwnerDir } from '../src/local-token.ts'
 
 const TMP = fs.existsSync('/tmp') ? '/tmp' : os.tmpdir()
 
@@ -207,6 +207,25 @@ test('packagePathError says what put the path there, and where it belongs instea
     '/p/lib/node_modules/av/data is inside the installed package (/p/lib/node_modules/av), which npm ' +
       'replaces on every upgrade: ALEX_DATA_DIR must point outside it, into your AgentVoice folder (~/.agentvoice) for example.',
   )
+})
+
+test("check names each of your own files in a clone that others can open, and the service's start puts it right", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-clone-files-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  assert.deepEqual(cloneFileWarnings(dir), [], 'nothing there, nothing to say')
+  fs.writeFileSync(path.join(dir, '.env'), 'X=1\n')
+  fs.chmodSync(path.join(dir, '.env'), 0o644)
+  fs.writeFileSync(path.join(dir, 'profile.md'), '')
+  fs.chmodSync(path.join(dir, 'profile.md'), 0o400)
+  fs.mkdirSync(path.join(dir, 'decks'))
+  fs.chmodSync(path.join(dir, 'decks'), 0o755)
+  assert.deepEqual(cloneFileWarnings(dir), [
+    '.env can be read by other users (mode 644): chmod 600 .env (the service does it at every start)',
+    'decks can be opened by other users (mode 755): chmod 700 decks (the service does it at every start)',
+  ])
+  prepareCloneFiles(dir)
+  assert.deepEqual(cloneFileWarnings(dir), [])
+  assert.equal(fs.statSync(path.join(dir, 'profile.md')).mode & 0o777, 0o400, 'one stricter already stays as it is')
 })
 
 test('prepareOwnerDir makes the owner folder only yours (0700), and .env in it (0600), every time', t => {

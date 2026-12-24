@@ -54,7 +54,7 @@ test('installed, the AgentVoice folder is ~/.agentvoice: .env, the data folder, 
       "the channel don't start without it: fix the path in ~/.agentvoice/.env, or remove PROFILE_FILE to use ~/.agentvoice/profile.md (or none).",
     brief: 'The brief is empty. Leave it out to use the shared brief (~/.agentvoice/data/brief.md).',
     // OpenCode's saved "Allow always" approvals: installed, one for agentvoice slides lifts the ask, as npm run slides does in a clone.
-    lifts: { npm: [], agentvoice: ['agentvoice slides'] },
+    lifts: { npm: ['a shell command'], agentvoice: ['agentvoice slides', 'a shell command'] },
   })
   assert.deepEqual(snapshot(at.pkg), at.before, 'nothing written into the package')
 })

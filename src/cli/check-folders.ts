@@ -7,8 +7,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { tildePath } from '../home.ts'
-import { MANIFEST, parseManifest, sameFolder, staleReasons } from '../setup/files.ts'
+import { MANIFEST, isKnown, parseManifest, sameFolder, staleReasons } from '../setup/files.ts'
 import { type ServiceKind, readBackProgram, readBackWorkingDirectory, unitFile } from '../service/units.ts'
+import { shellPath } from '../terminal.ts'
 
 export interface FolderReport {
   /** The AgentVoice folder, and whether AGENTVOICE_HOME named it. */
@@ -35,8 +36,7 @@ export interface FolderReport {
 export function folderReport(r: FolderReport): string[] {
   const homeDir = r.homeDir ?? os.homedir()
   const t = (p: string) => tildePath(p, homeDir)
-  // A path as a command takes it: ~/... unless it needs quotes, which "~" can't be in.
-  const arg = (p: string) => (/^~?[\w@%+=:,./-]+$/.test(t(p)) ? t(p) : `"${p}"`)
+  const arg = (p: string) => shellPath(p, homeDir)
   const mode = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.mode
   const octal = (m: number) => (m & 0o777).toString(8)
   const same = (file: string, example: string) => {
@@ -65,13 +65,16 @@ export function folderReport(r: FolderReport): string[] {
   if (same(brief, 'brief.example.md')) warn(`the shared brief, ${t(brief)}, is still the example (brief.example.md): fill it in for your meetings.`)
 
   // A session folder setup made, for another version, node or AgentVoice folder: its configs start the channel by paths.
+  // One that isn't on the AgentVoice folder's list may have come with a repository: nothing in its record is repeated.
   let manifest = null
   try {
     manifest = parseManifest(fs.readFileSync(path.join(r.cwd, MANIFEST), 'utf8'))
   } catch {
     // None here: not a session folder.
   }
-  if (manifest) {
+  if (manifest && !isKnown(manifest, r.home)) {
+    warn("this folder has a record of agentvoice setup, but isn't on your AgentVoice folder's list of the folders setup made: agentvoice setup <client>, run here, says what to do.")
+  } else if (manifest) {
     const reasons = staleReasons(manifest, { version: r.version, home: r.home, node: r.node, bin: r.bin }, fs.existsSync, homeDir)
     if (reasons.length) {
       for (const client of Object.keys(manifest.clients)) warn(`this folder's coding-client setup is out of date: ${reasons.join('; ')}. Run agentvoice setup ${client} again here.`)

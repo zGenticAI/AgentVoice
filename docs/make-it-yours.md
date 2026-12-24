@@ -18,10 +18,10 @@ Each is one line of letters, spaces, apostrophes, hyphens and dots, at most 60 c
 | `## About` | One to three sentences of standing context | The spoken answers' rules (every answer), and `get_profile` | "Sam works at Acme." when `COMPANY_NAME` is set, else nothing |
 | `## Hand to the session` | Which questions go to your session | The rules' hand-off line | "current work, repos, documents, decisions, plans, design detail, positioning or how it compares with other products" |
 | `## Knowledge sources` | Paths, what each is for, and any rule for a source | The meeting-assistant agent and your session, through `get_profile` | The agent answers from the brief alone |
-| `## Never share` | Standing rules on what is never said or posted | The agent and your session, through `get_profile` | Their own rules only |
+| `## Never share` | Standing rules on what is never said or posted | The spoken answers' rules, over the brief; the agent and your session, through `get_profile` | Their own rules only |
 | `## Never open` | More paths the agent must never read | The agent, through `get_profile` | Its own rules only |
 
-Any other `## ` heading is ignored, with a warning at start-up, so a misspelt one is not silently lost; HTML comments are left out, so the example's notes can stay. The service builds the spoken answers' rules from the profile when it starts, so restart it after changing About or Hand to the session; `get_profile` reads the file again at every call. The spoken answers never see the knowledge sources, Never share or Never open: they come only from the brief and what your session added. Never share and Never open add to the agent's own rules (see [The meeting assistant](claude-code.md#the-meeting-assistant)), and can't loosen them.
+Any other `## ` heading is ignored, with a warning at start-up, so a misspelt one is not silently lost; HTML comments are left out, so the example's notes can stay. The service builds the spoken answers' rules from the profile when it starts, so restart it after changing About, Hand to the session or Never share; `get_profile` reads the file again at every call. The spoken answers never see the knowledge sources or Never open: they come only from the brief and what your session added. They do get Never share, as rules that win over both: a question it covers is declined, and passed to you, even when the brief holds the answer. The rules are the model's to follow, not a filter, so keep what must never come out of the brief as well. Never share and Never open add to the agent's own rules (see [The meeting assistant](claude-code.md#the-meeting-assistant)), and can't loosen them.
 
 `npm run check` prints your settings, the profile sections it found, the consent line and the chat notice, with and without slides, and the opening lines of the assistant's rules as a meeting will get them: read them before a meeting does.
 
@@ -33,7 +33,7 @@ The bot's camera in the meeting is `public/agent.html`: the assistant's name, "S
 - it imports `startAgent` from `/agent.js` and calls it: that streams the meeting's audio to the service and plays the assistant's voice (the public port serves the page, `/agent.js` and `/pcm-worklet.js`, nothing else);
 - it says "AI" in its visible text, as the consent line, the chat notice and the participant list do.
 
-The service checks both when it starts, and refuses a page that breaks either; `npm run check` checks it too. Start from a copy of `public/agent.html`. The public port never says why a request failed, so a page's path never reaches the meeting or the internet.
+The service checks both when it starts, and refuses a page that breaks either; `npm run check` checks it too. Start from a copy of `public/agent.html`; if yours was copied from 0.4.0 or earlier, take over the `?preview=` lines at its end, which now draw the page's own states only. The public port never says why a request failed, so a page's path never reaches the meeting or the internet.
 
 `startAgent({ onState })` tells the page what to show, which `public/agent.html` writes at the bottom of the page:
 - `'listening'`, also while Alex is paused because someone talks over it;

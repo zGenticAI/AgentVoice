@@ -10,7 +10,7 @@ import path from 'node:path'
 import { WebSocket } from 'ws'
 import { type BrainEvent, Brain, systemPrompt } from '../src/brain/brain.ts'
 import type { ToSession } from '../src/bridge.ts'
-import { chatText, ownMessage, typedToAgent } from '../src/chat.ts'
+import { CHAT_LIMITS, ChatBudget, MAX_TYPED_HANDOFFS, chatText, ownMessage, typedToAgent } from '../src/chat.ts'
 import { chatQuestionsSetting } from '../src/config.ts'
 import { CHECKING_LINES, FAILED_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, joinChatMessage } from '../src/consent.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
@@ -104,6 +104,8 @@ function live(o: {
   ask?: (signal: AbortSignal) => Promise<{ spoken: string; detail?: string } | null>
   names?: SpeakerNames
   sendChat?: (message: string) => Promise<void>
+  /** Another session's meeting: its page came back. */
+  key?: string
 } = {}) {
   const ws = new FakeSocket()
   const flux = new FakeFlux()
@@ -113,7 +115,7 @@ function live(o: {
   const minutes: MinutesInput[] = []
   const notified: ToSession[] = []
   let left = 0
-  const meetingKey = `chat-${process.pid}-${++sessions}`
+  const meetingKey = o.key ?? `chat-${process.pid}-${++sessions}`
   const session = new MeetingSession(ws as never, { meetingKey, botId: `bot-${meetingKey}` }, {
     brain: {
       respond(opts: Asked) {
@@ -152,7 +154,7 @@ function live(o: {
   })
   const type = (text: string, over: Partial<RecallChatMessage> = {}) => session.chatMessage({ pid: 7, name: 'Priya', text, toEveryone: true, botId: 'bot-1', ...over })
   const lines = () => session.transcript.lines.map(l => `${l.speaker}: ${l.text}`)
-  return { ws, session, posts, asked, handed, minutes, notified, type, lines, left: () => left }
+  return { ws, session, meetingKey, posts, asked, handed, minutes, notified, type, lines, left: () => left }
 }
 
 test('a typed question is answered in the chat, not aloud, and both are in the transcript and the minutes', async () => {
@@ -294,6 +296,58 @@ test('"Alex, never mind" typed stops the answer being written, and the question 
   await wait(20)
   assert.deepEqual(m.posts, ['Answer 2.'])
   m.session.transcript.delete()
+})
+
+test('"Alex, never mind" typed drops only what that person typed: someone else\'s question is still answered', async () => {
+  let n = 0
+  const m = live({
+    answer: async function* ({ latest, signal }) {
+      if (++n === 1) await new Promise(r => signal.addEventListener('abort', r))
+      yield { kind: 'say', text: `About ${/\d+/.exec(latest)![0]}.` }
+    },
+  })
+  m.type('Alex, what is item 1?')
+  await until(() => m.asked.length === 1)
+  m.type('Alex, what is item 2?')
+  m.type('Alex, what is item 3?', { pid: 8, name: 'Omar' })
+  m.type('Alex, never mind', { pid: 9, name: 'Priya' })
+  assert.equal(m.asked[0].signal.aborted, false, 'nobody else can stop it')
+  m.type('Alex, never mind')
+  await until(() => m.posts.length === 1)
+  await wait(20)
+  assert.deepEqual(m.posts, ['About 3.'])
+  m.session.transcript.delete()
+})
+
+test('one person, or everyone together, gets so many answers in a minute and in a meeting; a stopped one counts, and so does a page that came back', async t => {
+  const logged: string[] = []
+  t.mock.method(console, 'warn', (...a: unknown[]) => void logged.push(a.join(' ')))
+  const L = CHAT_LIMITS
+  const all = (budget: ChatBudget, n: number, pid: (i: number) => number, at: (i: number) => number) => Array.from({ length: n }, (_, i) => budget.allows(pid(i), at(i))).filter(Boolean).length
+  assert.equal(all(new ChatBudget(), 50, () => 7, () => 0), L.personMinute)
+  assert.equal(all(new ChatBudget(), 50, i => i, () => 0), L.meetingMinute)
+  assert.equal(all(new ChatBudget(), 1000, () => 7, i => i * L.minuteMs), L.person)
+  assert.equal(all(new ChatBudget(), 1000, i => i, i => i * L.minuteMs), L.meeting)
+  const handOffs = new ChatBudget()
+  assert.equal(Array.from({ length: 100 }, () => handOffs.allowsHandOff()).filter(Boolean).length, MAX_TYPED_HANDOFFS)
+
+  const m = live({ answer: async function* ({ signal }) { await new Promise(r => signal.addEventListener('abort', r)) } })
+  for (let i = 0; i < 30; i++) {
+    m.type(`Alex, what is item ${i}?`)
+    m.type('Alex, never mind')
+  }
+  await wait(20)
+  assert.equal(m.asked.length, L.personMinute)
+  assert.equal(m.lines().length, L.personMinute, 'and what is left out is in no transcript')
+  assert.equal(logged.length, 1, 'said once, not for each')
+  assert.doesNotMatch(logged.join(), /item/)
+  const back = live({ key: m.meetingKey })
+  back.type('Alex, what is the budget?')
+  back.type('Alex, what is the budget?', { pid: 8, name: 'Omar' })
+  await until(() => back.posts.length === 1)
+  assert.equal(back.asked.length, 1, 'the same meeting, the same limits')
+  m.session.transcript.delete()
+  back.session.transcript.delete()
 })
 
 test('a reply Recall refuses to post is not in the transcript, and the log has nothing of it', async t => {

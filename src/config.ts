@@ -14,8 +14,13 @@ function optional(name: string, fallback = ''): string {
 export function required(name: string): string {
   const value = process.env[name]?.trim()
   if (!value) throw new Error(`${name} is not set. Add it to ${path.join(OWNER_DIR, '.env')}`)
+  // Never quoted. Sent as a header, it would fail with an error that quotes all of it.
+  if (name.endsWith('_API_KEY') && keyBroken(value)) throw new Error(`${name} has a space, a line break or another character no key has in it. Fix it in ${path.join(OWNER_DIR, '.env')}`)
   return value
 }
+
+/** Whether a key, spaces around it aside, holds what no key does: white space, or a character that isn't plain ASCII. */
+export const keyBroken = (value: string): boolean => /[^\x21-\x7e]/.test(value.trim())
 
 // Deepgram takes up to 100 keyterms and 500 tokens of them in all, and refuses the whole stream
 // ("Keyterm limit exceeded") beyond that, which would leave the assistant deaf in every meeting.

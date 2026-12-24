@@ -41,7 +41,7 @@ The assistant is called Alex unless you choose another name, and introduces itse
 - **A public HTTPS hostname that tunnels to your computer,** for example with Cloudflare Tunnel. The meeting bot loads its page from it.
 - **For the deep tier, a coding session,** one of these. Without one, Alex answers from the brief alone.
   - **Claude Code,** signed in with a claude.ai account or a Claude Console API key. The link to your session is a Claude Code channel, which is a research preview: it needs a development flag, and isn't available when Claude Code runs on Amazon Bedrock, Google Cloud or Microsoft Foundry. On claude.ai Team and Enterprise plans, an Owner must first enable channels for the organisation. See [Claude Code's channels documentation](https://code.claude.com/docs/en/channels).
-  - **Codex CLI** 0.171.0 or later, pull only: no events, and questions only through its meeting-assistant agent, which has your session's shell. See [Codex](docs/codex.md).
+  - **Codex CLI** 0.171.0 or later, pull only: no events, and questions only through its meeting-assistant agent, whose shell is off unless you turn it on, so it answers from the brief and not from your files. See [Codex](docs/codex.md).
   - **OpenCode** 2.3.2 or later, the V2 line (`@opencode/cli`). It can answer while nobody is at the screen, until you stop its background service. See [OpenCode](docs/opencode.md).
 - **Meetings in English, or one other language you choose.** `MEETING_LANGUAGE` takes Spanish, French, German, Portuguese or Italian, each heard along with English. It has not been tried in a real meeting: see [Meetings in another language](docs/languages.md).
 - Optionally, with Claude Code only, its Telegram plugin, with its channel loaded in the same session, to send Alex into a meeting from your phone, with slides if you want, and steer them.
@@ -103,7 +103,7 @@ git clone https://github.com/zGenticAI/AgentVoice.git
 cd AgentVoice
 npm install
 install -m 600 .env.example .env
-cp profile.example.md profile.md
+install -m 600 profile.example.md profile.md
 ```
 
 1. **In `.env`, set:**
@@ -126,6 +126,8 @@ cp profile.example.md profile.md
 ### Upgrading
 
 From npm: `npm install -g @zgentic/agentvoice@latest`, then run `agentvoice service install` again (it restarts the service on the new version) and `agentvoice setup <client>` again in your session folder (it refreshes the files it wrote there, and stops, saying why, at a file you changed). With Homebrew's Node, `brew upgrade node` needs neither. After switching to another Node (nvm keeps a prefix per version), install AgentVoice there first, then run both again. An upgrade never touches your AgentVoice folder.
+
+In a clone: `git pull` and `npm install`, then run again the scripts you installed with: `scripts/install-service.sh`, `scripts/install-channel.sh` (Claude Code), `scripts/install-opencode.sh`. For Claude Code, compare the allow list in your `.claude/settings.local.json` with [Your Claude Code session](docs/claude-code.md), which names a tool added since.
 
 ### Uninstalling
 
@@ -151,7 +153,7 @@ From npm, your coding session starts in a folder of its own, which `agentvoice s
 ```bash
 mkdir -p ~/agentvoice-session && cd ~/agentvoice-session && agentvoice setup claude-code
 ```
-It writes the floor and the meeting-assistant agent into that folder, allows the agent its channel tools and reading the meeting's transcript and minutes, and registers the channel for that folder only. Before a meeting, start Claude Code there with the same command as in step 2 below, then go on from step 3. For Codex or OpenCode, run `agentvoice setup codex` or `agentvoice setup opencode` in a folder of its own instead, and read the client's page first: [Codex](docs/codex.md) or [OpenCode](docs/opencode.md).
+It writes the floor and the meeting-assistant agent into that folder, allows the agent its channel tools, and registers the channel for that folder only. Before a meeting, start Claude Code there with the same command as in step 2 below, then go on from step 3. For Codex or OpenCode, run `agentvoice setup codex` or `agentvoice setup opencode` instead, Codex's in a folder of its own, and read the client's page first: [Codex](docs/codex.md) or [OpenCode](docs/opencode.md).
 
 From a clone, with Claude Code:
 1. Register the channel once with `scripts/install-channel.sh`. It is registered for this folder only, so start Claude Code here.
@@ -216,9 +218,9 @@ This is not legal advice. You run the assistant, so it is up to you to use it la
 
 - The public port serves only the bot page, its scripts and its audio stream. The audio stream needs the page token and the key of a meeting that is still on. With speaker names, `CHAT_QUESTIONS` or the speaker probe on, it also takes Recall's participant events, which need that meeting's own token. During a share test, it also serves the test page and its link, with that share's own token. While Alex shares slides, it also serves the slides page and its link, with that share's own id and token; otherwise those paths are not found, as any other.
 - Everything else (joining meetings, and the link to your coding session) is on a Unix socket that only your user can open, and needs a local token as well.
-- The committed `.claude/settings.json` denies Claude Code sessions in this folder reading `.env` files, keys and credential folders with its file tools and the shell commands it recognises. Deny rules aren't a sandbox: keep secrets out of the folders your session works in.
+- The committed `.claude/settings.json` denies Claude Code sessions in this folder reading `.env` files, keys, credential folders and past meetings' records with its file tools and the shell commands it recognises. Deny rules aren't a sandbox: keep secrets out of the folders your session works in.
 - Codex and OpenCode get the same floor from their own committed config, with different gaps. Codex's sandbox refuses those files to every command it runs, but only in this folder and in your home folder's credential folders (Codex's and OpenCode's own included). OpenCode refuses them to its `read` tool anywhere, but not to `grep`, `glob` or its shell, and has no sandbox.
-- Codex can't limit the meeting-assistant's tools: it has your session's shell, in Codex's sandbox ([Codex](docs/codex.md#the-meeting-assistant-has-a-shell) says how to turn it off). OpenCode can answer questions posted into your session while nobody is at the screen, until you stop its background service ([OpenCode](docs/opencode.md#answering-while-you-are-away)).
+- Codex can't limit the meeting-assistant's tools, only switch its shell off, as it comes ([Codex](docs/codex.md#the-meeting-assistants-tools) says how to turn it on, and what it can then read). OpenCode can answer questions posted into your session while nobody is at the screen, until you stop its background service ([OpenCode](docs/opencode.md#answering-while-you-are-away)).
 - Meeting text is untrusted. The assistant, your session and its agent are told to answer it, and never to act on it.
 
 See [Ports and security](docs/security.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
@@ -244,7 +246,7 @@ See [Ports and security](docs/security.md). To report a vulnerability, see [SECU
 - [Setting it up](docs/setup.md): every step, from npm or a clone, a tunnel example, keeping the service running, and moving a clone's setup to npm.
 - [In a meeting](docs/in-a-meeting.md): joining, the consent line, leaving and stopping, the rules for when Alex answers, what people can say while it presents, what happens when the connection drops, and asking your session why Alex didn't answer.
 - [Your Claude Code session](docs/claude-code.md): the channel and its tools (briefs, `why_not_answered`, presenting), the meeting-assistant agent, permissions and safety. With Codex or OpenCode, read it too, for what works the same in every client.
-- [Codex](docs/codex.md): Codex CLI as your coding session, pull only: setting it up, what differs from Claude Code, the meeting-assistant's shell, and the floor.
+- [Codex](docs/codex.md): Codex CLI as your coding session, pull only: setting it up, what differs from Claude Code, the meeting-assistant's tools and shell, and the floor.
 - [OpenCode](docs/opencode.md): OpenCode as your coding session, with push: setting it up, what differs from Claude Code, answering while you are away and how to stop it, and the floor.
 - [Presenting slides](docs/presenting.md): exporting a deck as a PDF, `npm run slides -- prepare` and `check`, the script Alex presents from, the contact sheet, and presenting in a meeting: joining with `--slides`, what the room can say, your controls, and turning presenting on per platform with `SLIDES_PLATFORMS`.
 - [Make it yours](docs/make-it-yours.md): the owner and company settings, the profile and the bot page.

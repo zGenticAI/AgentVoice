@@ -21,7 +21,7 @@
 import { endsOnQuestion } from '../brain/attention.ts'
 import { type HintPlatform, SLIDES_LINES, type SlidesLines } from '../consent.ts'
 import { identity } from '../identity.ts'
-import { stripBlockTags } from '../untrusted.ts'
+import { cutText, stripBlockTags } from '../untrusted.ts'
 import { type SlideCommand, lateNo, slideCommand, windowReply } from './commands.ts'
 import { MAX_PAGE_TEXT, MAX_TITLE, type Manifest } from './manifest.ts'
 import type { Script } from './script.ts'
@@ -61,9 +61,9 @@ export function presenterSlides(script: Script, manifest: Manifest): PresenterSl
     .map(s => ({
       page: s.page,
       // A third party's PDF can carry instructions: its block tags never reach a prompt (the loader refuses them too).
-      title: stripBlockTags(pages.get(s.page)!.title).slice(0, MAX_TITLE),
+      title: cutText(stripBlockTags(pages.get(s.page)!.title), MAX_TITLE),
       spoken: s.heading,
-      text: stripBlockTags(pages.get(s.page)!.text).slice(0, MAX_PAGE_TEXT),
+      text: cutText(stripBlockTags(pages.get(s.page)!.text), MAX_PAGE_TEXT),
       sentences: [...s.sentences],
       hold: s.hold ?? 0,
       pause: s.pause ?? 0,
@@ -707,9 +707,22 @@ export class Presenter {
 
   // --- Commands ---------------------------------------------------------------------------------------------------
 
+  /** Whether nothing is being presented: not started, stopped, or ended. */
+  private idle(): boolean {
+    return this.state === 'ready' || this.state === 'stopped' || this.state === 'ended'
+  }
+
   /** Whether a share is up and narration is under way, held or in questions. */
   private presenting(): boolean {
     return this.state === 'narrating' || this.state === 'held' || this.state === 'qa'
+  }
+
+  /** Nothing is being presented, yet a share is up, or being asked for: it is stopped. Whether there was one. */
+  private stopStray(): boolean {
+    const { state } = this.opts.surface
+    if (state !== 'loaded' && state !== 'requested') return false
+    void this.shared(() => this.opts.surface.stop(), undefined)
+    return true
   }
 
   /** Carries out a command, from the room or the owner. What it did, or null when it is no command in this state. */
@@ -732,7 +745,10 @@ export class Presenter {
         return 'start'
       }
       case 'stop': {
-        if (this.state === 'ready' || this.state === 'stopped' || this.state === 'ended') return owner ? null : 'stop (nothing shared)'
+        if (this.idle()) {
+          if (this.stopStray()) return 'stop (a share that was still up)'
+          return owner ? null : 'stop (nothing shared)'
+        }
         // The owner's stop while it can't hear "please leave": the share just stops, with nothing said.
         void this.stopFlow(by, { quiet: owner && this.mute() === 'deaf' }).catch(err => this.fault('stopping', err))
         return 'stop'
@@ -880,7 +896,11 @@ export class Presenter {
       const sharing = this.turn(signal => this.opts.host.say(this.lines.sharing, signal).then(() => {}))
       const outcome = await this.shared<StartOutcome>(() => this.opts.surface.start(this.resume.i, this.neighbours(this.resume.i)), 'failed')
       await sharing
-      if (attempt !== this.attempt || this.state !== 'starting') return
+      if (attempt !== this.attempt || this.state !== 'starting') {
+        // Stopped meanwhile: a share that came up all the same goes, unless a newer start is asking for it.
+        if (outcome === 'loaded' && this.idle()) this.stopStray()
+        return
+      }
       if (outcome === 'loaded') {
         this.view = this.resume.i
         this.markShown(this.resume.i, true)
@@ -965,6 +985,7 @@ export class Presenter {
     this.canSeeLate = 0
     this.deafPending = false
     const shared = was !== 'ready' && was !== 'stopped' && was !== 'ended'
+    if (!shared) this.stopStray()
     // At once: what is still playing of the narration stops, and the bookmark stays where the meeting stopped hearing.
     if (was === 'narrating') this.opts.host.interrupt()
     if (!quiet && shared) this.sayNow(owner ? this.lines.stoppedForOwner : this.lines.stopped)

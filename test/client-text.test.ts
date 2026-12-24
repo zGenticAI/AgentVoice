@@ -1,6 +1,5 @@
 // Which coding client runs the channel (AGENTVOICE_CLIENT), and what the channel tells each. Claude Code's
-// instructions and tools are pinned to what the channel said before there were other clients (test/fixtures/claude-code/,
-// written by the channel before this change); the only change to its tools is get_transcript's readOnlyHint.
+// instructions and tools are pinned to test/fixtures/claude-code/, so a change to them is seen in the diff.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -64,7 +63,7 @@ test('the channel refuses to start for a client it does not know, and says why o
   assert.match(run.stderr, /^\[client\] AGENTVOICE_CLIENT is "cursor", which is not a client this channel knows: use claude-code/m)
 })
 
-test("Claude Code's instructions and tools are what they were before, but for get_transcript's readOnlyHint", { timeout: 30000 }, async t => {
+test("Claude Code's instructions and tools are the ones the fixtures hold, with get_transcript's readOnlyHint", { timeout: 30000 }, async t => {
   const before = (file: string) => fs.readFileSync(path.join(FIXTURES, file), 'utf8')
   const plain = await channel(t, { ZOOM_JOIN_TELEGRAM_CHATS: '' })
   assert.equal(plain.instructions, before('instructions.txt'))

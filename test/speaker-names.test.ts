@@ -63,11 +63,46 @@ test('a line gets no name when two talked at once, nobody did, it was under a se
 })
 
 test("the assistant's own participant is never named, and doesn't take a line from who spoke it", () => {
-  const { spoke, at } = meeting()
+  const { names, spoke, at } = meeting()
+  names.agentAudio(T0 - 1500, T0)
+  names.agentAudio(T0 - 1000, T0 + 5000)
   spoke(9, `${BOT} (Unverified)`, 0, 5000)
   assert.equal(at(0, 4000), null)
   spoke(1, 'Priya', 0, 4000)
   assert.equal(at(0, 4000), 'Priya')
+})
+
+test("an only participant with the assistant's name who speaks while its voice doesn't play is not the assistant", () => {
+  const { names, spoke, at } = meeting()
+  names.agentAudio(T0, T0 + 30_000)
+  names.agentStopped(T0 + 2000)
+  spoke(9, BOT, 20_000, 24_000)
+  spoke(1, 'Priya', 21_500, 24_000)
+  assert.equal(at(20_000, 24_000), null)
+})
+
+test("someone else who shows the assistant's name is a speaker without a name, not left out: their words are nobody else's", () => {
+  for (const shown of [BOT, `${BOT} `, BOT.replace('A', '\u0410'), BOT.toUpperCase(), `${BOT} (Unverified)`]) {
+    const { spoke, at, names } = meeting()
+    names.event(event('join', 9, BOT), T0)
+    // They speak the whole line, while Priya's microphone picks something up.
+    spoke(2, shown, 0, 4000)
+    spoke(1, 'Priya', 1500, 4000)
+    assert.equal(at(0, 4000), null, shown)
+    assert.equal(names.nameOf(2), null, shown)
+  }
+  // Also with no participant seen for the assistant: one who shows its name only later, or first had another.
+  const late = meeting()
+  late.spoke(1, 'Priya', 0, 1000)
+  late.spoke(3, 'Omar', 0, 1000)
+  late.names.event(event('join', 2, BOT), T0 + 120_000)
+  late.names.event(event('update', 3, BOT), T0 + 2000)
+  late.spoke(2, BOT, 130_000, 134_000)
+  late.spoke(1, 'Priya', 131_500, 134_000)
+  assert.equal(late.at(130_000, 134_000), null)
+  late.spoke(3, BOT, 140_000, 144_000)
+  late.spoke(1, 'Priya', 141_500, 144_000)
+  assert.equal(late.at(140_000, 144_000), null)
 })
 
 test("Zoom's bursts of speaking within one line count as one stretch, so a pause between words loses no name", () => {
@@ -130,6 +165,28 @@ test('two people under one name are told apart; one who comes back, or is rename
   assert.equal(at(15_000, 18_000), 'Omar')
 })
 
+test("nobody shares a phone caller's label, or another person's by a letter that only looks different", () => {
+  const { spoke, at, names } = meeting()
+  names.event(event('join', 1, 'Phone caller 1'), T0)
+  names.event(event('join', 2, '+1 415-555-0100', { platform: 'dial_in' }), T0)
+  spoke(1, 'Phone caller 1', 0, 3000)
+  spoke(2, '+1 415-555-0100', 5000, 8000, { platform: 'dial_in' })
+  assert.equal(at(0, 3000), 'Phone caller 1 (participant)')
+  assert.equal(at(5000, 8000), 'Phone caller 1')
+  for (const [pid, name, label] of [[3, 'Priya Shah', 'Priya Shah'], [4, 'Pr\u0456ya Shah', 'Pr\u0456ya Shah (2)'], [5, 'Priya\u3164 Shah', 'Priya Shah (3)'], [6, 'Priya Shah (2)', 'Priya Shah (4)'], [7, 'Priya Shah (in chat)', 'Priya Shah (5)']] as const) {
+    names.event(event('join', pid, name), T0)
+    assert.equal(names.nameOf(pid), label)
+  }
+})
+
+test("a name that only begins like the assistant's is a person's, and names of other scripts keep their marks", () => {
+  const names = new SpeakerNames({ platform: 'zoom', botName: 'Nova (AI)' })
+  for (const [pid, name, label] of [[1, 'Nova Allen', 'Nova Allen'], [2, 'Nova Albright', 'Nova Albright'], [3, 'Nova (AI) (Unverified)', null], [4, 'राम', 'राम'], [5, 'रमा', 'रमा'], [6, 'たかた', 'たかた'], [7, 'たかだ', 'たかだ'], [8, 'นิด', 'นิด'], [9, 'นัด', 'นัด'], [10, 'José', 'José'], [11, 'Jose', 'Jose (2)'], [12, '한나', '한나']] as const) {
+    names.event(event('join', pid, name), T0)
+    assert.equal(names.nameOf(pid), label)
+  }
+})
+
 test("a display name can't break a transcript line, Claude's prompt, or pass for the assistant", () => {
   assert.equal(speakerLabel("Siobhán O'Neill-Shah (Acme)"), "Siobhán O'Neill-Shah (Acme)")
   assert.equal(speakerLabel('李 雷'), '李 雷')
@@ -138,7 +195,16 @@ test("a display name can't break a transcript line, Claude's prompt, or pass for
   assert.equal([...speakerLabel('x'.repeat(300))].length, 40)
   assert.equal(speakerLabel('🙂'), '')
   for (const own of ['Alex', ' ALEX ', 'A l e x', BOT, 'Speaker', 'Slides']) assert.match(speakerLabel(own, ['Alex', BOT]), / \(participant\)$/, own)
-  assert.equal(speakerLabel('Alexandra', ['Alex', BOT]), 'Alexandra')
+  for (const own of ['\u0410lex', 'Al\u2060ex', 'Al\u034Fex', 'AIex', 'Ａｌｅｘ', 'Alex\u3164', 'Alex AI', 'Alex - Assistant', 'Alex (AI)', 'Alex (in chat)', 'Alex (2)', 'Speaker (in chat)', 'Ph\u043Ene caller 3']) {
+    assert.match(speakerLabel(own, ['Alex', BOT]), / \(participant\)$/, own)
+  }
+  for (const own of ['\u1D00lex', '\u13AAlex', '\uA4EElex', 'AlexAI']) assert.match(speakerLabel(own, ['Alex', BOT]), / \(participant\)$/, own)
+  for (const other of ['Alexandra', 'Alex Smith', 'Sam Alex', 'Alexa Notes']) assert.equal(speakerLabel(other, ['Alex', BOT]), other)
+  // The endings the service gives labels itself are nobody's to have, whatever brackets they are in or how often.
+  for (const name of ['Priya (in chat)', 'Priya (participant)', 'Priya (3)', 'Priya （in ch\u0430t）', 'Priya (2) (In Chat) ', 'Priya (in chat', 'Priya (in chat))', 'Priya ((in chat))', 'Priya (in chat).', 'Priya (2)!', `Priya (in chat)${' '.repeat(40)}x`]) assert.equal(speakerLabel(name), name.endsWith('x') ? 'Priya (in chat) x' : 'Priya', name)
+  assert.equal(speakerLabel(`${'x'.repeat(30)} (in chat)yz`), 'x'.repeat(30))
+  assert.equal(speakerLabel('Omar：I agree'), 'Omar I agree')
+  assert.ok(speakerLabel('Omar \uD83D').isWellFormed())
 })
 
 test('once dropped, nothing is named and nothing more is taken; once the meeting is over, what was heard still names', () => {

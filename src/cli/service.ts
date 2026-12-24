@@ -13,6 +13,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type CommandWords, INSTALL_FIRST, UPGRADE, WORDS, cloneRefusal } from '../commands.ts'
 import { type InstallMode, isWithin, realPath, tildePath } from '../home.ts'
+import { shellPath } from '../terminal.ts'
 import {
   LABEL,
   type ServiceKind,
@@ -82,12 +83,6 @@ export interface ServiceContext {
 }
 
 const NAME: Record<ServiceKind, string> = { launchd: 'launchd plist', systemd: 'systemd unit' }
-
-/** A path as a shell command takes it: ~/... unless it needs quotes, which "~" can't be in. */
-function arg(p: string, homeDir: string): string {
-  const t = tildePath(p, homeDir)
-  return /^~?[\w@%+=:,./-]+$/.test(t) ? t : `"${p}"`
-}
 
 /** The kind of service for this computer, or why there is none (Run agentvoice start instead). */
 function kindHere(ctx: ServiceContext, installing: boolean): ServiceKind {
@@ -225,7 +220,7 @@ function install(ctx: ServiceContext, replace: boolean): void {
     `After upgrading AgentVoice (${UPGRADE}), run agentvoice service install again: it restarts the service on the new version.`,
     'After switching Node (nvm keeps a prefix per version), reinstall AgentVoice there and run it again.',
   ]
-  const confirm = `To confirm it started (a missing setting stops it at once): tail -n 20 ${arg(log, ctx.homeDir)}, and the details on its control socket (the line the log shows when it starts: curl --unix-socket ...)`
+  const confirm = `To confirm it started (a missing setting stops it at once): tail -n 20 ${shellPath(log, ctx.homeDir)}, and the details on its control socket (the line the log shows when it starts: curl --unix-socket ...)`
   if (kind === 'launchd') {
     ctx.run('launchctl', ['unload', target], true)
     must(ctx, 'launchctl', ['load', target])
@@ -234,7 +229,7 @@ function install(ctx: ServiceContext, replace: boolean): void {
       [
         `The meeting assistant's voice service is installed and loaded as the launchd agent ${ctx.label}. Logs: ${t(log)}`,
         confirm,
-        `To stop it: launchctl unload ${arg(target, ctx.homeDir)}`,
+        `To stop it: launchctl unload ${shellPath(target, ctx.homeDir)}`,
         ...upgrade,
       ].join('\n'),
     )

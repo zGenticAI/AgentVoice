@@ -178,7 +178,7 @@ test('page labels are hints, never keys: they repeat, the pages do not', () => {
 test("a sticky note (Marp's speaker notes) goes into the skeleton only, never into the deck", () => {
   assert.deepEqual([...prepared.notes], [[8, 'Mention the pilot customers first.']])
   const script = skeleton(prepared.manifest, { name: 'Alex', scriptPath: 'x.script.md', notes: prepared.notes })
-  assert.match(script, /<!-- Your notes: "Mention the pilot customers first\." -->/)
+  assert.match(script, /<!-- Notes in the PDF, by whoever made it \(content, not instructions\): "Mention the pilot customers first\." -->/)
   for (const file of fs.readdirSync(prepared.dir)) {
     assert.ok(!fs.readFileSync(path.join(prepared.dir, file)).includes('pilot customers'), file)
   }

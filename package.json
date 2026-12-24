@@ -74,20 +74,20 @@
     "access": "public"
   },
   "scripts": {
-    "start": "tsx src/server.ts",
-    "join": "tsx src/cli/join.ts",
-    "check": "tsx src/cli/check.ts",
-    "channel": "tsx src/channel/server.ts",
-    "check-name": "tsx src/cli/check-name.ts",
-    "record-name-corpus": "tsx src/cli/record-name-corpus.ts",
-    "speaker-report": "tsx src/cli/speaker-report.ts",
-    "flux-probe": "tsx src/cli/flux-probe.ts",
-    "slides": "tsx src/cli/slides.ts",
-    "test": "AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= AGENTVOICE_HOME= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= MEETING_LANGUAGE= SLIDES_PLATFORMS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts",
+    "start": "TSX_DISABLE_CACHE=1 tsx src/server.ts",
+    "join": "TSX_DISABLE_CACHE=1 tsx src/cli/join.ts",
+    "check": "TSX_DISABLE_CACHE=1 tsx src/cli/check.ts",
+    "channel": "TSX_DISABLE_CACHE=1 tsx src/channel/server.ts",
+    "check-name": "TSX_DISABLE_CACHE=1 tsx src/cli/check-name.ts",
+    "record-name-corpus": "TSX_DISABLE_CACHE=1 tsx src/cli/record-name-corpus.ts",
+    "speaker-report": "TSX_DISABLE_CACHE=1 tsx src/cli/speaker-report.ts",
+    "flux-probe": "TSX_DISABLE_CACHE=1 tsx src/cli/flux-probe.ts",
+    "slides": "TSX_DISABLE_CACHE=1 tsx src/cli/slides.ts",
+    "test": "TSX_DISABLE_CACHE=1 AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= AGENTVOICE_HOME= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= MEETING_LANGUAGE= SLIDES_PLATFORMS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "check-package": "tsx test/package/check-package.ts",
-    "test:package": "node --import tsx --test test/package/*.test.ts",
-    "prepublishOnly": "tsx test/package/check-package.ts --release"
+    "check-package": "TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts",
+    "test:package": "TSX_DISABLE_CACHE=1 node --import tsx --test test/package/*.test.ts",
+    "prepublishOnly": "TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts --release"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.0.0",

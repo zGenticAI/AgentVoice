@@ -3,12 +3,13 @@
 // refreshes its own files and never replaces one you changed (or one it didn't make) without your say: it stops, shows
 // the difference, and with --replace-changed keeps yours as a backup first. Two files are yours to add to, and setup
 // only merges into them: Claude Code's .claude/settings.local.json and OpenCode's .opencode/opencode.json.
-import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PACKAGE_NAME, isWithin, realPath, tildePath } from '../home.ts'
+import { type You, othersCanChange, othersRefusal, youAre } from '../ownership.ts'
+import { CONTROL } from '../terminal.ts'
 
 export type Client = 'claude-code' | 'codex' | 'opencode'
 export const CLIENTS: readonly Client[] = ['claude-code', 'codex', 'opencode']
@@ -18,95 +19,10 @@ export const MANIFEST = '.agentvoice-setup.json'
 /** A refusal: setup says why and stops (exit 1). */
 export class SetupError extends Error {}
 
-/** The way setup says to make a session folder, for this client. */
-export const sessionExample = (client: Client): string => `mkdir -p ~/agentvoice-session && cd ~/agentvoice-session && agentvoice setup ${client}`
-
-/** You, as setup checks who else could change a folder: your user id, and whether a group is yours alone. */
-export interface You {
-  uid: number
-  /** Whether no one but you is in this group, so that its being able to write a folder lets no one else change it. */
-  groupOfYours: (gid: number) => boolean
-}
-
-/** The user lists' lines for these getent arguments (group <gid>, passwd), or null where they can't be read. */
-export type Getent = (args: string[]) => string | null
-
-const runGetent: Getent = args => {
-  const run = spawnSync('getent', args, { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
-  return run.status === 0 ? run.stdout : null
-}
-
-/**
- * Whether a group is yours alone: your own primary group, named as you are (the group of your own that Debian, Ubuntu
- * and Fedora give each user, which is why their umask, 002, lets the group write what you make), with no one else in
- * it, as a member or as their own primary group. Read from the system's lists with getent; false wherever they can't
- * be read (macOS has no getent, and there every user's primary group is staff).
- */
-export function groupOfYoursAlone(gid: number, user?: { username: string; gid: number }, getent: Getent = runGetent): boolean {
-  let me = user
-  if (!me) {
-    try {
-      me = os.userInfo()
-    } catch {
-      return false
-    }
-  }
-  if (gid !== me.gid) return false
-  const group = getent(['group', String(gid)])?.split('\n').filter(Boolean)
-  if (group?.length !== 1) return false
-  const [name, , id, members = ''] = group[0].split(':')
-  if (name !== me.username || id !== String(gid)) return false
-  if (members.split(',').some(member => member !== '' && member !== me.username)) return false
-  const users = getent(['passwd'])
-  if (users === null) return false
-  return users
-    .split('\n')
-    .filter(Boolean)
-    .every(line => {
-      const [user, , , primary] = line.split(':')
-      return primary !== String(gid) || user === me.username
-    })
-}
-
-/**
- * You, for setup's checks: the uid given (else this process's), with groupOfYoursAlone asked once per group. null: no
- * uid (a platform without one), and nothing is checked of owners and modes.
- */
-export function youAre(uid?: number | null, groupOfYours?: (gid: number) => boolean): You | null {
-  const id = uid === undefined ? process.geteuid?.() : uid
-  if (id === undefined || id === null) return null
-  const asked = new Map<number, boolean>()
-  const alone = groupOfYours ?? ((gid: number) => groupOfYoursAlone(gid))
-  return {
-    uid: id,
-    groupOfYours: gid => {
-      if (!asked.has(gid)) asked.set(gid, alone(gid))
-      return asked.get(gid) as boolean
-    },
-  }
-}
-
-/**
- * Who else could change what is in a folder: its owner, if that isn't you or root; and anyone who may write it, if
- * that is others, or a group that isn't yours alone, without the sticky bit (/tmp has it: there only an entry's owner
- * may rename or delete it). null: no one.
- */
-export function othersCanChange(stat: fs.Stats, you: You): 'owner' | 'write' | null {
-  if (stat.uid !== you.uid && stat.uid !== 0) return 'owner'
-  if ((stat.mode & 0o1000) !== 0) return null
-  if ((stat.mode & 0o002) !== 0) return 'write'
-  return (stat.mode & 0o020) !== 0 && !you.groupOfYours(stat.gid) ? 'write' : null
-}
-
-/**
- * Why a folder others could change can't hold the session folder: who they are, and, for a folder of yours, the chmod
- * that makes it yours alone.
- */
-export function othersRefusal(dir: string, stat: fs.Stats, you: You, who: 'owner' | 'write', homeDir: string = os.homedir()): string {
-  if (who === 'owner') return `${tildePath(dir, homeDir)}, which belongs to another user`
-  const mode = (stat.mode & 0o7777).toString(8)
-  const fix = stat.uid === you.uid ? `; to make it yours alone, run chmod go-w ${JSON.stringify(dir)} and this again` : ''
-  return `${tildePath(dir, homeDir)}, which its group or others can write to (its mode is ${mode}${fix})`
+/** The way setup says to make a session folder, for this client. Codex's is one of its own (checkSessionFolder refuses one shared with it). */
+export const sessionExample = (client: Client): string => {
+  const folder = client === 'codex' ? '~/agentvoice-codex' : '~/agentvoice-session'
+  return `mkdir -p ${folder} && cd ${folder} && agentvoice setup ${client}`
 }
 
 export interface Manifest {
@@ -116,6 +32,8 @@ export interface Manifest {
   home: string
   /** The channel's command, as the configs start it: [node, bin, 'channel']. */
   command: string[]
+  /** This folder's number in your AgentVoice folder's list of the session folders setup made; none in a record from before it kept one. */
+  id?: string
   /** Per client, the files setup owns there and the hash of what it wrote. */
   clients: Partial<Record<Client, { files: Record<string, string> }>>
 }
@@ -167,6 +85,9 @@ export function parseManifest(text: string): Manifest | null {
   if (typeof m !== 'object' || m === null || Array.isArray(m)) return null
   if (m.package !== PACKAGE_NAME || typeof m.version !== 'string' || typeof m.home !== 'string' || !path.isAbsolute(m.home)) return null
   if (!Array.isArray(m.command) || !m.command.every(part => typeof part === 'string')) return null
+  // Its words are shown in messages: none setup wrote has a control character, which could rewrite what the terminal shows.
+  if ([m.version, m.home, ...m.command].some(part => CONTROL.test(part))) return null
+  if (m.id !== undefined && !(typeof m.id === 'string' && FOLDER_ID.test(m.id))) return null
   if (typeof m.clients !== 'object' || m.clients === null || Array.isArray(m.clients)) return null
   for (const [client, entry] of Object.entries(m.clients)) {
     if (!CLIENTS.includes(client as Client)) return null
@@ -175,6 +96,41 @@ export function parseManifest(text: string): Manifest | null {
     if (!Object.values(files).every(hash => typeof hash === 'string')) return null
   }
   return m as Manifest
+}
+
+/** The list of the session folders setup made, in your AgentVoice folder. */
+export const FOLDERS_FILE = 'setup-folders.json'
+const FOLDER_ID = /^[0-9a-f]{32}$/
+
+/**
+ * The numbers of the session folders setup made for this AgentVoice folder. A session folder's own record says what
+ * setup wrote there, but anyone can put such a file in a repository they give you: only a number on this list, in a
+ * folder no one else can write, says setup made it.
+ */
+export function knownFolders(ownerDir: string): Record<string, string> {
+  let text: string
+  try {
+    text = fs.readFileSync(path.join(ownerDir, FOLDERS_FILE), 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw err
+  }
+  try {
+    const folders = JSON.parse(text)?.folders
+    if (typeof folders !== 'object' || folders === null) return {}
+    return Object.fromEntries(Object.entries(folders).filter((e): e is [string, string] => FOLDER_ID.test(e[0]) && typeof e[1] === 'string'))
+  } catch {
+    return {}
+  }
+}
+
+/** Whether a record's number is on that list. */
+export const isKnown = (manifest: Manifest, ownerDir: string): boolean => manifest.id !== undefined && Object.hasOwn(knownFolders(ownerDir), manifest.id)
+
+/** Puts a session folder on the list, under its number, or a new one: returns it. */
+export function rememberFolder(ownerDir: string, folder: string, id: string = crypto.randomBytes(16).toString('hex')): string {
+  writeAtomic(path.join(ownerDir, FOLDERS_FILE), `${JSON.stringify({ folders: { ...knownFolders(ownerDir), [id]: folder } }, null, 2)}\n`)
+  return id
 }
 
 export interface Make {
@@ -420,6 +376,8 @@ export interface Apply {
   home: string
   command: string[]
   version: string
+  /** Puts the folder on your AgentVoice folder's list, once setup is sure to write there: its number (rememberFolder). */
+  remember?: () => string
   /** The command that runs this setup again with --replace-changed, for the refusal to name. */
   again: string
   /** Makes the folder a Git repository of its own, once it is there; returns whether it made one. */
@@ -474,12 +432,14 @@ export function applySetup(a: Apply): { made: boolean; repo: boolean; backups: s
     if (file.state === 'same' || (file.state === 'merged' && file.current === file.content)) continue
     writeAtomic(path.join(a.folder, file.rel), file.content, you)
   }
+  const id = a.remember?.()
   const owned = Object.fromEntries(planned.filter(file => !file.merged).map(file => [file.rel, sha256(file.content)]))
   const manifest: Manifest = {
     package: PACKAGE_NAME,
     version: a.version,
     home: a.home,
     command: a.command,
+    ...(id !== undefined ? { id } : {}),
     clients: { ...a.manifest?.clients, [a.client]: { files: owned } },
   }
   writeAtomic(path.join(a.folder, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, you)

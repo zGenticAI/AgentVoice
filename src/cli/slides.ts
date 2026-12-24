@@ -10,6 +10,7 @@ import { config } from '../config.ts'
 import { identity } from '../identity.ts'
 import { runCheck, runDelete, runList, runPrepare } from '../slides/actions.ts'
 import { decksDir } from '../slides/deck.ts'
+import { printable, printableLine } from '../terminal.ts'
 import { SLIDES_USAGE, slidesArgs } from './slides-args.ts'
 
 const args = slidesArgs(process.argv.slice(2))
@@ -47,5 +48,7 @@ switch (args.command) {
     break
 }
 const print = outcome.code ? console.error : console.log
-for (const line of outcome.lines) print(line)
+// A PDF's file name and a script's heading may be someone else's: nothing in them acts on the terminal, or makes a line.
+const shown = args.command === 'help' ? printable : printableLine
+for (const line of outcome.lines) print(shown(line))
 process.exitCode = outcome.code

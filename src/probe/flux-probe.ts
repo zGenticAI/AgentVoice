@@ -3,6 +3,7 @@
 // service (docs/flux-probe.md). Everything that touches the outside (Deepgram, ElevenLabs, ffmpeg, the terminal) comes
 // in through ProbeDeps, so the tests run it all against fakes.
 import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { wordsThatCount } from '../brain/attention.ts'
@@ -15,6 +16,8 @@ import {
   analyzeClip, analyzeForce, analyzeHold, analyzeIdle, cadence, cutShort, suggest,
 } from './flux-analysis.ts'
 import { formatReport } from './flux-report.ts'
+import { othersRefusal, sharedPlace, youAre } from '../ownership.ts'
+import { printable, redact } from '../terminal.ts'
 import { type Connect, STREAM_TIMING, type StreamRun, type StreamTiming, streamClip } from './flux-stream.ts'
 
 export const USAGE =
@@ -194,13 +197,6 @@ export function costLine(items: PlanItem[], o: { voice: boolean; leadMs: number;
   return `Cost: at most about ${(audioMs / 60000).toFixed(1)} min of Deepgram audio over ${streams} streams, and ${ttsChars} ElevenLabs characters${nv}.${idle}`
 }
 
-/** Replaces every secret in a text with [key]: nothing printed or written may hold one, whoever wrote it. */
-export function redact(text: string, secrets: string[]): string {
-  let out = text
-  for (const secret of secrets) if (secret && secret.length >= 4) out = out.split(secret).join('[key]')
-  return out
-}
-
 /**
  * Runs a command and resolves with what it wrote to stdout; onFirstData is called once, as the first of it arrives.
  * Rejects with code ENOENT when the command is not installed.
@@ -222,6 +218,12 @@ export function runProcess(command: string, args: string[], onFirstData?: () => 
     })
   })
 }
+
+/**
+ * A WAV file as ffmpeg's input, and nothing but a file: by its own name, "http:host.wav" would be an address to fetch,
+ * and another format could name others to open.
+ */
+export const localWav = (file: string): string[] => ['-protocol_whitelist', 'file,pipe', '-f', 'wav', '-i', `file:${path.resolve(file)}`]
 
 /** Runs ffmpeg: see runProcess. */
 export function runFfmpeg(args: string[], onFirstData?: () => void): Promise<Buffer> {
@@ -329,14 +331,17 @@ function openFailure(run: StreamRun): string {
  * stream after stream will not open.
  */
 export async function runProbe(args: ProbeArgs, deps: ProbeDeps): Promise<ProbeResult> {
-  const say = (text: string) => deps.out(redact(text, deps.secrets))
-  const log = (text: string) => deps.log(redact(text, deps.secrets))
+  const say = (text: string) => deps.out(printable(redact(text, deps.secrets)))
+  const log = (text: string) => deps.log(printable(redact(text, deps.secrets)))
   const timing: StreamTiming = { ...STREAM_TIMING, ...deps.timing }
   const forceAfterMs = deps.forceAfterMs ?? FORCE_AFTER_MS
   const holdMs = deps.holdMs ?? STT_HOLD_MS
   const retryWaitMs = deps.retryWaitMs ?? RETRY_WAIT_MS
   const ffmpeg = deps.ffmpeg ?? runFfmpeg
   const skipped: { id: string; why: string }[] = []
+
+  const unfit = args.json ? privateProblem(args.json) : ''
+  if (unfit) throw new Error(`--json: ${unfit}`)
 
   const notes: string[] = []
   let files: string[] = []
@@ -465,7 +470,7 @@ export async function runProbe(args: ProbeArgs, deps: ProbeDeps): Promise<ProbeR
       continue
     }
     try {
-      audio.set(item.id, await ffmpeg(['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', item.file as string, ...TO_PCM]))
+      audio.set(item.id, await ffmpeg(['-hide_banner', '-loglevel', 'error', '-nostdin', ...localWav(item.file as string), ...TO_PCM]))
     } catch (err) {
       skipped.push({ id: item.id, why: `${wav.reason}, and ffmpeg could not convert it: ${(err as Error).message}` })
     }
@@ -615,9 +620,38 @@ export async function runProbe(args: ProbeArgs, deps: ProbeDeps): Promise<ProbeR
 
 /** Writes a file only its owner can read (0600), making its folder, if it has to, only its owner can open (0700). */
 export function writePrivate(file: string, text: string): void {
-  const dir = path.dirname(path.resolve(file))
+  const target = path.resolve(file)
+  const dir = path.dirname(target)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(file, text, { mode: 0o600 })
-  // The mode applies only when the file is made: an older file of the same name is made private too.
-  fs.chmodSync(file, 0o600)
+  const problem = privateProblem(file)
+  if (problem) throw new Error(problem)
+  // Written to a new file of its own, then put in the other's place: a link or an open file left there is never written.
+  const temp = path.join(dir, `.${path.basename(target)}.${crypto.randomBytes(6).toString('hex')}.tmp`)
+  try {
+    fs.writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
+    fs.renameSync(temp, target)
+  } finally {
+    fs.rmSync(temp, { force: true })
+  }
+}
+
+/** Why writePrivate can't write there, or '': other users may change its folder, or something else is at that path. */
+export function privateProblem(file: string): string {
+  const target = path.resolve(file)
+  const dir = path.dirname(target)
+  const you = youAre()
+  const place = sharedPlace(dir, you)
+  if (place && you) return `${file} can't be written there, for you only: others could change ${othersRefusal(place.at, place.stat, you, place.who)}. Give a path in a folder only you can change.`
+  // What it leads to, for a link: /dev/stdout is one.
+  const there = fs.statSync(target, { throwIfNoEntry: false })
+  if (there && !there.isFile()) return `${file} is there already and isn't a plain file: give another path.`
+  // The nearest folder there is must take a new entry, or this is only found once the run is over.
+  let nearest = dir
+  while (!fs.existsSync(nearest)) nearest = path.dirname(nearest)
+  try {
+    fs.accessSync(nearest, fs.constants.W_OK | fs.constants.X_OK)
+  } catch {
+    return `${file} can't be written: you can't make files in ${nearest}.`
+  }
+  return ''
 }
