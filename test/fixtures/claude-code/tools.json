@@ -1,7 +1,7 @@
 [
   {
     "name": "reply",
-    "description": "Answer a meeting question. \"spoken\" is read aloud by Alex; \"detail\" is posted in the meeting chat. Neither may hold anything get_profile's never_share covers. Says whether Alex will say it: after about 60 seconds it has told the meeting it couldn't reach Sam's notes, and once the meeting has moved on it has stopped waiting; a later answer is only kept for the rest of the meeting.",
+    "description": "Answer a meeting question. \"spoken\" is read aloud by Alex; \"detail\" is posted in the meeting chat. Neither may hold anything get_profile's never_share covers. Says whether Alex will say it: after about 60 seconds it has told the meeting it couldn't reach Sam's notes, and once the meeting has moved on it has stopped waiting; a later answer is only kept for the rest of the meeting. People hear nothing until the first reply, so when there is more than one sentence to give, send the first sentence alone with \"more\" true, then the rest.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16,6 +16,10 @@
         "detail": {
           "type": "string",
           "description": "Optional longer text for the meeting chat"
+        },
+        "more": {
+          "type": "boolean",
+          "description": "true when the rest of the answer follows in another reply with the same question_id: Alex says this part at once, and waits about 20 seconds for the next. Leave it out of the last one."
         }
       },
       "required": [

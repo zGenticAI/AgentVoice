@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { WebSocketServer, WebSocket } from 'ws'
-import { LATE_QUESTIONS_KEPT, LEFT_NOTE, SERVICE_FEATURES, SessionBridge, type SessionAnswer } from '../src/bridge.ts'
+import { LATE_QUESTIONS_KEPT, LEFT_NOTE, MAX_PARTS, SERVICE_FEATURES, SessionBridge, type SessionAnswer, wholeAnswer } from '../src/bridge.ts'
 
 test('a question reaches the session and its reply comes back', async () => {
   const wss = new WebSocketServer({ port: 0 })
@@ -335,7 +335,7 @@ const acked = async (s: Awaited<ReturnType<typeof link>>, requestId: string) => 
 }
 
 /** A bridge whose late-answer handler keeps what it is given, or refuses with `refuse`. */
-function keeping(refuse?: string, options?: { lateAnswerMs?: number }) {
+function keeping(refuse?: string, options?: { lateAnswerMs?: number; partWaitMs?: number }) {
   const kept: { meeting: string; question: string; answer: SessionAnswer }[] = []
   const bridge = new SessionBridge(
     {
@@ -664,7 +664,7 @@ test('every link hears first what the voice service can do', async t => {
     setTimeout(() => resolve('nothing within 2 s'), 2000).unref()
   })
   assert.deepEqual(await first, { type: 'service', features: [...SERVICE_FEATURES] })
-  assert.deepEqual([...SERVICE_FEATURES], ['meeting_brief', 'why_not_answered', 'share_test', 'slides'])
+  assert.deepEqual([...SERVICE_FEATURES], ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts'])
 })
 
 test('a set_brief the voice service cannot save is acknowledged with why, and nothing is left to crash it', async t => {
@@ -872,4 +872,96 @@ test('the reason Alex stopped waiting is told: a timeout, or the meeting moving 
   turn.abort()
   assert.equal(await stopped, null)
   assert.equal(why, 'stopped')
+})
+
+// --- An answer sent in parts ------------------------------------------------------------------------------------------
+/** A bridge with a claimed session that has been asked the pilot question: part() sends a part and gives its ack. */
+async function inParts(t: { after(fn: () => void): void }, options?: { partWaitMs?: number }, signal?: AbortSignal) {
+  const { bridge, kept, wss, port } = keeping(undefined, options)
+  const a = await link(port)
+  t.after(() => {
+    for (const ws of wss.clients) ws.terminate()
+    wss.close()
+  })
+  a.send({ type: 'claim' })
+  await settle()
+  const answer = bridge.ask(pilot, 2000, signal)
+  await settle()
+  const id = a.questions()[0].id
+  let n = 0
+  const part = (spoken: string, more?: boolean, from = a) => {
+    const request_id = `p${++n}`
+    from.send({ type: 'reply', id, spoken, ...(more === undefined ? {} : { more }), request_id })
+    return acked(from, request_id)
+  }
+  return { bridge, kept, port, a, answer, part }
+}
+const waitsForMore = (bridge: SessionBridge) => (bridge as any).rests.size as number
+
+test('an answer sent in parts: each is handed on as it comes, and the last has nothing after it', async t => {
+  const s = await inParts(t)
+  assert.deepEqual(await s.part('On 3 March.', true), { type: 'ack', request_id: 'p1', ok: true })
+  const first = await s.answer
+  assert.equal(first?.spoken, 'On 3 March.', 'before the rest is written')
+  assert.equal((await s.part('It takes two weeks.', true)).ok, true)
+  assert.equal((await first!.next)?.spoken, 'It takes two weeks.')
+  s.a.send({ type: 'reply', id: s.a.questions()[0].id, spoken: '', detail: 'Kick-off at 10.' })
+  assert.deepEqual(await wholeAnswer(first!), { spoken: 'On 3 March. It takes two weeks.', detail: 'Kick-off at 10.' })
+  assert.equal(waitsForMore(s.bridge), 0)
+  assert.deepEqual(s.kept, [], 'the session keeps what came in time itself')
+  assert.match((await s.part('One more.')).note, /not waiting for that answer/)
+})
+
+test('the next part comes too late, or its session goes: Alex stops waiting, and what still comes is kept, each part', async t => {
+  const s = await inParts(t, { partWaitMs: 60 })
+  await s.part('On 3 March.', true)
+  assert.equal(await (await s.answer)!.next, null)
+  assert.deepEqual(await s.part('It takes two weeks.', true), { type: 'ack', request_id: 'p2', ok: false, late: true, why: 'rest', kept: true })
+  assert.equal((await s.part('It ends on the 17th.')).kept, true)
+  assert.deepEqual(s.kept.map(k => k.answer.spoken), ['It takes two weeks.', 'It ends on the 17th.'])
+
+  const u = await inParts(t)
+  await u.part('On 3 March.', true)
+  u.a.ws.close()
+  assert.equal(await (await u.answer)!.next, null, 'at once, not after its wait')
+})
+
+test('the turn stops between two parts: the rest still comes, for the meeting to keep', async t => {
+  const turn = new AbortController()
+  const s = await inParts(t, undefined, turn.signal)
+  await s.part('On 3 March.', true)
+  const { next } = (await s.answer)!
+  turn.abort()
+  const late = { type: 'ack', ok: false, late: true, why: 'stopped', kept: true }
+  assert.deepEqual(await s.part('It takes two weeks.', true), { ...late, request_id: 'p2' }, 'and the session is told that it is not said')
+  const second = (await next)!
+  assert.deepEqual([second.spoken, second.late], ['It takes two weeks.', true])
+  assert.deepEqual(await s.part('It ends on the 17th.'), { ...late, request_id: 'p3' })
+  assert.equal((await second.next)?.spoken, 'It ends on the 17th.')
+  assert.deepEqual(s.kept.map(k => k.answer.spoken), ['It takes two weeks.', 'It ends on the 17th.'], 'each once')
+  assert.equal(waitsForMore(s.bridge), 0)
+})
+
+test('only the session that sent the first part goes on with it, and no more parts than Alex takes', async t => {
+  const s = await inParts(t)
+  const b = await link(s.port)
+  await s.part('Part 1.', true)
+  const other = await s.part('From another session.', true, b)
+  assert.equal(other.ok, false)
+  assert.equal(other.late, undefined)
+  for (let i = 2; i < MAX_PARTS; i++) assert.equal((await s.part(`Part ${i}.`, true)).note, undefined)
+  assert.match((await s.part(`Part ${MAX_PARTS}.`, true)).note, /that is the last part Alex takes/)
+  const { spoken } = await wholeAnswer((await s.answer)!)
+  assert.equal(spoken.match(/Part/g)!.length, MAX_PARTS)
+  assert.equal(waitsForMore(s.bridge), 0)
+})
+
+test('Alex is asked to leave between two parts: no word of the question or its answer stays', async t => {
+  const s = await inParts(t)
+  await s.part('On 3 March.', true)
+  s.bridge.notify({ type: 'meeting_ended', meeting: 'k1', transcript_file: '', questions: [], minutes_file: '' })
+  assert.equal(await (await s.answer)!.next, null)
+  assert.deepEqual(held(s.bridge), [''])
+  assert.equal((await s.part('It takes two weeks.')).kept, false)
+  assert.deepEqual(s.kept, [])
 })

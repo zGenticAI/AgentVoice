@@ -23,6 +23,11 @@
 // else or asked to leave, or its page went (the session passes its turn's signal to ask). A reply that
 // comes after either is not said, but the bridge remembers recent questions for a while, so it can still
 // be kept with that meeting's additions (see lateReply), and the session is told which happened.
+//
+// A session can send an answer in parts, the first as soon as it has one ("more" on every reply but the last), so Alex
+// starts to speak while the rest is still being written. Each part comes from the session that sent the first, within
+// PART_WAIT_MS of the one before. They are waited for whatever becomes of the turn that asked, so that the answer is kept
+// whole for the meeting, unless Alex was asked to leave.
 import { randomUUID } from 'node:crypto'
 import WebSocket from 'ws'
 import { identity } from './identity.ts'
@@ -36,8 +41,9 @@ import type { PresentationEvent, PresentationSummary, PresenterStatus } from './
  * share_test: the screen-share test (npm run join --share-test only: neither join_meeting nor the bridge can ask for it).
  * slides: a meeting joined with slides to present (join_meeting's and /api/join's slides), and the owner's controls of
  * them (slides_status, slides_control, /api/slides). Presenting is still off on a platform until SLIDES_PLATFORMS lists it.
+ * reply_parts: an answer in parts (reply's more).
  */
-export const SERVICE_FEATURES = ['meeting_brief', 'why_not_answered', 'share_test', 'slides'] as const
+export const SERVICE_FEATURES = ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts'] as const
 
 /** What get_brief says of a meeting's brief: its own (with its text), the shared one, or none (no such meeting now). */
 export type BriefFor = { brief_for: 'this_meeting'; text: string } | { brief_for: 'shared' } | { brief_for: 'unknown_meeting' }
@@ -74,7 +80,8 @@ export type ToSession =
   // meeting: for join_meeting, the key Alex's questions from that meeting will carry.
   // For a reply, ok is true when Alex was still waiting for it and will say it. late: Alex had stopped
   // waiting, and why says why: 'timeout' (it told the meeting it couldn't reach the owner's notes) or
-  // 'stopped' (the meeting moved on first, so it said nothing about it). kept: the answer went into that
+  // 'stopped' (the meeting moved on first, so it said nothing about it) or 'rest' (it was the next part of an answer, and
+  // Alex had stopped waiting for more). kept: the answer went into that
   // meeting's additions all the same (note says why not, when it did not).
   // slides: for slides_status and slides_control, the presentation as it is now (bot: the meeting's bot).
   | {
@@ -101,7 +108,8 @@ export type FromSession =
   // (epoch ms; now if left out). hold_until: until when its meeting-assistant is taking questions.
   | { type: 'claim'; at?: number; hold_until?: number }
   // request_id: acknowledged with whether Alex will say it (older channel servers leave it out: no ack).
-  | { type: 'reply'; id: string; spoken: string; detail?: string; request_id?: string }
+  // more: this is not all of the answer, and the next part follows (only to a service with 'reply_parts').
+  | { type: 'reply'; id: string; spoken: string; detail?: string; more?: boolean; request_id?: string }
   // meeting: that meeting's key; without it, the latest meeting Alex is in (refused while it is in several).
   | { type: 'post_chat'; request_id: string; message: string; meeting?: string }
   // max_chars: only the latest lines, up to that many characters (500 to 60,000; 12,000 if left out).
@@ -148,6 +156,18 @@ export interface SlidesReply {
 export interface SessionAnswer {
   spoken: string
   detail?: string
+  /** An answer sent in parts, and this is not the last: what comes next, or null when Alex stopped waiting for it. */
+  next?: Promise<SessionAnswer | null>
+  /** This part came once the turn that asked had stopped: it isn't said, and is with the meeting's additions already. */
+  late?: true
+}
+
+/** All of an answer, once its last part is here (or Alex has stopped waiting for more of it). */
+export async function wholeAnswer(first: SessionAnswer): Promise<SessionAnswer> {
+  const parts = [first]
+  for (let part = await first.next; part; part = await part.next) parts.push(part)
+  const detail = parts.map(p => p.detail?.trim()).filter(Boolean).join('\n\n')
+  return { spoken: parts.map(p => p.spoken.trim()).filter(Boolean).join(' '), ...(detail ? { detail } : {}) }
 }
 
 export type Ack = Extract<ToSession, { type: 'ack' }>
@@ -158,8 +178,9 @@ export type Ack = Extract<ToSession, { type: 'ack' }>
  * first (it was told never mind, asked something else or asked to leave, or its page went),
  * so it never said anything about it. 'no_taker': no linked session could take it (none had its meeting-assistant
  * taking questions, and none could be sent one), so it told the meeting at once that it couldn't reach the notes.
+ * 'rest': it had the first of the answer, and the next part didn't come in time (or its session unlinked).
  */
-export type GaveUp = 'timeout' | 'stopped' | 'no_taker'
+export type GaveUp = 'timeout' | 'stopped' | 'no_taker' | 'rest'
 
 export interface BridgeHandlers {
   /** A meeting's transcript (the one with this key, else the latest): its latest lines, up to maxChars characters if given. */
@@ -211,6 +232,9 @@ export const WHY_MAX_LINES = 50
 // or removal).
 export const LATE_ANSWER_MS = 10 * 60_000
 export const LATE_QUESTIONS_KEPT = 50
+// How long Alex waits for the next part of an answer, and the most parts it takes: the turn is open meanwhile.
+export const PART_WAIT_MS = 20_000
+export const MAX_PARTS = 6
 // Why a late reply to a question from a meeting Alex was asked to leave, or removed from, is not kept.
 export const LEFT_NOTE = `${identity.name} was asked to leave that meeting, or removed from it`
 
@@ -225,8 +249,23 @@ interface Waiting {
   /** The rest of what was asked, to send it on to another session. */
   asked_by: string
   context: string
+  /** The turn that asked. */
+  signal?: AbortSignal
   /** why: set when Alex stopped waiting without an answer. */
   resolve: (answer: SessionAnswer | null, why?: GaveUp) => void
+}
+
+/** An answer whose next part Alex is waiting for. */
+interface Rest {
+  /** The session that sent the first part: the others come from it too. */
+  link: Link
+  meeting: string
+  question: string
+  /** The turn that asked: once it has stopped, the parts still to come are only kept. */
+  signal?: AbortSignal
+  /** How many parts have come. */
+  parts: number
+  resolve: (part: SessionAnswer | null) => void
 }
 
 /**
@@ -269,15 +308,18 @@ export class SessionBridge {
   private claims = 0
   private logged: string | null = null
   private waiting = new Map<string, Waiting>()
+  private rests = new Map<string, Rest>()
   private expired = new Map<string, Expired>()
   private readonly lateAnswerMs: number
+  private readonly partWaitMs: number
 
-  /** options.lateAnswerMs: how long a late answer can still be kept (tests make it short). */
+  /** options.lateAnswerMs: how long a late answer can still be kept. partWaitMs: PART_WAIT_MS. Tests make them short. */
   constructor(
     private handlers: BridgeHandlers,
-    options: { lateAnswerMs?: number } = {},
+    options: { lateAnswerMs?: number; partWaitMs?: number } = {},
   ) {
     this.lateAnswerMs = options.lateAnswerMs ?? LATE_ANSWER_MS
+    this.partWaitMs = options.partWaitMs ?? PART_WAIT_MS
   }
 
   get connected(): boolean {
@@ -326,6 +368,7 @@ export class SessionBridge {
         if (!w.links.delete(link) || w.links.size) continue
         this.giveUp(id, w, 'timeout')
       }
+      for (const [id, rest] of this.rests) if (rest.link === link) this.endRest(id, rest, 'rest')
       console.log(`[bridge] Coding session unlinked (${this.links.length} linked)`)
       this.logActive(this.active)
     })
@@ -346,6 +389,7 @@ export class SessionBridge {
    */
   private forgetMeeting(meeting: string): void {
     for (const [id, w] of this.waiting) if (w.meeting === meeting) this.giveUp(id, w, 'stopped')
+    for (const [id, rest] of this.rests) if (rest.meeting === meeting) this.endRest(id, rest, 'stopped')
     for (const [id, e] of this.expired) if (e.meeting === meeting) this.expired.set(id, { ...e, question: '', left: true })
   }
 
@@ -353,7 +397,7 @@ export class SessionBridge {
    * Sends a question to the active session (every session if none has claimed), and on to others if it can't take it;
    * resolves with the first answer, or null on timeout, no session or no taker. signal: the turn that asked. When it
    * aborts (the meeting has moved on), Alex stops waiting at once and resolves null, and a reply that comes later goes
-   * the late way. gaveUp: told why, when Alex stops waiting without an answer.
+   * the late way. An answer sent in parts resolves with the first of them, which has the next (SessionAnswer.next). gaveUp: told why, when Alex stops waiting without an answer.
    */
   ask(
     q: { question: string; asked_by: string; meeting: string; context: string },
@@ -378,6 +422,7 @@ export class SessionBridge {
         question: q.question,
         asked_by: q.asked_by,
         context: q.context,
+        signal,
         resolve: (answer, why) => {
           clearTimeout(timer)
           signal?.removeEventListener('abort', stopped)
@@ -398,11 +443,41 @@ export class SessionBridge {
     // Once only: whichever comes first of an answer, the timeout, the session unlinking or the turn stopping.
     if (this.waiting.get(id) !== w) return
     this.waiting.delete(id)
-    this.expired.set(id, { at: Date.now(), meeting: w.meeting, question: w.question, why })
+    this.remember(id, w, why)
+    w.resolve(null, why)
+  }
+
+  /** Remembers a question Alex stopped waiting for, for a late answer to it. */
+  private remember(id: string, { meeting, question }: { meeting: string; question: string }, why: GaveUp): void {
+    this.expired.set(id, { at: Date.now(), meeting, question, why })
     // Forgotten on time even when nothing else happens on the bridge for hours: the words are the meeting's.
     setTimeout(() => this.expired.delete(id), this.lateAnswerMs).unref()
     this.forgetOldQuestions()
-    w.resolve(null, why)
+  }
+
+  /** A part of an answer that is not its last: with it goes the wait for the next one, from the same session. */
+  private firstOf(id: string, link: Link, part: SessionAnswer, { meeting, question, signal }: Pick<Rest, 'meeting' | 'question' | 'signal'>, parts: number): SessionAnswer {
+    const next = new Promise<SessionAnswer | null>(resolve => {
+      const timer = setTimeout(() => this.endRest(id, rest, 'rest'), this.partWaitMs)
+      timer.unref()
+      const rest: Rest = {
+        link, meeting, question, signal, parts,
+        resolve: answer => {
+          clearTimeout(timer)
+          resolve(answer)
+        },
+      }
+      this.rests.set(id, rest)
+    })
+    return { ...part, next }
+  }
+
+  /** Alex stops waiting for more of an answer. A part that still comes is kept as a late answer is. */
+  private endRest(id: string, rest: Rest, why: GaveUp): void {
+    if (this.rests.get(id) !== rest) return
+    this.rests.delete(id)
+    this.remember(id, rest, why)
+    rest.resolve(null)
   }
 
   /**
@@ -434,16 +509,17 @@ export class SessionBridge {
   /**
    * A reply to a question Alex is no longer waiting for. It is never said. If Alex gave up on it lately (it
    * timed out, or the meeting moved on), it is kept with that meeting's additions, unless the meeting is
-   * over or Alex was asked to leave it, so Alex answers from it if it comes up again. Each question is kept once.
+   * over or Alex was asked to leave it, so Alex answers from it if it comes up again. Each question is kept once, or, in
+   * an answer sent in parts (more), each part of it.
    */
-  private lateReply(id: string, answer: SessionAnswer): Omit<Ack, 'type' | 'request_id'> {
+  private lateReply(id: string, answer: SessionAnswer, more = false): Omit<Ack, 'type' | 'request_id'> {
     this.forgetOldQuestions()
     const asked = this.expired.get(id)
     if (!asked) {
       const why = 'another session answered it first, or it was asked too long ago'
       return { ok: false, note: `${identity.name} is not waiting for that answer: ${why}` }
     }
-    this.expired.delete(id)
+    if (!more) this.expired.delete(id)
     if (asked.left) {
       console.log(`[bridge] An answer came for a meeting ${identity.name} was asked to leave or removed from: not kept`)
       return { ok: false, late: true, why: asked.why, kept: false, note: LEFT_NOTE }
@@ -520,13 +596,26 @@ export class SessionBridge {
         const answer: SessionAnswer = { spoken: String(msg.spoken ?? ''), detail: msg.detail ? String(msg.detail) : undefined }
         // The first reply wins, whichever session sends it.
         const w = this.waiting.get(id)
+        const rest = this.rests.get(id)
+        const more = msg.more === true
         let result: Omit<Ack, 'type' | 'request_id'>
         if (w) {
           this.waiting.delete(id)
-          w.resolve(answer)
+          w.resolve(more ? this.firstOf(id, link, answer, w, 1) : answer)
           result = { ok: true }
+        } else if (rest?.link === link) {
+          this.rests.delete(id)
+          const parts = rest.parts + 1
+          const goesOn = more && parts < MAX_PARTS
+          // The meeting has moved on since the part before: this one is kept, as a late answer, and the session is told so.
+          const stopped = rest.signal?.aborted === true
+          if (stopped) this.remember(id, rest, 'stopped')
+          const late = stopped ? this.lateReply(id, answer, goesOn) : null
+          const part: SessionAnswer = late ? { ...answer, late: true } : answer
+          rest.resolve(goesOn ? this.firstOf(id, link, part, rest, parts) : part)
+          result = late ?? { ok: true, ...(more && !goesOn ? { note: `that is the last part ${identity.name} takes of one answer: put anything else in the chat with post_chat` } : {}) }
         } else {
-          result = this.lateReply(id, answer)
+          result = this.lateReply(id, answer, more)
         }
         // The session hears whether Alex will say it, so it never takes an answer as given when it wasn't.
         if (typeof msg.request_id === 'string' && msg.request_id) this.send(link, { type: 'ack', request_id: msg.request_id, ...result })

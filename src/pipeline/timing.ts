@@ -37,6 +37,8 @@ export class AnswerTimer {
   private readonly from: number
   private readonly at = new Map<Stage, number>()
   private cache: boolean | undefined
+  private parts = 0
+  private lastPart = 0
 
   constructor(
     private readonly turnEnd: TurnEnd = {},
@@ -48,6 +50,13 @@ export class AnswerTimer {
   /** The answer got this far just now. Only the first time counts. */
   mark(stage: Stage): void {
     if (!this.at.has(stage)) this.at.set(stage, this.now() - this.from)
+  }
+
+  /** The owner's session answered, or sent the next part of its answer, just now. */
+  part(): void {
+    this.mark('session')
+    this.parts++
+    this.lastPart = this.now() - this.from
   }
 
   /** Whether Claude read the start of the request from its prompt cache. */
@@ -76,8 +85,9 @@ export class AnswerTimer {
     if (session !== undefined) {
       const heard = at.get('session_sound')
       const looked = at.get('looked')
-      const look = looked === undefined ? '' : `, whether it was still wanted took ${seconds(looked - session)}`
-      parts.push(`the owner's session answered at ${seconds(session)}${look}${heard === undefined ? '' : `, heard from ${seconds(heard)}`}`)
+      // Once the meeting has heard the first part, a look at a later one is no wait for the answer.
+      const look = looked === undefined || (heard !== undefined && looked > heard) ? '' : `, whether it was still wanted took ${seconds(looked - session)}`
+      parts.push(`the owner's session answered at ${seconds(session)}${look}${heard === undefined ? '' : `, heard from ${seconds(heard)}`}${this.parts > 1 ? `, the last of its ${this.parts} parts came at ${seconds(this.lastPart)}` : ''}`)
     }
     const { afterWordsMs, trigger } = this.turnEnd
     if (afterWordsMs !== undefined) parts.push(`the turn ended ${seconds(afterWordsMs)} after its last word`)
