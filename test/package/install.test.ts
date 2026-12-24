@@ -340,17 +340,20 @@ for (const [n, c] of CASES.entries()) {
     assert.equal(fs.readFileSync(path.join(session, '.claude/settings.json'), 'utf8'), fs.readFileSync(path.join(PKG, '.claude/settings.json'), 'utf8'))
     assert.equal(fs.readFileSync(path.join(session, '.claude/agents/meeting-assistant.md'), 'utf8'), fs.readFileSync(path.join(PKG, '.claude/agents/meeting-assistant.md'), 'utf8'))
     const allow = JSON.parse(fs.readFileSync(path.join(session, '.claude/settings.local.json'), 'utf8')).permissions.allow as string[]
-    assert.ok(allow.includes(`Read(/${c.home}/data/transcripts/**)`) && allow.includes(`Read(/${c.home}/data/minutes/**)`), allow.join('\n'))
+    assert.ok(allow.includes('mcp__zoom-meeting__get_meeting_record') && !allow.some(rule => rule.startsWith('Read(')), allow.join('\n'))
     const added = calls().find(call => call.cmd === 'claude' && call.args[1] === 'add')
     assert.deepEqual(added?.args, ['mcp', 'add', '--scope', 'local', 'zoom-meeting', '-e', `AGENTVOICE_HOME=${c.home}`, '--', node, bin, 'channel'])
     await starts([node, bin, 'channel'], { AGENTVOICE_HOME: c.home })
 
-    const codex = run(['setup', 'codex', session])
+    // Codex has a folder of its own: its commands could change what the other clients load.
+    assert.match(run(['setup', 'codex', session]).stderr, /Codex can't share a folder with another client/)
+    const codexSession = `${session}-codex`
+    const codex = run(['setup', 'codex', codexSession])
     assert.equal(codex.status, 0, codex.stdout + codex.stderr)
-    const toml = parseToml(fs.readFileSync(path.join(session, '.codex/config.toml'), 'utf8'))
+    const toml = parseToml(fs.readFileSync(path.join(codexSession, '.codex/config.toml'), 'utf8'))
     const server = (toml.mcp_servers as TomlTable)['zoom-meeting'] as TomlTable
     assert.deepEqual([server.command, server.args, server.env], [node, [bin, 'channel'], { AGENTVOICE_CLIENT: 'codex', AGENTVOICE_HOME: c.home }])
-    assert.equal(fs.readFileSync(path.join(session, '.codex/agents/meeting-assistant.toml'), 'utf8'), fs.readFileSync(path.join(PKG, '.codex/agents/meeting-assistant.toml'), 'utf8'))
+    assert.equal(fs.readFileSync(path.join(codexSession, '.codex/agents/meeting-assistant.toml'), 'utf8'), fs.readFileSync(path.join(PKG, '.codex/agents/meeting-assistant.toml'), 'utf8'))
     await starts([server.command as string, ...(server.args as string[])], server.env as Record<string, string>)
 
     const opencode = run(['setup', 'opencode', session])
@@ -367,7 +370,7 @@ for (const [n, c] of CASES.entries()) {
     assert.equal(again.status, 0, again.stdout + again.stderr)
     assert.doesNotMatch(again.stdout, /^Made /m)
     const manifest = JSON.parse(fs.readFileSync(path.join(session, '.agentvoice-setup.json'), 'utf8'))
-    assert.deepEqual([manifest.version, manifest.home, Object.keys(manifest.clients).sort()], [VERSION, c.home, ['claude-code', 'codex', 'opencode']])
+    assert.deepEqual([manifest.version, manifest.home, Object.keys(manifest.clients).sort()], [VERSION, c.home, ['claude-code', 'opencode']])
 
     // A folder with someone's file in it: refused, nothing written.
     const notes = path.join(TMP, `notes-${n}`)

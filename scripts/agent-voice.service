@@ -10,6 +10,8 @@ Description=__LABEL__: the meeting assistant's voice service
 [Service]
 Type=simple
 WorkingDirectory=__DIR__
+# tsx keeps compiled code in memory: its cache is a folder in /tmp that another user could make first (bin/agentvoice.js).
+Environment=TSX_DISABLE_CACHE=1
 ExecStart="__NODE__" "__DIR__/node_modules/tsx/dist/cli.mjs" src/server.ts
 # Started again whenever it stops, as launchd's KeepAlive does on macOS: a crash exits with 1 once the bots are out.
 Restart=always

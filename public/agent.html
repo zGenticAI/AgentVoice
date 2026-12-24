@@ -162,9 +162,10 @@
   }
   requestAnimationFrame(draw)
 
-  // ?preview=listening or ?preview=speaking draws the page without starting any audio.
+  // ?preview=listening or ?preview=speaking draws the page without starting any audio. Only the states above: any other
+  // text in the address is never shown.
   const preview = new URLSearchParams(location.search).get('preview')
-  if (preview) show(preview)
+  if (preview && Object.hasOwn(label, preview)) show(preview)
   else
     startAgent({ onState: show, onOutput: a => (analyser = a, bins = new Uint8Array(a.frequencyBinCount)) })
       // Fixed words, as the service sends: the page is the assistant's camera, and an error can name this computer's

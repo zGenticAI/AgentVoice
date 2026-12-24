@@ -1,7 +1,7 @@
 // What the screen-share test may print or write: never a key or token, the meeting link (nor its id or passcode), a
 // share's address, the public address, the meeting's key or the bot's id. Everything the test prints, its report and
 // its JSON go through scrub, whoever wrote the text: the service's answers included.
-import { redact } from '../probe/flux-probe.ts'
+import { redact } from '../terminal.ts'
 
 /** The parts of a meeting link that would let someone in: its path's ids and its query's values (a passcode). */
 function linkParts(meetingUrl: string): string[] {

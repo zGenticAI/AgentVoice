@@ -281,7 +281,19 @@ const MCP_ASKS: readonly AlwaysAsk[] = [
   { action: 'zoom-meeting_set_brief', resource: '*', named: 'set_brief' },
   { action: 'zoom-meeting_slides_control', resource: '*', named: 'slides_control' },
 ]
+/**
+ * Any shell command, and any edit: a saved approval for all of them (OpenCode's edit tool saves "*") would let meeting
+ * text posted into the session, with nobody watching, run or change something. Checked with a command and a file no
+ * narrower approval names, so one for a single harmless command stops nothing.
+ */
+const OPEN_ASKS: readonly AlwaysAsk[] = [
+  { action: 'shell', resource: 'agentvoice-any-command', named: 'every shell command' },
+  { action: 'edit', resource: 'agentvoice-any-file', named: 'every edit' },
+  { action: 'edit', resource: 'profile.md', named: 'edits to profile.md' },
+  { action: 'edit', resource: 'opencode.json', named: 'edits to opencode.json' },
+]
 const CLONE_SLIDES = commandWords('clone', OWNER_DIR).run('slides')
+const CLONE_JOIN = commandWords('clone', OWNER_DIR).run('join')
 
 /**
  * What the committed opencode.json makes ask every time (decision: they always ask), as OpenCode checks a call against
@@ -291,22 +303,28 @@ export const ALWAYS_ASK: readonly AlwaysAsk[] = [
   ...MCP_ASKS,
   { action: 'shell', resource: CLONE_SLIDES, named: CLONE_SLIDES },
   { action: 'shell', resource: commandWords('clone', OWNER_DIR).run('slides', 'start deck.pdf'), named: CLONE_SLIDES },
+  { action: 'shell', resource: commandWords('clone', OWNER_DIR).run('join', '"https://zoom.us/j/1"'), named: CLONE_JOIN },
+  ...OPEN_ASKS,
 ]
 
 /**
- * The same, in this mode. Installed from npm, the slides command is agentvoice slides, which the opencode.json that
- * agentvoice setup writes makes ask however it is run: by name, or as the command that same file starts the channel
+ * The same, in this mode. Installed from npm, the slides command is agentvoice slides (and
+ * agentvoice join), which the opencode.json that agentvoice setup writes makes ask however it is run: by name, or as the command that same file starts the channel
  * with (<node> <bin>, command()).
  */
 export function alwaysAsk(mode: InstallMode, command: () => [string, string] = agentvoiceCommand): readonly AlwaysAsk[] {
   if (mode === 'clone') return ALWAYS_ASK
   const slides = commandWords('installed', OWNER_DIR).run('slides')
+  const join = commandWords('installed', OWNER_DIR).run('join')
   const [node, bin] = command()
   return [
     ...MCP_ASKS,
     { action: 'shell', resource: slides, named: slides },
     { action: 'shell', resource: `${slides} prepare deck.pdf`, named: slides },
     { action: 'shell', resource: `${node} ${bin} slides prepare deck.pdf`, named: slides },
+    { action: 'shell', resource: `${join} "https://zoom.us/j/1"`, named: join },
+    { action: 'shell', resource: `${node} ${bin} join "https://zoom.us/j/1"`, named: join },
+    ...OPEN_ASKS,
   ]
 }
 

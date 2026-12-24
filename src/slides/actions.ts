@@ -10,8 +10,9 @@ import { DeckError, DeckStore, TEMP_PREFIX, UNFINISHED_MAX_AGE_MS, scriptKey, sc
 import { type Kind, linkKind, refusal } from './detect.ts'
 import { DECK_ID, type Manifest, WARNINGS } from './manifest.ts'
 import {
-  type Checked, MAX_SCRIPT_FILE_BYTES, type Problem, checkScript, mergeScript, parseScript, shellArg, skeleton, structureProblems, unclear,
+  type Checked, MAX_SCRIPT_FILE_BYTES, type Problem, checkScript, mergeScript, parseScript, skeleton, structureProblems, unclear,
 } from './script.ts'
+import { printableLine, shellArg } from '../terminal.ts'
 import { type SheetSlide, contactSheet, writeSheet } from './sheet.ts'
 
 export interface Outcome {

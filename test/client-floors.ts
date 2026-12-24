@@ -17,7 +17,7 @@ export const FOLDER = `${HOME}/av`
  * A glob as Claude Code's rules, gitignore and Codex's globset (with literal separators) read it: "**" spans folders
  * ("**\/" also matches none), "*" and "?" stay within one name.
  */
-export function globRegExp(glob: string): RegExp {
+export function globRegExp(glob: string, flags = ''): RegExp {
   let out = ''
   for (let i = 0; i < glob.length; i++) {
     if (glob.startsWith('**/', i)) {
@@ -26,11 +26,16 @@ export function globRegExp(glob: string): RegExp {
     } else if (glob.startsWith('**', i)) {
       out += '.*'
       i += 1
+    } else if (glob[i] === '[' && /^\[[a-zA-Z0-9-]+\]/.test(glob.slice(i))) {
+      // A set of letters and digits. Not "[!x]": Claude Code 2.1.357 takes the "!" for one of the set.
+      const set = glob.slice(i, glob.indexOf(']', i) + 1)
+      out += set
+      i += set.length - 1
     } else if (glob[i] === '*') out += '[^/]*'
     else if (glob[i] === '?') out += '[^/]'
     else out += glob[i].replace(/[.+^${}()|[\]\\]/g, '\\$&')
   }
-  return new RegExp(`^${out}$`)
+  return new RegExp(`^${out}$`, flags)
 }
 const hasGlob = (p: string) => /[*?[\]]/.test(p)
 
@@ -90,7 +95,8 @@ export function floorsFor({ home, project }: FloorPlace, files: FloorFiles) {
     const abs = absolute(p)
     return rules.some(rule => {
       const full = claudeGlob(rule)
-      return !!full && globRegExp(full).test(abs)
+      // Claude Code's rules match whatever the case.
+      return !!full && globRegExp(full, 'i').test(abs)
     })
   }
 

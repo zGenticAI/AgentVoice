@@ -46,7 +46,7 @@ agentvoice join "<meeting link>" --share-test --keep
 
 | Option | What it does |
 | --- | --- |
-| `--json <file>` | Also writes the raw step records to that file, readable only by you (0600; a folder it has to make is 0700). |
+| `--json <file>` | Also writes the raw step records to that file, readable only by you (0600; a folder it has to make is 0700, and one other users can write to is refused). |
 | `--keep` | Alex stays in the meeting when the test ends, or when you stop it. Say "Alex, please leave", or remove it, when you are done. |
 | `--brief <file>` | As for any join. |
 

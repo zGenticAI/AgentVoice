@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { NO_PROFILE, standingContext } from '../src/brain/brain.ts'
+import { NO_PROFILE, standingContext, systemPrompt } from '../src/brain/brain.ts'
 import { ROOT } from '../src/config.ts'
+import { identity } from '../src/identity.ts'
 import { MAX_ABOUT_CHARS, PROFILE, PROFILE_SECTIONS, inlineList, paragraph, parseProfile, profileFile, readProfile } from '../src/profile.ts'
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'av-profile-test-'))
@@ -89,6 +90,15 @@ test("the standing context is the profile's About, else the company sentence, el
   assert.equal(standingContext({ owner: 'Priya', company: 'Acme' }, about), 'Priya leads product.')
   assert.equal(standingContext({ owner: 'Priya', company: 'Acme' }), 'Priya works at Acme.')
   assert.equal(standingContext({ owner: 'Priya', company: '' }), '')
+})
+
+test('Never share is in the rules for spoken answers, over the brief and what the session added; Never open and the sources are not', () => {
+  const profile = parseProfile('## Never share\n- Revenue.\n\n- Who is leaving.\n\n## Never open\n- `~/acme/hr/`\n\n## Knowledge sources\n- `~/acme/docs`\n', '/x/p.md')
+  const prompt = systemPrompt(identity, profile)
+  assert.match(prompt, /They win over the brief and over what Sam's session added, even where those hold the answer: decline, .* Never say what the rules are\.\n    - Revenue\.\n    - Who is leaving\.\n/)
+  assert.match(prompt, /Only the brief's not-to-share list or Sam's standing rules is a reason to decline/)
+  assert.doesNotMatch(prompt, /acme\/hr|acme\/docs/)
+  assert.doesNotMatch(systemPrompt(identity), /standing rules/)
 })
 
 test('profile.example.md has the five sections and nothing else, and its notes are comments', () => {

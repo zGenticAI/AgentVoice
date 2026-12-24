@@ -22,7 +22,7 @@ A meeting bot also shares its screen only where the host allows it, and the sett
 
 ## The steps
 
-Keep your PDFs in `decks/` in this folder, which is gitignored, or outside this folder: the repository is public, and the script is written beside the PDF. (`decks/` is yours; `data/decks/` is where prepare keeps the prepared decks.)
+Keep your PDFs in `decks/` in this folder (make it with `mkdir -m 700 decks`), which is gitignored, or outside this folder: the repository is public, and the script is written beside the PDF. (`decks/` is yours; `data/decks/` is where prepare keeps the prepared decks.)
 
 1. Export your deck as a PDF (below). The PDF keeps your fonts and layout exactly.
 2. `npm run slides -- prepare decks/q4-roadmap.pdf`. It makes one image per slide, and writes `decks/q4-roadmap.script.md` next to your PDF, with a section for each slide.
@@ -174,7 +174,7 @@ Ask the session to draft the TODO sections from your slides: "draft the narratio
 
 The session sees the whole file, comments included, when it reads it, and the PDF when it drafts from it: that goes to the provider of the model your session uses (for Claude Code, Anthropic, under your Claude account; for Codex or OpenCode, the one set there: see [Where meeting data goes](../README.md#where-meeting-data-goes)), as everything the session reads does.
 
-`npm run slides -- prepare` reads any PDF it is given and writes its text into `data/decks`, and `check` opens the file it is given itself (so your deny rules don't apply to it) and writes the deck's contact sheet. So in Claude Code both ask you before your session runs them, and the prompt shows you the path: don't allow `Bash(npm run slides:*)` or `Bash(npm run slides -- check:*)`. At most, allow `Bash(npm run slides -- list)` and `Bash(npm run slides -- status)`; leave `npm run slides -- control` to prompt. The committed `.claude/settings.json` stops a session reading `data/decks` itself: it never needs to (see [Your Claude Code session](claude-code.md)).
+`npm run slides -- prepare` reads any PDF it is given and writes its text into `data/decks`, and `check` opens the file it is given itself (so your deny rules don't apply to it) and writes the deck's contact sheet. So in Claude Code both ask you before your session runs them, and the prompt shows you the path. The committed `.claude/settings.json` makes every `npm run slides` command ask, `list`, `status` and `control` included, whatever you have allowed. The committed `.claude/settings.json` stops a session reading `data/decks` itself: it never needs to (see [Your Claude Code session](claude-code.md)).
 
 ## Checking the script
 
@@ -293,7 +293,7 @@ Your session also gets a `presentation` event when the presentation starts, fini
 | What happens | Alex says | Your session hears | What to do |
 | --- | --- | --- | --- |
 | Recall refused the share | "I couldn't share my slides." | `share_failed` | Try again; the log has Recall's status. A share is never asked for while Recall may still hold the last one: a start waits up to 20 s for Recall to take the last stop, and fails if it hasn't. |
-| The page never showed the first slide | "My slides didn't load, so I've stopped sharing them." | `not_loading` | Check the tunnel; the log says how far it got. |
+| The page never showed the first slide | "My slides didn't load, so I've stopped sharing them." | `not_loading` | Check the tunnel; the log says how far it got, and whether the public port was turning requests away. |
 | Someone said they can't see the slides | The host setting to change | `not_seen` | The host changes it ([The platform settings](#the-platform-settings)); then "Alex, start the presentation". |
 | The page stopped showing slides | "My slides seem stuck, so I've stopped sharing them." | `stuck` | Start it again. |
 | Someone else took the page's link, again and again | "My slides had a problem, so I've stopped sharing them." | `contested` | No more shares in that meeting: a start after it gets "I'll leave the slides off for now." and `share_failed`. Two copies of the slides page in the bot's own browser would look the same: if it happens with nobody else holding the link, take the platform out of `SLIDES_PLATFORMS`. |

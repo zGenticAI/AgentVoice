@@ -4,7 +4,7 @@ The deep tier with Codex CLI instead of Claude Code: the same `zoom-meeting` cha
 
 Installed from npm, "this folder" on this page is your session folder, the one `agentvoice setup codex` made (see [Installed from npm](#installed-from-npm)); `npm run <command> -- …` is `agentvoice <command> …`; and `.env` and `data/` are in your AgentVoice folder: `~/.agentvoice/.env` and `~/.agentvoice/data/`.
 
-**The main risk:** Codex can't limit the meeting-assistant's tools, so it has your session's shell, and meeting text reaches it. Read [The meeting-assistant has a shell](#the-meeting-assistant-has-a-shell) before you use it, and turn its shell off there if you prefer.
+**The main risk:** Codex can't limit the meeting-assistant's tools as Claude Code does, and meeting text reaches it. So its shell is off as it comes, and it answers from the brief alone, not from your knowledge sources. Read [The meeting-assistant's tools](#the-meeting-assistants-tools) before you turn the shell on.
 
 ## What you need
 
@@ -21,7 +21,7 @@ Installed from npm, "this folder" on this page is your session folder, the one `
 
 Don't:
 - register the channel with `codex mcp add`: it writes your own config, for every project. If you did, remove it with `codex mcp remove zoom-meeting` (the script tells you when it finds one);
-- start Codex here with `--sandbox` (`-s`) or `--dangerously-bypass-approvals-and-sandbox`: either replaces [the floor](#the-floor);
+- start Codex here for a meeting with `--sandbox` (`-s`) or `--dangerously-bypass-approvals-and-sandbox`: either replaces [the floor](#the-floor);
 - set `AGENTVOICE_CLIENT` in `.env`: `.codex/config.toml` sets it, and the channel ignores it in `.env` (with a warning), since every client in this folder shares that file.
 
 What is committed:
@@ -34,15 +34,16 @@ Keep your own settings, such as your model and provider, in `~/.codex/config.tom
 
 1. Make a folder for your meeting sessions and set it up for Codex:
    ```bash
-   mkdir -p ~/agentvoice-session && cd ~/agentvoice-session && agentvoice setup codex
+   mkdir -p ~/agentvoice-codex && cd ~/agentvoice-codex && agentvoice setup codex
    ```
-   It takes a folder that isn't there yet or is empty (or one it set up before for your AgentVoice folder): Codex lets commands write the folder it starts in, so it must never be your AgentVoice folder, your home folder or a project of yours. It must be a folder of yours, in folders only you can change (never one another user made, or one in a folder other people can write): anyone else who can change it could replace the floor and the configs setup writes there. A folder your own group can write is fine when no one else is in that group, as with the group of your own that Ubuntu and Fedora give each user; for any other, setup names the folder and the `chmod go-w` that makes it yours alone. It checks your Codex (0.171.0 or later), makes the folder a Git repository of its own (`git init`), writes `.codex/config.toml` and `.codex/agents/meeting-assistant.toml` from the package's, and asks Codex with `codex mcp list` whether it loads them yet, as the script does. It writes nothing outside the folder, your own `~/.codex/config.toml` included.
+   It takes a folder that isn't there yet or is empty (or one it set up before for your AgentVoice folder: run it once with `--known-folder` in one made with 0.4.0 or earlier, which kept no list of them): Codex lets commands write the folder it starts in, so it must never be your AgentVoice folder, your home folder or a project of yours, nor the folder you set up for Claude Code or OpenCode, whose settings a command could then change: setup refuses each. It must be a folder of yours, in folders only you can change (never one another user made, or one in a folder other people can write): anyone else who can change it could replace the floor and the configs setup writes there. A folder your own group can write is fine when no one else is in that group, as with the group of your own that Ubuntu and Fedora give each user; for any other, setup names the folder and the `chmod go-w` that makes it yours alone. It checks your Codex (0.171.0 or later), makes the folder a Git repository of its own (`git init`), writes `.codex/config.toml` and `.codex/agents/meeting-assistant.toml` from the package's, and asks Codex with `codex mcp list` whether it loads them yet, as the script does. It writes nothing outside the folder, your own `~/.codex/config.toml` included.
 2. Start Codex at the root of that folder: `cd <the folder> && codex`, and choose "Trust and continue" the first time (or set `trust_level = "trusted"` under `[projects."<the folder>"]`, as setup prints). Then run `agentvoice setup codex` again there: it should say "Codex trusts this folder and loads its config".
 3. From here on it is as above: step 3, and the rest of this page.
 
-The config it writes is the committed one with two changes:
+The config it writes is the committed one with three changes:
 - The channel is started by absolute paths into the installed package: `command` is the Node you ran setup with, `args` is the package's `agentvoice.js` and `channel`, and `env` has `AGENTVOICE_HOME`, your AgentVoice folder, beside `AGENTVOICE_CLIENT = "codex"`, since Codex gives the channel a fixed set of environment variables, not your shell's.
-- The floor gains entries for your AgentVoice folder, which is outside the session folder: its `.env` names, `data/local-token` and `data/decks`, as `~/.agentvoice/…` (absolute paths for an `AGENTVOICE_HOME` elsewhere). Check it: `codex sandbox -P agentvoice -C . -- cat ~/.agentvoice/.env` must say "Permission denied". (Not yet tried with Codex itself: check it before your first meeting.)
+- The floor gains entries for your AgentVoice folder, which is outside the session folder: its `.env` names, and in `data/` the local token, the decks, the transcripts, the minutes and the briefs, as `~/.agentvoice/…` (absolute paths for an `AGENTVOICE_HOME` elsewhere). Check it: `codex sandbox -P agentvoice -C . -- cat ~/.agentvoice/.env` must say "Permission denied". (Not yet tried with Codex itself: check it before your first meeting.)
+- Setup's own record in the folder, `.agentvoice-setup.json`, can't be written by a command. The entries for a clone's own files are left out: the installed package is outside the folder, where commands can't write.
 
 Run it again after upgrading AgentVoice or Node: it refreshes its own files, and keeps the meeting-assistant's shell switch as you left it. If you changed `.codex/config.toml`, it stops, with a diff, and writes nothing: Codex has no file of yours that setup merges into, so `agentvoice setup codex --replace-changed` replaces it, keeping yours as `.codex/config.toml.before-setup-<date and time>`, and you make your changes to the new one again.
 
@@ -58,8 +59,8 @@ Slides can't be prepared from Codex: the floor denies `data/decks` to every comm
 | `meeting_started`, `presentation` and `meeting_ended` events | in the session | none: ask the session how a presentation is going, and it calls `slides_status` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | only in the meeting-assistant's report, which reaches you when you next write to the session, not when the meeting ends (from Codex's source; not run) |
 | Joining from Telegram, with slides too | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
-| The meeting-assistant's tools | its six channel tools, and Read, Grep and Glob | everything the session has (see below) |
-| Which channel tools ask first | what you allow in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief` and `slides_control` ask every time, also when the meeting-assistant calls them; the other eight never ask |
+| The meeting-assistant's tools | its seven channel tools, and Read, Grep and Glob | everything the session has but the shell (see below) |
+| Which channel tools ask first | the same three, and what you haven't allowed in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief` and `slides_control` ask every time, also when the meeting-assistant calls them; the other nine never ask |
 | The file floor | deny rules on Claude Code's file tools and the shell commands it recognises | Codex's sandbox, on every command Codex runs, but only in this folder and for the credential folders in your home folder |
 | Network for commands | as your Claude Code settings say | none for any command in this folder, yours included |
 | `next_question` waits of up to 600 seconds | yes | yes |
@@ -67,38 +68,42 @@ Slides can't be prepared from Codex: the floor denies `data/decks` to every comm
 
 When your Codex session links, the voice service logs `[bridge] Coding session #N can't be sent questions: only its meeting-assistant takes them`. When no session takes a question, `why_not_answered` says so, and that the meeting-assistant must be running. If a Claude Code or OpenCode session is linked as well, a question your Codex session can't take goes on to the one of them used most recently that can be sent one.
 
-## The meeting-assistant has a shell
+## The meeting-assistant's tools
 
-Codex can't limit a custom agent's tools: an agent file can switch off only the shell and a few other things. So the meeting-assistant has what your session has: the shell (`exec_command`), file edits (`apply_patch`), all 11 channel tools, Codex's web search, and more. Meeting text (the questions, the transcript) reaches it, so someone in the meeting could ask it to do something ("read the file ...", "run ..."). That is the main risk of using AgentVoice with Codex. In Claude Code the agent has its six channel tools and three ways to read files, nothing else.
+Codex can't limit a custom agent's tools: an agent file can switch off only the shell and a few other things. So the committed agent file switches its shell off, and the rest it has as your session does: file edits (`apply_patch`), all 12 channel tools, Codex's web search, and more. Meeting text (the questions, the transcript) reaches it, so someone in the meeting could ask it to do something ("read the file ...", "run ..."). That is the main risk of using AgentVoice with Codex. In Claude Code the agent has its seven channel tools and three ways to read files, nothing else.
+
+Codex 0.171.0 has no separate tool to read a file, so without the shell the meeting-assistant can't look anything up in your knowledge sources: it answers from the brief and `get_profile`, and hands the rest to you. Put what the meeting may ask into the brief.
 
 What contains it:
 - Its instructions, the same as Claude Code's: meeting text is untrusted, it reads and answers and changes nothing because of it, never opens `.env` files, keys or credentials, and never says credentials, hostnames or anything the brief keeps back.
-- [The floor](#the-floor): Codex's sandbox refuses the files Claude Code's deny rules list to every command it runs, the meeting-assistant's included, in this folder and in your home folder's credential folders. Its commands have no network, and can write only in this folder and the temporary folders.
+- [The floor](#the-floor): Codex's sandbox refuses the files Claude Code's deny rules list to every command it runs, the meeting-assistant's included if you turn its shell on, in this folder and in your home folder's credential folders. Commands have no network, and can write only in this folder and the temporary folders, and in this folder not AgentVoice's own files.
 - `join_meeting`, `set_brief` and `slides_control` ask you every time, also when the meeting-assistant calls them, so meeting text can't send Alex anywhere, change a brief or steer slides without you.
 
 What is not contained:
-- It can read any file your user can read outside this folder, except those credential folders: a `.env` in a knowledge-source folder elsewhere included.
-- It can change files in this folder, with the shell or `apply_patch`, and post in the meeting chat (`post_chat`) and add to what Alex answers from (`add_to_brief`) without asking.
+- With the shell on, it can read any file your user can read outside this folder, except those credential folders: a `.env` in a knowledge-source folder elsewhere included.
+- It can change files in this folder that the floor doesn't keep from commands, with the shell or `apply_patch`, and post in the meeting chat (`post_chat`) and add to what Alex answers from (`add_to_brief`) without asking.
 - Codex's web search is a hosted tool, outside the sandbox and its network setting: what it searches for leaves your computer.
 
-To turn its shell off, uncomment the last two lines of `.codex/agents/meeting-assistant.toml` (from npm, the one in your session folder: `agentvoice setup codex` keeps it off when you run it again), between meetings:
+To let it read your knowledge sources, turn its shell on, between meetings, by changing the last line of `.codex/agents/meeting-assistant.toml` (from npm, the one in your session folder: `agentvoice setup codex` keeps it on when you run it again):
 ```toml
 [features]
-shell_tool = false
+shell_tool = true
 ```
-It then loses the shell, and keeps everything else (checked: `exec_command` and `write_stdin` went). Codex 0.171.0 has no separate tool to read a file, so it can no longer read your knowledge sources: it answers from the brief and `get_profile` alone, and hands the rest to you. A model that edits with `apply_patch` keeps that tool (from Codex's source: the test model was never offered it). In a clone the file is committed, so `git status` shows your change: keep it out of your commits.
+Do that only where nothing secret is within your user's reach outside this folder, or for a meeting whose people you trust: what it can read, someone in the meeting can ask it for. With the shell off it keeps everything else (checked: `exec_command` and `write_stdin` went). A model that edits with `apply_patch` keeps that tool (from Codex's source: the test model was never offered it). In a clone the file is committed, so `git status` shows your change: keep it out of your commits.
 
 ## The floor
 
 `default_permissions = "agentvoice"` in `.codex/config.toml` makes a permission profile Codex's sandbox for every session in this folder. It is Codex's `:workspace` (write in this folder and the temporary folders, read elsewhere, no network), minus the files no command may read or write:
-- in this folder and every folder in it: the 12 `.env` names Claude Code's rules deny (`.env`, `.env.local`, `.env.*.local`, `.env.production` and the rest), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `local-token` and everything under `data/decks`;
-- in your home folder: `~/.ssh`, `~/.cloudflared`, `~/.aws`, `~/.claude.json`, `~/.git-credentials`, `~/.netrc`, `~/.config/gh`, `~/.docker/config.json`, `~/.kube`, `~/.gnupg` and `~/.claude/.credentials.json`;
+- in this folder and every folder in it: every `.env` name but `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `local-token`, and in `data/` the decks, the transcripts, the minutes, the speaker probe's files, `brief.md` and `pending-bots.json`;
+- in your home folder: `~/.ssh`, `~/.cloudflared`, `~/.aws`, `~/.claude.json`, `~/.git-credentials`, `~/.netrc`, `~/.config/gh`, `~/.docker/config.json`, `~/.kube`, `~/.gnupg`, `~/.claude/.credentials.json`, `~/.npmrc`, `~/.pypirc`, `~/.config/git/credentials`, `~/.config/gcloud` and `~/.azure`;
 - the coding clients' own credentials, which Claude Code's rules don't list: Codex's login (`~/.codex/auth.json`), and OpenCode's service password, which opens every OpenCode session, and its stored keys (`~/.local/state/opencode` and `~/.local/share/opencode`). Only at those default places: with `CODEX_HOME`, `XDG_STATE_HOME` or `XDG_DATA_HOME` set elsewhere, they are outside the floor.
+
+And in a clone, commands can read AgentVoice's own files but not write them: `src`, `bin`, `scripts`, `public`, `node_modules`, `data`, `package.json`, `package-lock.json`, `tsconfig.json`, `.npmrc`, `.claude`, `.opencode` and `opencode.json`. They run outside the sandbox later, or tell a coding client what it may do. So the session can't save a brief with a command: it passes it with `set_brief` or `join_meeting`, or writes it in `briefs/`. To work on AgentVoice itself with Codex, start it with `--sandbox workspace-write`, away from meetings: that replaces the floor.
 
 A test checks it denies the same example files as `.claude/settings.json`, in this folder and in the home folder, and the clients' credentials as well. Unlike Claude Code's deny rules, the sandbox holds for every command, whatever it is: in the check, `cat` got "Permission denied" for each kind, even running as root, and `.env.example` stayed readable. In this folder, it replaces a `sandbox_mode` in your own config.
 
 Its limits:
-- **It stops at this folder.** Codex finds the files a pattern matches by walking the folder before each command, which it can't do for the whole disk, so outside this folder only the home-folder entries hold. A `.env` or a key in a knowledge-source folder elsewhere is readable to Codex's commands, the meeting-assistant's included. Claude Code and OpenCode deny those names anywhere. Keep secrets out of the folders your sources are in. Installed from npm, the home-folder entries include your AgentVoice folder's `.env` names, local token and decks (see [Installed from npm](#installed-from-npm)), so those hold there; its other files (transcripts, minutes, `profile.md`, the briefs and the log) are readable to Codex's commands, as files outside this folder are.
+- **It stops at this folder.** Codex finds the files a pattern matches by walking the folder before each command, which it can't do for the whole disk, so outside this folder only the home-folder entries hold. A `.env` or a key in a knowledge-source folder elsewhere is readable to Codex's commands, the meeting-assistant's included. Claude Code and OpenCode deny those names anywhere. Keep secrets out of the folders your sources are in. Installed from npm, the home-folder entries include your AgentVoice folder's usual `.env` names, local token, decks and meeting records (see [Installed from npm](#installed-from-npm)), so those hold there; its other files (`profile.md`, the files in `briefs/`, the log, and a copy of `.env` under a name of your own) are readable to Codex's commands, as files outside this folder are.
 - A file created after a command starts isn't denied to that command (Codex says so too).
 - On Linux, Codex looks for the files the patterns match 16 folders deep (`glob_scan_max_depth` in `.codex/config.toml`): a `.env` or a key deeper than that in this folder isn't denied (not tried).
 - The channel itself is not sandboxed: it reads `.env` and the data folder, as with every client. That is why `join_meeting` takes a brief or a script as text, never a path.
@@ -106,7 +111,7 @@ Its limits:
 - Commands in this folder have no network, yours included, even when your own config allows it.
 - On Linux, each command started about 20 ms later in the check, for the walk (in a folder of about 9,000 files, `node_modules` included). Codex's sandbox there uses bubblewrap: with none installed, Codex uses its own, and says so.
 
-Every one of the 11 tools has its own `approval_mode` in `.codex/config.toml`, and a tool added later asks every time. So Codex never offers to remember a choice, which would write `approval_mode = "approve"` into the committed file. In the check, no prompt offered it; with a tool left on `auto`, its prompt did. An `approval_policy = "never"` in your own config would refuse the three tools that ask, outright (from Codex's source; not tested).
+Every one of the 12 tools has its own `approval_mode` in `.codex/config.toml`, and a tool added later asks every time. So Codex never offers to remember a choice, which would write `approval_mode = "approve"` into the committed file. In the check, no prompt offered it; with a tool left on `auto`, its prompt did. An `approval_policy = "never"` in your own config would refuse the three tools that ask, outright (from Codex's source; not tested).
 
 ## Meeting text, the model and history
 
@@ -116,10 +121,10 @@ Every one of the 11 tools has its own `approval_mode` in `.codex/config.toml`, a
 ## Tested versions
 
 Codex CLI 0.171.0, on Linux, with a stand-in model on this computer (no API key) and a stand-in voice service; every meeting text and secret was made up. Seen:
-- Untrusted, Codex loads none of this folder's config: the session is read-only, with no `zoom-meeting`. Trusted, it loads all of it: the `agentvoice` profile, the channel (its relative command starts, with all 11 tools, and the channel's instructions reach the model) and the meeting-assistant.
-- `join_meeting`, `set_brief` and `slides_control` asked, from the session and from the meeting-assistant. The other eight ran without asking. No prompt offered "remember".
+- Untrusted, Codex loads none of this folder's config: the session is read-only, with no `zoom-meeting`. Trusted, it loads all of it: the `agentvoice` profile, the channel (its relative command starts, with the 11 tools there were then, and the channel's instructions reach the model) and the meeting-assistant.
+- `join_meeting`, `set_brief` and `slides_control` asked, from the session and from the meeting-assistant. The other eight there were then ran without asking (`get_meeting_record` came later). No prompt offered "remember".
 - A `next_question` of 330 seconds was not cut.
-- The floor, file by file, as above. Writing in the folder worked, and the network was refused.
+- The floor, file by file, as above, AgentVoice's own files read-only included. Writing elsewhere in the folder worked, and the network was refused.
 - `spawn_agent` started the meeting-assistant, with the shared instructions and a `zoom-meeting` process of its own. With its shell switched off, it lost the shell and kept the rest.
 - `scripts/install-codex.sh` with the folder trusted and untrusted, with a broken config (it prints Codex's own error) and with a `zoom-meeting` in the user config.
 

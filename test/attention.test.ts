@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { attention, endsOnQuestion, isFillerOnly, makeAttention, wordsThatCount, type Attention } from '../src/brain/attention.ts'
+import { identity } from '../src/identity.ts'
 
 /** What speech recognition may give for a sentence: lower case, no punctuation but apostrophes. */
 const spoken = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}'’\s]/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -659,4 +660,17 @@ test('a line still being said does not count a phrase it may be partway through,
 
 test('"mm-hmm" and "yeah" still answer Alex once it has finished: they are not fillers', () => {
   for (const line of ['Mm-hmm.', 'Yeah.', 'Sure.', 'I see.']) assert.equal(isFillerOnly(line), false, line)
+})
+
+test('a long line that repeats the name costs little to read, and one said for real among many names still counts', () => {
+  const RULES = makeAttention(identity)
+  const long = (topic: string, share: number) => topic.repeat(500).slice(0, Math.floor((2000 * share) / topic.length) * topic.length) + 'alex, '.repeat(Math.floor((2000 * (1 - share)) / 6))
+  const lines = [long('on a b c d, ', 0.3), long('about a b c d, ', 0.6), long('on your a b c, ', 0.6)]
+  const started = performance.now()
+  for (let i = 0; i < 10; i++) for (const line of lines) RULES.saidAfterName(line)
+  // About 60 ms on a small machine; it was 3 seconds when every name read the whole line again.
+  assert.ok(performance.now() - started < 1200, `${performance.now() - started} ms`)
+  const many = 'alex, '.repeat(100)
+  assert.ok(RULES.saidAfterName(`${many}please leave.`).some(said => /^, please leave/.test(said)))
+  assert.equal(RULES.attention(`${many}what is the budget?`), 'asked')
 })

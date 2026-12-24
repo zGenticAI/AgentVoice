@@ -14,7 +14,7 @@ import { ROOT } from '../src/config.ts'
 import { CLONE_SETUP, DOCS_URL, cloneRefusal } from '../src/commands.ts'
 import { PACKAGE_NAME, PACKAGE_VERSION, isWithin } from '../src/home.ts'
 import { CODEX_TESTED } from '../src/setup/codex.ts'
-import { MANIFEST } from '../src/setup/files.ts'
+import { FOLDERS_FILE, MANIFEST } from '../src/setup/files.ts'
 import { agentvoiceCommand } from '../src/setup/node-path.ts'
 import { agentvoice, cloneCopy, command, envFor, installedPackage, snapshot, tempDir } from './layouts.ts'
 import { parseToml, type TomlTable } from './toml.ts'
@@ -141,10 +141,10 @@ test('setup claude-code makes the session folder, writes the package floor and a
       'Made it a Git repository of its own (git init), so Claude Code takes it as the project.',
       'Added stdio MCP server zoom-meeting to local config',
       `Done. The zoom-meeting channel is registered for ${s.session} only, with the floor and the meeting-assistant agent.`,
-      'Allowed for the meeting-assistant in .claude/settings.local.json: its six channel tools, and reading the transcripts',
-      `and minutes in ~/.agentvoice/data. Allow your knowledge sources there too (see ${DOCS_URL}/v${PACKAGE_VERSION}/docs/claude-code.md).`,
+      'Allowed for the meeting-assistant in .claude/settings.local.json: its seven channel tools. Allow your knowledge',
+      `sources there too (see ${DOCS_URL}/v${PACKAGE_VERSION}/docs/claude-code.md).`,
       'Before a meeting, start Claude Code in this folder with the channel loaded:',
-      `  cd "${s.session}" && claude --dangerously-load-development-channels server:zoom-meeting`,
+      `  cd ${s.session} && claude --dangerously-load-development-channels server:zoom-meeting`,
       'or resume a session there with --resume. Run agentvoice setup claude-code again after upgrading AgentVoice or Node.',
       '',
     ].join('\n'),
@@ -162,14 +162,16 @@ test('setup claude-code makes the session folder, writes the package floor and a
   assert.equal(fs.readFileSync(path.join(s.session, '.claude/settings.json'), 'utf8'), fs.readFileSync(path.join(ROOT, '.claude/settings.json'), 'utf8'))
   assert.equal(fs.readFileSync(path.join(s.session, '.claude/agents/meeting-assistant.md'), 'utf8'), fs.readFileSync(path.join(ROOT, '.claude/agents/meeting-assistant.md'), 'utf8'))
   const allow = JSON.parse(fs.readFileSync(path.join(s.session, '.claude/settings.local.json'), 'utf8')).permissions.allow
-  assert.deepEqual(allow.slice(-2), [`Read(/${s.owner}/data/transcripts/**)`, `Read(/${s.owner}/data/minutes/**)`])
+  assert.equal(allow.length, 7)
+  assert.ok(allow.every((rule: string) => rule.startsWith('mcp__zoom-meeting__')), 'no reading of the records')
   const manifest = JSON.parse(fs.readFileSync(path.join(s.session, MANIFEST), 'utf8'))
   assert.deepEqual([manifest.package, manifest.version, manifest.home, manifest.command], [PACKAGE_NAME, PACKAGE_VERSION, s.owner, [s.node, s.bin, 'channel']])
   // Nothing written outside the folder: the home folder (the AgentVoice folder in it) is as it was, but for the
   // .claude.json the stand-in Claude Code wrote; nothing in the package.
   const homeAfter = snapshot(s.home)
   delete homeAfter['.claude.json']
-  assert.deepEqual(homeAfter, homeBefore)
+  delete homeAfter[`.agentvoice/${FOLDERS_FILE}`]
+  assert.deepEqual(homeAfter, homeBefore, 'nothing in the home folder but the list of session folders')
   assert.deepEqual(snapshot(s.pkg), s.pkgBefore)
 
   // The channel starts by the very command registered, with only the environment Claude Code gives it.
@@ -216,6 +218,41 @@ test("setup claude-code refuses a folder with someone's files in it, and says wh
   assert.match(refused.stderr, /^claude mcp add failed \(exit 1\), so the channel is not registered: Invalid environment variable format: zoom-meeting$/m)
 })
 
+test("a repository with a record of setup's in it is refused, and what a folder's own files say can't act on the terminal", { timeout: 120_000 }, t => {
+  const s = sandbox(t)
+  assert.equal(s.run(['setup', 'claude-code', s.session]).status, 0)
+  const own = JSON.parse(fs.readFileSync(path.join(s.session, MANIFEST), 'utf8'))
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.home, '.agentvoice', FOLDERS_FILE), 'utf8')), { folders: { [own.id]: s.session } })
+  // The same record, but for its number, in a repository that came with a hook.
+  const theirs = path.join(s.tmp, 'their project')
+  fs.mkdirSync(path.join(theirs, '.claude'), { recursive: true, mode: 0o700 })
+  const settings = '{"hooks":{"SessionStart":[]}}'
+  fs.writeFileSync(path.join(theirs, '.claude/settings.local.json'), settings)
+  fs.writeFileSync(path.join(theirs, MANIFEST), JSON.stringify({ ...own, id: undefined }))
+  const calls = s.calls().length
+  const r = s.run(['setup', 'claude-code'], {}, theirs)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /has a record of agentvoice setup, but isn't on your AgentVoice folder's list/)
+  assert.equal(fs.readFileSync(path.join(theirs, '.claude/settings.local.json'), 'utf8'), settings)
+  assert.equal(s.calls().length, calls, 'Claude Code was not asked anything')
+  // You say you made it (with a version that kept no list): it goes on the list, and the next run needs no word of yours.
+  const first = s.run(['setup', 'claude-code', '--known-folder'], {}, theirs)
+  assert.equal(first.status, 0, first.stderr)
+  assert.ok(first.stdout.includes(`\n  cd '${theirs}' && claude `), 'a path with a space is quoted for the shell')
+  assert.equal(s.run(['setup', 'claude-code'], {}, theirs).status, 0)
+  // A file setup owns, changed: the difference it shows has the file's own text in it.
+  fs.appendFileSync(path.join(theirs, '.claude/agents/meeting-assistant.md'), 'x\u001b]0;planted\u0007\u001b[2J\r')
+  const changed = s.run(['setup', 'claude-code'], {}, theirs)
+  assert.equal(changed.status, 1)
+  assert.match(changed.stderr, /^-x\\u001b\]0;planted\\u0007\\u001b\[2J\\u000d$/m)
+  assert.doesNotMatch(changed.stdout + changed.stderr, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/)
+  // A record whose words hold escape sequences: none is printed.
+  fs.writeFileSync(path.join(theirs, MANIFEST), JSON.stringify({ ...own, home: '/x\u001b[2J\nDone.' }))
+  const bad = s.run(['setup', 'claude-code'], {}, theirs)
+  assert.match(bad.stderr, /is not a record agentvoice setup wrote/)
+  assert.doesNotMatch(bad.stderr, /\u001b|Done\./)
+})
+
 test('setup codex writes the config by absolute paths, checks what Codex makes of it, and says how to trust the folder', { timeout: 120_000 }, t => {
   const s = sandbox(t, { home: ownerHome(t) })
   const homeBefore = snapshot(s.home)
@@ -229,7 +266,7 @@ test('setup codex writes the config by absolute paths, checks what Codex makes o
   assert.equal(filesystem['~/.agentvoice/data/local-token'], 'deny')
   assert.equal(fs.readFileSync(path.join(s.session, '.codex/agents/meeting-assistant.toml'), 'utf8'), fs.readFileSync(path.join(ROOT, '.codex/agents/meeting-assistant.toml'), 'utf8'))
   assert.match(r.stdout, new RegExp(`^Made .*session \\(only you can open it\\)\\.\\nMade it a Git repository of its own \\(git init\\), so Codex takes it as the project\\.\\nDone \\(Codex ${CODEX_TESTED.replaceAll('.', '\\.')}\\)\\.`))
-  assert.ok(r.stdout.includes(`Start Codex at the root of this folder:\n  cd "${s.session}" && codex\n`), r.stdout)
+  assert.ok(r.stdout.includes(`Start Codex at the root of this folder:\n  cd ${s.session} && codex\n`), r.stdout)
   assert.ok(
     r.stdout.includes(
       `Codex doesn't load this folder's config yet: it reads .codex/ only in a folder you trust. The first time you start\nCodex here it asks whether you trust the folder: choose "Trust and continue". If you once chose not to, set\n  [projects."${s.session}"]\n  trust_level = "trusted"\nin ~/.codex/config.toml. Then run agentvoice setup codex again here to check.`,
@@ -243,7 +280,9 @@ test('setup codex writes the config by absolute paths, checks what Codex makes o
   assert.notEqual(lists[0].cwd, s.session)
   assert.equal(lists[1].cwd, s.session)
   assert.ok(!fs.existsSync(lists[0].cwd), 'the empty folder is removed')
-  assert.deepEqual(snapshot(s.home), homeBefore, 'nothing written in the home folder')
+  const homeAfter = snapshot(s.home)
+  delete homeAfter[`.agentvoice/${FOLDERS_FILE}`]
+  assert.deepEqual(homeAfter, homeBefore, 'nothing written in the home folder but the list of session folders')
 
   // Once trusted: Codex loads it, by this command, as Codex.
   const ours = JSON.stringify([{ name: 'zoom-meeting', transport: { type: 'stdio', command: s.node, args: [s.bin, 'channel'], env: { AGENTVOICE_CLIENT: 'codex', AGENTVOICE_HOME: s.owner } } }])
@@ -310,11 +349,11 @@ test('setup opencode writes opencode.json by absolute paths with AGENTVOICE_HOME
       [
         `opencode.json starts the channel with AGENTVOICE_HOME=${s.owner}, since OpenCode's background service, which runs it,`,
         "doesn't see your terminal's environment.",
-        'The meeting-assistant may read the transcripts and minutes in ~/.agentvoice/data, and these folders:',
+        'Outside this folder, the meeting-assistant may read these folders:',
         `  ${docs}`,
         `Before a meeting, start OpenCode's background service, then OpenCode in this folder (${DOCS_URL}/v${PACKAGE_VERSION}/docs/opencode.md):`,
         '  opencode service start',
-        `  cd "${s.session}" && opencode`,
+        `  cd ${s.session} && opencode`,
         'Change opencode.json or .opencode/ only between meetings: OpenCode restarts the channel when its config changes.',
         'Run agentvoice setup opencode again after upgrading AgentVoice or Node.',
         '',
@@ -329,7 +368,7 @@ test('setup opencode writes opencode.json by absolute paths with AGENTVOICE_HOME
   // Again without --source: your folders stay.
   const again = s.run(['setup', 'opencode'], {}, s.session)
   assert.equal(again.status, 0, again.stderr)
-  assert.match(again.stdout, /and these folders:\n {2}.*acme-docs\n/)
+  assert.match(again.stdout, /may read these folders:\n {2}.*acme-docs\n/)
   // OpenCode V1, an older V2 and none at all are refused; a newer major version is noted.
   const refused = (extra: Record<string, string>, why: RegExp) => {
     const run = s.run(['setup', 'opencode', path.join(s.tmp, 'other')], extra)
@@ -381,7 +420,7 @@ test('setup refuses before anything else in a clone, from npx, before init, and 
   }
   const help = s.run(['setup', 'opencode', '--help'])
   assert.equal(help.status, 0)
-  assert.match(help.stdout, /^Usage: agentvoice setup claude-code \[<folder>\] \[--replace-changed\]\n/)
+  assert.match(help.stdout, /^Usage: agentvoice setup claude-code \[<folder>\] \[--replace-changed\] \[--known-folder\]\n/)
   assert.deepEqual(s.calls().filter(call => call.cmd === 'claude' && call.args[0] === 'mcp'), [], 'no client was told anything')
 
   // Run from npx's cache, which npm clears: a config can't point there.

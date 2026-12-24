@@ -10,17 +10,18 @@ default_permissions = "agentvoice"
 
 [mcp_servers.zoom-meeting]
 # The server scripts/install-channel.sh registers for Claude Code, by paths from the folder the session starts in. No
-# cwd: Codex would take a relative one from wherever its own process started.
+# cwd: Codex would take a relative one from wherever its own process started. TSX_DISABLE_CACHE: tsx keeps compiled code in
+# memory, not in a folder in /tmp another user could make first.
 command = "node_modules/.bin/tsx"
 args = ["src/channel/server.ts"]
-env = { AGENTVOICE_CLIENT = "codex" }
+env = { AGENTVOICE_CLIENT = "codex", TSX_DISABLE_CACHE = "1" }
 # next_question waits up to 600 seconds, and Codex's own limit is 300.
 tool_timeout_sec = 900
 # Each tool has its own approval_mode below, so Codex never offers to remember a choice (it would write it into this
 # file). A tool missing from the list asks every time.
 default_tools_approval_mode = "prompt"
 
-# The meeting-assistant's six tools and two that only read run without asking.
+# The meeting-assistant's seven tools and two that only read run without asking.
 [mcp_servers.zoom-meeting.tools.next_question]
 approval_mode = "approve"
 
@@ -39,6 +40,9 @@ approval_mode = "approve"
 [mcp_servers.zoom-meeting.tools.add_to_brief]
 approval_mode = "approve"
 
+[mcp_servers.zoom-meeting.tools.get_meeting_record]
+approval_mode = "approve"
+
 [mcp_servers.zoom-meeting.tools.slides_status]
 approval_mode = "approve"
 
@@ -55,11 +59,12 @@ approval_mode = "prompt"
 [mcp_servers.zoom-meeting.tools.slides_control]
 approval_mode = "prompt"
 
-# Codex's :workspace (write in this folder and the temp folders, read elsewhere, no network), minus the files
+# Codex's :workspace (write in this folder and the temp folders, read elsewhere, no network), minus writing
+# AgentVoice's own files, and minus the files
 # .claude/settings.json denies Claude Code, and the coding clients' own credentials. Codex's permission profiles are a
 # beta feature. The channel is not sandboxed: it reads .env and its data folder itself.
 [permissions.agentvoice]
-description = "AgentVoice: Codex's workspace access, without keys, home-folder secrets or slide decks"
+description = "AgentVoice: Codex's workspace access, without keys, the usual home-folder credentials, meeting records or slide decks, and without writing AgentVoice's own files"
 extends = ":workspace"
 
 [permissions.agentvoice.filesystem]
@@ -76,6 +81,11 @@ glob_scan_max_depth = 16
 "~/.kube" = "deny"
 "~/.gnupg" = "deny"
 "~/.claude/.credentials.json" = "deny"
+"~/.npmrc" = "deny"
+"~/.pypirc" = "deny"
+"~/.config/git/credentials" = "deny"
+"~/.config/gcloud" = "deny"
+"~/.azure" = "deny"
 # The coding clients' own credentials, where they keep them unless CODEX_HOME, XDG_STATE_HOME or XDG_DATA_HOME says
 # otherwise: Codex's login, and OpenCode's service password (it opens every OpenCode session) and stored keys.
 "~/.codex/auth.json" = "deny"
@@ -99,9 +109,39 @@ glob_scan_max_depth = 16
 "**/.env.bak" = "deny"
 "**/.env.backup" = "deny"
 "**/.env.old" = "deny"
+"**/.env~" = "deny"
+"**/.env-*" = "deny"
+"**/.env_*" = "deny"
+"**/.envrc" = "deny"
+"**/.env.[a-df-zA-Z0-9]*" = "deny"
+"**/.env.e[a-wyzA-Z0-9]*" = "deny"
+"**/.env.ex[b-z]*" = "deny"
+"**/.env.example?*" = "deny"
 "**/*.pem" = "deny"
 "**/*.key" = "deny"
 "**/*.p12" = "deny"
 "**/*.pfx" = "deny"
 "**/local-token" = "deny"
 "**/data/decks/**" = "deny"
+"**/data/transcripts/**" = "deny"
+"**/data/minutes/**" = "deny"
+"**/data/speaker-probe/**" = "deny"
+"**/data/brief.md" = "deny"
+"**/data/pending-bots.json" = "deny"
+# What runs outside the sandbox (the voice service, the channel, npm's scripts) and what tells the coding clients what
+# they may do: read, never written by a command, or one could leave code or looser rules for later. .codex and .git are
+# Codex's own to protect. To work on AgentVoice itself with Codex, start it with --sandbox workspace-write, away from
+# meetings (see docs/codex.md).
+"src" = "read"
+"bin" = "read"
+"scripts" = "read"
+"public" = "read"
+"node_modules" = "read"
+"data" = "read"
+"package.json" = "read"
+"package-lock.json" = "read"
+"tsconfig.json" = "read"
+".npmrc" = "read"
+".claude" = "read"
+".opencode" = "read"
+"opencode.json" = "read"

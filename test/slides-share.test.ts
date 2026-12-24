@@ -193,10 +193,12 @@ function captureLogs(t: TestContext): string[] {
 
 // --- The routes while nothing is live ------------------------------------------------------------------------------
 
-test('with no share live, /slides, /slides.js and /slides-link answer exactly as an unknown path does', async t => {
+test('with no share live, /slides and /slides-link answer exactly as an unknown path does, and /slides.js as it always does', async t => {
   const s = await service(t)
   const unknown = await get(s.port, '/nothing-here')
-  for (const p of ['/slides', '/slides.js', '/slides?s=x&t=y', '/slides-link?s=x&t=y']) {
+  const script = await get(s.port, '/slides.js')
+  assert.equal(script.status, 200)
+  for (const p of ['/slides', '/slides?s=x&t=y', '/slides-link?s=x&t=y']) {
     const res = await get(s.port, p)
     assert.equal(res.status, 404, p)
     assert.equal(res.body, unknown.body)
@@ -208,10 +210,30 @@ test('with no share live, /slides, /slides.js and /slides-link answer exactly as
   }
   // A share made but not started opens nothing either.
   s.svc.slides.create({ botId: 'bot-1', images: IMAGES, start: async () => 200, stop: async () => 204 })
-  assert.equal((await get(s.port, '/slides.js')).status, 404)
+  assert.equal((await get(s.port, '/slides')).status, 404)
 })
 
-test('a live share opens the page with its id and token only, with its policy, and its script; neither once it stops', async t => {
+test('a stranger gets the same answers while someone presents as while nobody does: nothing says that a share is live', async t => {
+  captureLogs(t)
+  const s = await service(t)
+  const ask = async () => {
+    const pages = []
+    for (const p of ['/slides', '/slides.js', '/slides?s=x&t=y', '/slides-link?s=x&t=y']) {
+      const { status, body, headers } = await get(s.port, p)
+      pages.push([p, status, body, { ...headers, date: '' }])
+    }
+    const links = []
+    for (const headers of [ORIGIN, { origin: 'https://evil.example' }, {}]) for (const query of ['', 's=x&t=y']) links.push((await link(s.port, query, headers)).outcome)
+    return { pages, links }
+  }
+  const before = await ask()
+  const { control, started } = await live(s, 0)
+  assert.equal(await started, 'loaded')
+  assert.deepEqual(await ask(), before)
+  control.close()
+})
+
+test('a live share opens the page with its id and token only, with its policy, and its script; the page no more once it stops', async t => {
   const s = await service(t)
   const { control, recall, started } = await live(s)
   assert.equal(await started, 'loaded')
@@ -235,10 +257,10 @@ test('a live share opens the page with its id and token only, with its policy, a
     assert.equal((await get(s.port, `/slides?${bad}`)).status, 404, bad)
   }
   await control.stop()
-  for (const p of [`/slides?${query}`, '/slides.js']) assert.equal((await get(s.port, p)).status, 404, p)
+  assert.equal((await get(s.port, `/slides?${query}`)).status, 404)
 })
 
-test('the link: the Origin first (a filter), then the token, then one a second; the page origin and token let it in', async t => {
+test('the link: the token first (404 without it), then the Origin (a filter), then one a second; the page origin and token let it in', async t => {
   const s = await service(t, { slidesTiming: { ...FAST, upgradeGapMs: 1000 } })
   const recall = fakeRecall()
   const control = s.svc.slides.create({ botId: 'bot-1', images: IMAGES, start: recall.start, stop: recall.stop })
@@ -248,8 +270,8 @@ test('the link: the Origin first (a filter), then the token, then one a second; 
   const good = query.toString()
   assert.equal((await link(s.port, good, {})).outcome, 403, 'no Origin: not a browser page')
   assert.equal((await link(s.port, good, { origin: 'https://evil.example' })).outcome, 403)
-  assert.equal((await link(s.port, `s=${query.get('s')}&t=${'x'.repeat(43)}`)).outcome, 403)
-  assert.equal((await link(s.port, `s=${'y'.repeat(22)}&t=${query.get('t')}`)).outcome, 403)
+  assert.equal((await link(s.port, `s=${query.get('s')}&t=${'x'.repeat(43)}`)).outcome, 404)
+  assert.equal((await link(s.port, `s=${'y'.repeat(22)}&t=${query.get('t')}`)).outcome, 404)
   const first = await link(s.port, good)
   assert.equal(first.outcome, 'open')
   assert.equal((await link(s.port, good)).outcome, 429, 'one a second')
@@ -279,7 +301,7 @@ test('the upgrade checks run in the design order: stopping (503) after the token
   const query = shareQuery(recall, 0)
   stopping = true
   assert.equal((await link(port, query, { origin: 'https://evil.example' })).outcome, 403, 'the Origin before stopping')
-  assert.equal((await link(port, query.replace(/t=[^&]+/, 't=nope'))).outcome, 403, 'the token before stopping')
+  assert.equal((await link(port, query.replace(/t=[^&]+/, 't=nope'))).outcome, 404, 'the token before stopping')
   assert.equal((await link(port, query)).outcome, 503)
   stopping = false
   // A second share is live; the first one's token is revoked.
@@ -840,6 +862,76 @@ test('the camera page dropping right after a share change is suspect: no more sh
   later.control.close()
 })
 
+/** A handshake with a share's address that ws refuses: a websocket version nobody speaks. Its HTTP status. */
+function badHandshake(port: number, query: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port, path: `/slides-link?${query}`,
+      headers: { host: 'localhost', ...ORIGIN, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '7', 'sec-websocket-key': Buffer.alloc(16).toString('base64') },
+    }, res => (res.resume(), resolve(res.statusCode!)))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+test("a handshake that fails takes no turn: the page's next link gets in all the same", async t => {
+  const s = await service(t, { slidesTiming: { ...FAST, upgradeGapMs: 60_000 } })
+  const recall = fakeRecall()
+  const control = s.svc.slides.create({ botId: 'bot-1', images: IMAGES, start: recall.start, stop: recall.stop })
+  void control.start(0)
+  await until(() => recall.calls.length > 0)
+  const query = shareQuery(recall, 0)
+  assert.equal(await badHandshake(s.port, query), 400)
+  const page = await link(s.port, query)
+  assert.equal(page.outcome, 'open')
+  assert.equal((await link(s.port, query)).outcome, 429, 'a link let in does')
+  control.close()
+})
+
+test('a refused link is logged once and read no more, and is cut if its client ignores the close; the next one counts as a take-over', async t => {
+  const logs = captureLogs(t)
+  const s = await service(t, { slidesTiming: { ...FAST, refuseGraceMs: 150 } })
+  const { control, recall, page, started } = await live(s, 0)
+  assert.equal(await started, 'loaded')
+  // A client that never answers the close: its close frame is swallowed, and it goes on sending.
+  const socket = (page.ws as unknown as { _receiver: { removeAllListeners(e: string): void } })._receiver
+  socket.removeAllListeners('conclude')
+  const began = Date.now()
+  let sent = 0
+  const flood = setInterval(() => {
+    for (let i = 0; i < 20; i++) if (page.ws.readyState === WebSocket.OPEN) page.ws.send('not json', () => void sent++)
+  }, 5)
+  await page.closed
+  clearInterval(flood)
+  assert.ok(Date.now() - began < 3000, `cut after ${Date.now() - began} ms, not after ws's 30 s`)
+  assert.ok(sent > 40, `${sent} messages went out`)
+  assert.equal(logs.filter(l => /sent something that is not JSON|sent more than it may/.test(l)).length, 1, logs.join('\n'))
+  const next = await link(s.port, shareQuery(recall, 0))
+  assert.equal(next.outcome, 'open')
+  assert.ok(logs.some(l => l.includes("link was taken over by a newer one (1 in 60 s)")), logs.join('\n'))
+  control.close()
+})
+
+test('a stop given while a start waits for Recall to take the last stop gives that start up: no share comes after it', async t => {
+  captureLogs(t)
+  const s = await service(t)
+  let release: ((status: number) => void) | null = null
+  const recall = fakeRecall({ stop: () => new Promise<number>(resolve => (release = resolve)) })
+  const { control, started } = await live(s, 0, { recall })
+  t.after(() => control.close())
+  assert.equal(await started, 'loaded')
+  void control.stop()
+  await until(() => release !== null)
+  const again = control.start(0)
+  await wait(20)
+  void control.stop()
+  release!(204)
+  assert.equal(await again, 'failed')
+  await wait(50)
+  assert.deepEqual(recall.calls.map(c => c.call), ['start', 'stop'], 'nothing was shared again')
+  assert.equal(control.state, 'off')
+})
+
 test('the link takes small JSON only, at most 20 a second: anything else closes it', async t => {
   const s = await service(t)
   const { control, recall, started } = await live(s, 0)
@@ -849,9 +941,11 @@ test('the link takes small JSON only, at most 20 a second: anything else closes 
   big.ws.send(JSON.stringify({ type: 'diag', pad: 'x'.repeat(2000) }))
   assert.equal(await big.closed, 1009)
   for (const bad of [Buffer.from([1, 2, 3]), 'not json', '[1]']) {
-    const page = await link(s.port, query)
+    // Each on a share of its own: a refused link counts towards contested.
+    const { control: other, page } = await live(s, 0)
     page.ws.send(bad)
     assert.equal(await page.closed, LINK_CLOSE.refused, String(bad))
+    other.close()
   }
   const chatty = await link(s.port, query)
   for (let i = 0; i < 25; i++) chatty.ws.send(JSON.stringify({ type: 'framed', seq: i }))

@@ -219,8 +219,8 @@ test("CI: the tests on Linux and macOS with Node 24 and 26, and the package job'
     ]),
   )
   // The scripts those steps run are package.json's.
-  assert.equal(PKG.scripts['check-package'], 'tsx test/package/check-package.ts')
-  assert.equal(PKG.scripts['test:package'], 'node --import tsx --test test/package/*.test.ts')
+  assert.equal(PKG.scripts['check-package'], 'TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts')
+  assert.equal(PKG.scripts['test:package'], 'TSX_DISABLE_CACHE=1 node --import tsx --test test/package/*.test.ts')
   assert.equal(parseArgs(['--pack-json', '/x/pack.json']).packJson, '/x/pack.json', 'check-package takes --pack-json')
 })
 

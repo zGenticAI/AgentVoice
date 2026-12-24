@@ -10,7 +10,7 @@ import { WebSocket } from 'ws'
 import { fluxUrl } from '../src/pipeline/deepgram.ts'
 import { TTS_MODEL } from '../src/pipeline/tts.ts'
 import { analyzeForce, analyzeHold, analyzeIdle } from '../src/probe/flux-analysis.ts'
-import { MIC_PROMPTS, MIC_SILENT, NONVERBAL_TTS_MODEL, type ProbeDeps, parseArgs, runProbe } from '../src/probe/flux-probe.ts'
+import { MIC_PROMPTS, MIC_SILENT, NONVERBAL_TTS_MODEL, type ProbeDeps, localWav, parseArgs, runProbe } from '../src/probe/flux-probe.ts'
 import { REPORT_END } from '../src/probe/flux-report.ts'
 import { type Connect, streamClip } from '../src/probe/flux-stream.ts'
 import { type Connection, type FluxScript, fakeFlux, tone } from './fixtures/fake-flux.ts'
@@ -544,7 +544,9 @@ test('--files streams each WAV by its name, converts others with ffmpeg, and ski
       const { d } = deps(fake.origin, { ffmpeg })
       const result = await runProbe(args('--files', dir, '--only', 'file-noise-door'), d)
       assert.equal(fake.connections.length, 1)
-      assert.deepEqual(converted.at(-1)?.slice(converted.at(-1)!.indexOf('-i'), converted.at(-1)!.indexOf('-i') + 2), ['-i', path.join(dir, 'noise-door.WAV')])
+      // Only a file, read as a WAV: by its bare name, "http:host.wav" would be an address to fetch.
+      assert.deepEqual(converted.at(-1)?.slice(4, 10), ['-protocol_whitelist', 'file,pipe', '-f', 'wav', '-i', `file:${path.join(dir, 'noise-door.WAV')}`])
+      assert.equal(localWav('http:host?x.wav').at(-1), `file:${path.resolve('http:host?x.wav')}`)
       assert.equal(result.clips[0].intent, 'noise', 'what a file is meant to be comes from its name')
     })
   } finally {

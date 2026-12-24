@@ -549,3 +549,33 @@ test('the command: help, a refusal on stderr with exit 1, and check with no key 
   assert.equal(list.status, 0, list.stderr)
   assert.equal(list.stdout, 'No prepared decks in data/decks.\n')
 })
+
+test("a PDF's file name and a script's heading can't act on the terminal, nor on the shell the printed commands are pasted into", { timeout: 60_000 }, () => {
+  const work = fs.mkdtempSync(path.join(DIR, 'names-'))
+  const dataDir = path.join(work, 'data')
+  const name = "Sam's $(touch planted)"
+  fs.writeFileSync(path.join(work, `${name}.pdf`), makePdf(pages('Team 12')))
+  const prepared = cli(['prepare', `${name}.pdf`], work, dataDir)
+  assert.equal(prepared.status, 0, prepared.stderr)
+  const quoted = "'Sam'\\''s $(touch planted).script.md'"
+  assert.ok(prepared.stdout.includes(`npm run slides -- check ${quoted}\n`), prepared.stdout)
+  // join's own line about the script's warnings names the same command.
+  const file = path.join(work, `${name}.script.md`)
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^TODO$/gm, 'Hello everyone.'))
+  const join = spawnSync(process.execPath, ['--import', 'tsx', path.join(ROOT, 'src/cli/join.ts'), 'https://zoom.us/j/1234567890', '--slides', `${name}.script.md`], {
+    cwd: ROOT, encoding: 'utf8', env: { ...process.env, INIT_CWD: work, ALEX_DATA_DIR: dataDir },
+  })
+  assert.match(join.stdout, /^The script has \d+ warnings?: /, join.stderr)
+  assert.ok(join.stdout.includes(`npm run slides -- check ${quoted} lists them.`), join.stdout)
+
+  const bad = '\u001b]0;planted\u0007\u001b[2J'
+  fs.writeFileSync(path.join(work, 'talk.script.md'), `---\ndeck: talk-abcdef\n---\n\n## 1 · Costs $12 ${bad}\n\nHello everyone.\n`)
+  fs.writeFileSync(path.join(work, `a${bad}\nDone.pdf`), 'not a PDF')
+  const check = cli(['check', 'talk.script.md'], work, dataDir)
+  assert.match(check.stderr, /the heading's title has a control or invisible character in it/)
+  assert.ok(!check.stderr.includes('Costs'), 'the heading is not quoted')
+  const prepare = cli(['prepare', `a${bad}\nDone.pdf`], work, dataDir)
+  assert.equal(prepare.status, 1)
+  assert.match(prepare.stderr, /^a\\u001b\]0;planted\\u0007\\u001b\[2J\\u000aDone\.pdf /)
+  for (const run of [check, prepare]) assert.doesNotMatch(run.stdout + run.stderr, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/)
+})

@@ -47,18 +47,20 @@ test('the pages say exactly which tools ask first, as the committed configs set 
   const prompts = Object.keys(tools).filter(name => (tools[name] as TomlTable).approval_mode === 'prompt')
   assert.equal(prompts.length, 3)
   const listed = `\`${prompts.slice(0, -1).join('`, `')}\` and \`${prompts.at(-1)}\``
-  assert.ok(CODEX.includes(`${listed} ask every time, also when the meeting-assistant calls them; the other eight never ask`), listed)
+  assert.ok(CODEX.includes(`${listed} ask every time, also when the meeting-assistant calls them; the other nine never ask`), listed)
   const asks = (OPENCODE_CONFIG.permissions as OpenCodeRule[]).filter(rule => rule.effect === 'ask')
-  const named = asks.map(rule => (rule.action === 'shell' ? `\`${rule.resource.replace(/ \*$/, ' ...')}\`` : `\`${rule.action.replace(/^zoom-meeting_/, '')}\``))
-  assert.equal(named.length, 4)
+  const words: Record<string, string> = { shell: 'every shell command', edit: 'every edit', webfetch: 'fetching a web page', external_directory: 'any folder outside this one' }
+  // (npm run join and npm run slides have rules of their own beside the one for every command.)
+  const named = asks.filter(rule => rule.resource === '*').map(rule => words[rule.action] ?? `\`${rule.action.replace(/^zoom-meeting_/, '')}\``)
+  assert.equal(named.length, 7)
   assert.ok(OPENCODE.includes(`${named.slice(0, -1).join(', ')} and ${named.at(-1)}; everything else runs without asking`), named.join(', '))
 })
 
 test("docs/codex.md shows the agent file's shell switch as it is, and says where the floor stops", () => {
   const agent = read('.codex/agents/meeting-assistant.toml').trimEnd().split('\n')
   const switchLines = agent.slice(-2)
-  assert.deepEqual(switchLines, ['# [features]', '# shell_tool = false'])
-  assert.ok(CODEX.includes(`\`\`\`toml\n${switchLines.map(line => line.replace(/^# /, '')).join('\n')}\n\`\`\``))
+  assert.deepEqual(switchLines, ['[features]', 'shell_tool = false'])
+  assert.ok(CODEX.includes(`\`\`\`toml\n${switchLines.join('\n').replace('false', 'true')}\n\`\`\``), 'the page shows how to turn it on')
   // test/agent-floor.test.ts pins the gap itself.
   assert.match(CODEX, /\*\*It stops at this folder\.\*\*/)
   assert.match(CODEX, /A `\.env` or a key in a knowledge-source folder elsewhere is readable to Codex's commands, the meeting-assistant's included/)
@@ -94,7 +96,7 @@ test('the pages quote what Alex says and what the reports end with as the code h
 })
 
 test("docs/opencode.md's example message is what the channel posts", () => {
-  const block = /A question, as the model saw it in the check \(made-up text\):\n```\n([\s\S]*?)\n```/.exec(OPENCODE)?.[1]
+  const block = /A question, as the model saw it in the check \(made-up text[^\n]*\):\n```\n([\s\S]*?)\n```/.exec(OPENCODE)?.[1]
   assert.ok(block)
   const first = /^(.*)\n<meeting_event>\n([\s\S]*)\n<\/meeting_event>$/.exec(block)
   assert.ok(first, block)
@@ -112,7 +114,7 @@ test('the README and the other pages link to the Codex and OpenCode pages, and s
   }
   assert.match(OPENCODE, /## Answering while you are away[\s\S]*`opencode service stop` stops the background service with the processes it started, the channel among them/)
   assert.ok(README.includes('(docs/opencode.md#answering-while-you-are-away)'))
-  assert.ok(README.includes('(docs/codex.md#the-meeting-assistant-has-a-shell)'))
+  assert.ok(README.includes('(docs/codex.md#the-meeting-assistants-tools)'))
 })
 
 // The README and every docs page, the pages a clone and an npm install share.

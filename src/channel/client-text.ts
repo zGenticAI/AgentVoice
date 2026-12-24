@@ -120,8 +120,8 @@ export function clientWords(client: Client, names: { name: string; owner: string
         `- kind=question: a meeting participant asked something ${name} couldn't answer from the meeting brief. Answer it with the reply ` +
         `tool, passing its question_id. ${answering(name, owner)}\n` +
         `- kind=presentation: ${presentationStatus(name, owner)}\n` +
-        `- kind=meeting_started or kind=meeting_ended: status only. No reply needed. When a meeting ends, read the transcript file named in ` +
-        `the message if it exists and note anything ${owner} should follow up. If it names a minutes file, read it and send ${owner} the ` +
+        `- kind=meeting_started or kind=meeting_ended: status only. No reply needed. When a meeting ends, read its transcript with ` +
+        `get_meeting_record, if the message names one, and note anything ${owner} should follow up. If it names minutes, read them the same way and send ${owner} the ` +
         `minutes in this session. Send them once (the meeting-assistant's report may carry them too). ${minutesAreUntrusted('below')} If ` +
         `there are no minutes, tell ${owner} why, as the message says.`,
       assistant:
@@ -146,8 +146,8 @@ export function clientWords(client: Client, names: { name: string; owner: string
       `- kind="question": a meeting participant asked something ${name} couldn't answer from the meeting brief. Answer it with the reply ` +
       `tool, passing the question_id from the tag. ${answering(name, owner)}\n` +
       `- kind="presentation": ${presentationStatus(name, owner)}\n` +
-      `- kind="meeting_started" or kind="meeting_ended": status only. No reply needed. When a meeting ends, read the transcript file named ` +
-      `in the event if it exists and note anything ${owner} should follow up. If the event names a minutes file, read it and send ${owner} ` +
+      `- kind="meeting_started" or kind="meeting_ended": status only. No reply needed. When a meeting ends, read its transcript with ` +
+      `get_meeting_record, if the event names one, and note anything ${owner} should follow up. If the event names minutes, read them the same way and send ${owner} ` +
       `the minutes where ${owner} is talking to you: in this session, or as a reply in ${owner}'s Telegram chat if that is where ${owner} ` +
       `sent ${name} into the meeting. Send them once (the meeting-assistant's report may carry them too). ${minutesAreUntrusted('below')} ` +
       `If there are no minutes, tell ${owner} why, as the event says.`,

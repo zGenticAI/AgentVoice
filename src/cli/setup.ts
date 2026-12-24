@@ -14,21 +14,24 @@ import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, PACKAGE_VERSION, realPath, tildeP
 import { OPENCODE_TESTED } from '../channel/push-opencode.ts'
 import { CLAUDE_LOCAL, registerClaudeCode, renderClaudeCode, runCommand } from '../setup/claude-code.ts'
 import { CODEX_AGENT, CODEX_TESTED, codexServer, codexVersion, refuseTempFolders, renderCodex, tomlString } from '../setup/codex.ts'
-import { CLIENTS, type Client, SetupError, type SetupFile, applySetup } from '../setup/files.ts'
-import { CONTROL, checkSessionFolder, gitInit, onPath, sessionFolder } from '../setup/folder.ts'
+import { CLIENTS, type Client, SetupError, type SetupFile, applySetup, isKnown, rememberFolder } from '../setup/files.ts'
+import { checkSessionFolder, gitInit, onPath, sessionFolder } from '../setup/folder.ts'
 import { agentvoiceCommand } from '../setup/node-path.ts'
 import { OPENCODE_LOCAL, localServer, openCodeVersion, renderOpenCode, sourceFolders, sourcesIn } from '../setup/opencode.ts'
+import { CONTROL, printable, shellArg } from '../terminal.ts'
 
 export const SETUP_USAGE = [
-  'Usage: agentvoice setup claude-code [<folder>] [--replace-changed]',
-  '       agentvoice setup codex [<folder>] [--replace-changed]',
-  '       agentvoice setup opencode [<folder>] [--source <dir>]... [--no-sources] [--replace-changed]',
+  'Usage: agentvoice setup claude-code [<folder>] [--replace-changed] [--known-folder]',
+  '       agentvoice setup codex [<folder>] [--replace-changed] [--known-folder]',
+  '       agentvoice setup opencode [<folder>] [--source <dir>]... [--no-sources] [--replace-changed] [--known-folder]',
 ].join('\n')
 
 export interface SetupArgs {
   client: Client
   folder?: string
   replaceChanged: boolean
+  /** The folder isn't on the list of those setup made, and you say it is one. */
+  knownFolder: boolean
   sources: string[]
   noSources: boolean
 }
@@ -41,10 +44,11 @@ export function parseSetupArgs(argv: readonly string[]): SetupArgs {
   const [client, ...rest] = argv
   if (client === undefined) throw new UsageError('Which client? agentvoice setup claude-code, codex or opencode.')
   if (!CLIENTS.includes(client as Client)) throw new UsageError(`Unknown client "${client}": agentvoice setup claude-code, codex or opencode.`)
-  const args: SetupArgs = { client: client as Client, replaceChanged: false, sources: [], noSources: false }
+  const args: SetupArgs = { client: client as Client, replaceChanged: false, knownFolder: false, sources: [], noSources: false }
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i]
     if (arg === '--replace-changed') args.replaceChanged = true
+    else if (arg === '--known-folder') args.knownFolder = true
     else if (arg === '--source' || arg === '--no-sources') {
       if (client !== 'opencode') throw new UsageError(`${arg} is for agentvoice setup opencode only.`)
       if (arg === '--no-sources') args.noSources = true
@@ -56,9 +60,6 @@ export function parseSetupArgs(argv: readonly string[]): SetupArgs {
   }
   return args
 }
-
-/** A path as a shell command takes it: in quotes when it needs them. */
-const quoted = (p: string) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `"${p}"`)
 
 /** What setup checks before anything else: the mode, the package's place, init, git and the client itself. */
 function preconditions(client: Client): { note?: string; version?: string } {
@@ -94,7 +95,7 @@ async function setup(args: SetupArgs): Promise<void> {
   if (client === 'codex') refuseTempFolders({ home })
   const sources = client === 'opencode' && (args.sources.length || args.noSources) ? sourceFolders(args.sources) : null
   const folder = sessionFolder(args.folder)
-  const { exists, manifest } = checkSessionFolder({ folder, client, ownerDir: home, dataDir, packageDir: PACKAGE_DIR })
+  const { exists, manifest } = checkSessionFolder({ folder, client, ownerDir: home, dataDir, packageDir: PACKAGE_DIR, sayKnown: args.knownFolder })
   const existing = (rel: string) => {
     try {
       return fs.readFileSync(path.join(folder, rel), 'utf8')
@@ -113,9 +114,10 @@ async function setup(args: SetupArgs): Promise<void> {
   const again = [
     'agentvoice setup',
     client,
-    ...(args.folder !== undefined ? [quoted(folder)] : []),
-    ...args.sources.flatMap(source => ['--source', quoted(source)]),
+    ...(args.folder !== undefined ? [shellArg(folder)] : []),
+    ...args.sources.flatMap(source => ['--source', shellArg(source)]),
     ...(args.noSources ? ['--no-sources'] : []),
+    ...(args.knownFolder ? ['--known-folder'] : []),
     '--replace-changed',
   ].join(' ')
   const done = applySetup({
@@ -128,6 +130,7 @@ async function setup(args: SetupArgs): Promise<void> {
     home,
     command: [node, bin, 'channel'],
     version: PACKAGE_VERSION,
+    remember: () => rememberFolder(home, folder, manifest && isKnown(manifest, home) ? manifest.id : undefined),
     again,
     makeRepo: gitInit,
   })
@@ -139,10 +142,10 @@ async function setup(args: SetupArgs): Promise<void> {
     console.log(
       [
         `Done. The zoom-meeting channel is registered for ${folder} only, with the floor and the meeting-assistant agent.`,
-        'Allowed for the meeting-assistant in .claude/settings.local.json: its six channel tools, and reading the transcripts',
-        `and minutes in ${tildePath(dataDir)}. Allow your knowledge sources there too (see ${WORDS.doc('claude-code')}).`,
+        'Allowed for the meeting-assistant in .claude/settings.local.json: its seven channel tools. Allow your knowledge',
+        `sources there too (see ${WORDS.doc('claude-code')}).`,
         'Before a meeting, start Claude Code in this folder with the channel loaded:',
-        `  cd "${folder}" && claude --dangerously-load-development-channels server:zoom-meeting`,
+        `  cd ${shellArg(folder)} && claude --dangerously-load-development-channels server:zoom-meeting`,
         'or resume a session there with --resume. Run agentvoice setup claude-code again after upgrading AgentVoice or Node.',
       ].join('\n'),
     )
@@ -164,7 +167,7 @@ async function setup(args: SetupArgs): Promise<void> {
       console.log("Remove it, as this folder's config registers the channel for this folder only:\n  codex mcp remove zoom-meeting\n")
     }
     const here = codexServer(folder, node, bin)
-    const lines = [`Done (Codex ${checked.version}). ${folder} is set up for Codex: the zoom-meeting channel, the meeting-assistant and the floor.`, 'Start Codex at the root of this folder:', `  cd "${folder}" && codex`]
+    const lines = [`Done (Codex ${checked.version}). ${folder} is set up for Codex: the zoom-meeting channel, the meeting-assistant and the floor.`, 'Start Codex at the root of this folder:', `  cd ${shellArg(folder)} && codex`]
     if (here === 'ours') lines.push('Codex trusts this folder and loads its config: the zoom-meeting channel, the meeting-assistant and the floor.')
     else {
       lines.push(
@@ -176,6 +179,7 @@ async function setup(args: SetupArgs): Promise<void> {
       )
     }
     lines.push(
+      `The meeting-assistant has no shell, so it can't look things up in your knowledge sources: ${WORDS.doc('codex')} says how to turn it on.`,
       "Don't start Codex here with --sandbox (-s) or --dangerously-bypass-approvals-and-sandbox: either replaces the floor.",
       'Run agentvoice setup codex again after upgrading AgentVoice or Node.',
     )
@@ -191,11 +195,12 @@ async function setup(args: SetupArgs): Promise<void> {
       `Done (OpenCode ${checked.version}). ${folder} is set up for OpenCode: the zoom-meeting channel, the meeting-assistant and the floor.`,
       `opencode.json starts the channel with AGENTVOICE_HOME=${home}, since OpenCode's background service, which runs it,`,
       "doesn't see your terminal's environment.",
-      `The meeting-assistant may read the transcripts and minutes in ${tildePath(dataDir)}` +
-        (reads.length ? `, and these folders:\n${reads.map(f => `  ${f}`).join('\n')}` : ` (add your knowledge sources with --source <dir>).`),
+      reads.length
+        ? `Outside this folder, the meeting-assistant may read these folders:\n${reads.map(f => `  ${f}`).join('\n')}`
+        : "Outside this folder, the meeting-assistant may read nothing yet: add your knowledge sources with --source <dir>.",
       `Before a meeting, start OpenCode's background service, then OpenCode in this folder (${WORDS.doc('opencode')}):`,
       '  opencode service start',
-      `  cd "${folder}" && opencode`,
+      `  cd ${shellArg(folder)} && opencode`,
       'Change opencode.json or .opencode/ only between meetings: OpenCode restarts the channel when its config changes.',
       'Run agentvoice setup opencode again after upgrading AgentVoice or Node.',
     ].join('\n'),
@@ -219,10 +224,11 @@ if (isEntryPoint()) {
       await setup(parseSetupArgs(argv))
     } catch (err) {
       if (err instanceof UsageError) {
-        console.error(`${err.message}\n${SETUP_USAGE}`)
+        console.error(printable(`${err.message}\n${SETUP_USAGE}`))
         process.exitCode = 2
       } else if (err instanceof SetupError) {
-        console.error(err.message)
+        // It may quote the folder's own files (a difference, say).
+        console.error(printable(err.message))
         process.exitCode = 1
       } else throw err
     }

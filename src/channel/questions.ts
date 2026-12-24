@@ -171,6 +171,11 @@ export class QuestionDesk {
     }
   }
 
+  /** How the meeting with this key ended, if this session heard it end, for get_meeting_record. */
+  endOf(meeting: string): MeetingEnd | null {
+    return this.ends.get(meeting) ?? null
+  }
+
   /**
    * For next_question: the oldest queued question (of `meeting`, if named), else the end of the
    * meeting, else whatever arrives within waitMs, else { none: true }. A cancelled call (signal)

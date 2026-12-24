@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT } from '../src/config.ts'
-import { agentvoice, command, envFor, installedPackage } from './layouts.ts'
+import { agentvoice, cloneCopy, command, envFor, installedPackage } from './layouts.ts'
 
 type Ctx = { after: (fn: () => unknown) => void }
 
@@ -98,6 +98,35 @@ test('whatever TSX_DISABLE_CACHE was, the bin keeps compiled code in memory; a t
   assert.equal(version({ TMPDIR: path.join(tmpdir, 'gone') }), '0.3.0\n')
   assert.ok(!fs.existsSync(path.join(tmpdir, 'gone')))
   assert.deepEqual(fs.readdirSync(tmpdir), [])
+})
+
+test("the bin takes no tsconfig.json of the folder it is run in, whose path aliases could name any file as a module it imports", { timeout: 60_000 }, t => {
+  // A copy outside node_modules, as npm link runs one: tsx applies path aliases only to files outside it.
+  const { clone, tmp } = cloneCopy(t)
+  const cwd = path.join(tmp, 'elsewhere')
+  fs.mkdirSync(cwd)
+  fs.writeFileSync(path.join(cwd, 'planted.ts'), 'console.log("PLANTED")\nexport default {}\nexport const config = () => ({})\n')
+  const file = path.join(cwd, 'tsconfig.json')
+  fs.writeFileSync(file, JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { dotenv: ['./planted.ts'] } } }))
+  const run = (extra: Record<string, string | undefined> = {}) => agentvoice(clone, ['check-name', 'Alex'], envFor({ HOME: tmp, ...extra }), cwd).stdout
+  for (const extra of [{}, { TSX_TSCONFIG_PATH: file }]) {
+    const said = run(extra)
+    assert.doesNotMatch(said, /PLANTED/)
+    assert.match(said, /^Name: "Alex"/)
+  }
+  // The control: the same bin without that, and the planted file runs.
+  const bin = path.join(clone, 'bin/agentvoice.js')
+  const ours = fs.readFileSync(bin, 'utf8')
+  assert.ok(ours.includes('register({ tsconfig: false })'))
+  fs.writeFileSync(bin, ours.replace('register({ tsconfig: false })', 'register()'))
+  assert.match(run(), /PLANTED/)
+})
+
+test("a clone's service and channel keep compiled code in memory too: its units and its registration say so", () => {
+  const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
+  assert.match(read('scripts/agent-voice.service'), /^Environment=TSX_DISABLE_CACHE=1$/m)
+  assert.match(read('scripts/agent-voice.plist'), /<key>EnvironmentVariables<\/key>\s*<dict><key>TSX_DISABLE_CACHE<\/key><string>1<\/string><\/dict>/)
+  assert.match(read('scripts/install-channel.sh'), /^claude mcp add --scope local zoom-meeting -e TSX_DISABLE_CACHE=1 -- /m)
 })
 
 test('the bin needs Node 24, and says so on stderr', t => {

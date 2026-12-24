@@ -22,6 +22,9 @@ import {
 /** The service pings the link this often, and closes one it has not heard from for LINK_SILENCE_MS (ms). */
 export const LINK_PING_MS = 5_000
 export const LINK_SILENCE_MS = 15_000
+/** At most one link let in a second for a share, and how long one refused for what it sent has to answer its close (ms). */
+export const LINK_GAP_MS = 1_000
+export const LINK_REFUSE_GRACE_MS = 1_000
 /** How long the link of a share that was stopped or replaced is left for the bot's browser to close (ms). */
 export const LINK_LINGER_MS = 30_000
 /** How many of a share's metrics are kept: 2 s apart, a few minutes' worth. */
@@ -41,7 +44,7 @@ export interface ShareTestDeps {
   /** Asks Recall to stop the share only (DELETE output_media with {"screenshare":true}), resolving with its HTTP status. */
   stop(): Promise<number>
   now?: () => number
-  timing?: Partial<{ helloWaitMs: number; lingerMs: number; pingMs: number; silenceMs: number; sayWaitMs: number; perSecond: number }>
+  timing?: Partial<{ helloWaitMs: number; lingerMs: number; pingMs: number; silenceMs: number; sayWaitMs: number; perSecond: number; upgradeGapMs: number; refuseGraceMs: number }>
 }
 
 /** What an action needs from the meeting it is for. */
@@ -63,6 +66,8 @@ interface Share {
   /** Its token still opens the page and the link. */
   accepting: boolean
   link: WebSocket | null
+  /** When a link was last let in for it. */
+  upgradedAt: number
   /** Closes its link if the bot's browser has not, once it was stopped or replaced. */
   linger?: NodeJS.Timeout
   /** Ends the old token's grace, for a share that was replaced. */
@@ -153,6 +158,8 @@ export class ShareTest {
       silenceMs: LINK_SILENCE_MS,
       sayWaitMs: SAY_WAIT_MS,
       perSecond: LINK_MESSAGES_PER_SECOND,
+      upgradeGapMs: LINK_GAP_MS,
+      refuseGraceMs: LINK_REFUSE_GRACE_MS,
       ...deps.timing,
     }
   }
@@ -190,6 +197,11 @@ export class ShareTest {
     return this.over ? null : found
   }
 
+  /** Whether a link may be let in for this share now: one a second at most, from the last that was. */
+  allowUpgrade(share: Share): boolean {
+    return this.now() - share.upgradedAt >= this.timing.upgradeGapMs
+  }
+
   /**
    * A link the server let in for this share (its token checked). The newest connection wins: the one before it is
    * closed, and anything still arriving on it is ignored. Messages: JSON only, LINK_MAX_BYTES each (ws closes a larger
@@ -209,6 +221,7 @@ export class ShareTest {
   }
 
   private wire(ws: WebSocket, share: Share, origin: string | undefined): void {
+    share.upgradedAt = this.now()
     const old = share.link
     share.link = ws
     share.view.links++
@@ -270,18 +283,23 @@ export class ShareTest {
       clearInterval(beat)
       try {
         if (share.link !== ws) return
-        share.link = null
-        share.view.link_open = false
-        share.view.link_closed_at = this.now()
-        share.view.link_close_code = code
-        share.view.link_closed_by ??= 'page'
-        clearTimeout(share.linger)
+        this.linkClosed(share, code)
         const since = share.view.posted_at === null ? '' : ` ${this.now() - share.view.posted_at} ms after it was asked for`
         this.log(`share ${share.view.epoch}'s link closed (${code}),${since}`)
       } catch {
         // Only bookkeeping: nothing to undo.
       }
     })
+  }
+
+  /** The share has no link any more: what the report says of it. */
+  private linkClosed(share: Share, code: number): void {
+    share.link = null
+    share.view.link_open = false
+    share.view.link_closed_at = this.now()
+    share.view.link_close_code = code
+    share.view.link_closed_by ??= 'page'
+    clearTimeout(share.linger)
   }
 
   /** Closes a link from the service's side: code 0 cuts it at once, as for one gone quiet. */
@@ -291,9 +309,13 @@ export class ShareTest {
     else ws.terminate()
   }
 
+  /** Closes a link for what it sent: no longer the share's, so nothing more of it is handled or logged, and soon cut. */
   private refuseLink(share: Share, ws: WebSocket, why: string): void {
     this.log(`share ${share.view.epoch}'s link ${why}, so it was closed`)
     this.closeLink(share, ws, LINK_CLOSE.refused)
+    this.linkClosed(share, LINK_CLOSE.refused)
+    // ws would go on reading for 30 s from a client that doesn't answer the close.
+    setTimeout(() => ws.terminate(), this.timing.refuseGraceMs).unref()
   }
 
   /** hello, metrics and shown: anything else is ignored. */
@@ -386,6 +408,7 @@ export class ShareTest {
       token: randomBytes(32).toString('base64url'),
       accepting: true,
       link: null,
+      upgradedAt: 0,
       view: {
         epoch: ++this.epoch,
         posted_at: this.now(),

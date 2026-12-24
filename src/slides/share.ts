@@ -5,8 +5,8 @@
 //
 // Each share has an id (16 random bytes) and a token (32), both new on every POST and never logged: the page and its
 // link open only with them, only while that share is live. SlideShares answers the public routes for every meeting:
-// while no share is live anywhere, /slides, /slides.js and /slides-link are not found, as any other path, so a meeting
-// without slides sees no new answer on the public port.
+// without a live share's id and token, /slides and /slides-link are not found, as any other path, and /slides.js, the
+// page's script, is the same for everyone at all times: so a stranger can't tell whether anyone is presenting.
 //
 // What goes to the page: the slide to show and its neighbours only, never the whole deck, in 64 KiB pieces paced at
 // about 2 Mbit/s, since the images share the tunnel and the owner's upload with the assistant's voice. The page
@@ -61,6 +61,7 @@ export interface ShareTiming {
   deleteBackoffMs: readonly number[]
   deleteWaitMs: number
   refusalsLogMs: number
+  refuseGraceMs: number
 }
 
 export const TIMING: Readonly<ShareTiming> = Object.freeze({
@@ -92,6 +93,8 @@ export const TIMING: Readonly<ShareTiming> = Object.freeze({
   deleteWaitMs: 20_000,
   /** Refusals of the link are logged as counts, at most this often (ms). */
   refusalsLogMs: 60_000,
+  /** How long a link that was refused has to answer its close before it is cut (ms). */
+  refuseGraceMs: 1000,
 })
 
 /** What a share needs from the server and Recall. */
@@ -120,6 +123,8 @@ export interface Share {
   /** When a link was last let in for it, and when links replaced each other (for contested). */
   upgradedAt: number
   replacements: number[]
+  /** Its last link was refused for what it sent, so the next one takes over from it. */
+  refused: boolean
   postedAt: number
   /** What the log says it reached: posted, linked, hello, shown. */
   stage: 'posted' | 'linked' | 'hello' | 'shown'
@@ -257,13 +262,17 @@ export class ShareControl implements SlideSurface {
     ws.on('error', () => {})
     try {
       if (this.over || !share.accepting || share !== this.share) return void ws.close(LINK_CLOSE.over, 'over')
+      share.upgradedAt = this.now()
       const old = share.link
+      // One that was refused for what it sent is no link any more, but the next counts as taking over from it.
+      const takesOver = old !== null || share.refused
+      share.refused = false
       const link: Link = { ws, share, have: new Set(), helloed: false, diag: false, queue: [], sending: false }
       share.link = link
       if (share.stage === 'posted') share.stage = 'linked'
       this.wire(link)
-      if (old) {
-        old.ws.close(LINK_CLOSE.replaced, 'replaced')
+      old?.ws.close(LINK_CLOSE.replaced, 'replaced')
+      if (takesOver) {
         const now = this.now()
         share.replacements = share.replacements.filter(t => now - t < this.timing.contestedMs)
         share.replacements.push(now)
@@ -334,9 +343,15 @@ export class ShareControl implements SlideSurface {
     })
   }
 
+  /** Closes a link for what it sent: no longer the share's, so nothing more of it is handled or logged, and soon cut. */
   private refuseLink(link: Link, why: string): void {
-    this.log(`share ${link.share.epoch}'s link ${why}, so it was closed`)
-    link.ws.close(LINK_CLOSE.refused, 'refused')
+    const { ws, share } = link
+    if (share.link === link) share.link = null
+    share.refused = true
+    this.log(`share ${share.epoch}'s link ${why}, so it was closed`)
+    ws.close(LINK_CLOSE.refused, 'refused')
+    // ws would go on reading for 30 s from a client that doesn't answer the close.
+    setTimeout(() => ws.terminate(), this.timing.refuseGraceMs).unref()
   }
 
   /** hello, shown, framed, diag and bad: anything else is ignored. */
@@ -474,6 +489,7 @@ export class ShareControl implements SlideSurface {
       link: null,
       upgradedAt: 0,
       replacements: [],
+      refused: false,
       postedAt: this.now(),
       stage: 'posted',
     }
@@ -499,12 +515,18 @@ export class ShareControl implements SlideSurface {
   }
 
   async start(at: number, also?: readonly number[]): Promise<StartOutcome> {
+    // From before any wait: a stop given while this start waits for Recall gives it up too.
+    const generation = this.generation
     try {
       // Recall may still hold the share a stop asked it to drop: no POST goes over it. Not for long, though: a start
       // always has an answer. A restart's own stop is waited for too: a stop since the restart began gave it up, and
       // one still under way asks for its new share once Recall takes it, so this is only a show then (below).
       if ((this.deleting || this.state === 'stopping') && !(await this.unshared()) && !this.over) {
         this.log(`a share was not asked for: Recall did not take the last stop in ${Math.round(this.timing.deleteWaitMs / 1000)} s`)
+        return 'failed'
+      }
+      if (generation !== this.generation) {
+        this.log('a share was not asked for: it was stopped while Recall took the last stop')
         return 'failed'
       }
       const refused = this.postRefusal()
@@ -520,7 +542,6 @@ export class ShareControl implements SlideSurface {
       this.state = 'requested'
       this.misses = 0
       this.setView(at, also)
-      const generation = this.generation
       const { share, status, ambiguous } = await this.post()
       const ok = status >= 200 && status < 300
       if (this.over || generation !== this.generation || share !== this.share) {
@@ -879,12 +900,9 @@ export class ShareControl implements SlideSurface {
     }
   }
 
-  /** For SlideShares: the page's upgrade gap, per share. */
+  /** For SlideShares: the page's upgrade gap, per share, from the last link that was let in (take), not merely tried. */
   allowUpgrade(share: Share): boolean {
-    const now = this.now()
-    if (now - share.upgradedAt < this.timing.upgradeGapMs) return false
-    share.upgradedAt = now
-    return true
+    return this.now() - share.upgradedAt >= this.timing.upgradeGapMs
   }
 
   /** For SlideShares: whether this share's token is this one, in constant time. */
@@ -916,7 +934,8 @@ type Refusal = 'origin' | 'token' | 'stopping' | 'revoked' | 'too_fast'
 
 /**
  * The public routes of every meeting's slide share: /slides (the page, with a live share's id and token), /slides.js
- * (its script) and /slides-link (its link). While no share is live anywhere, none of them is found, as any other path.
+ * (its script, the same at all times) and /slides-link (its link). Without a live share's id and token, the page and the
+ * link are not found, as any other path, whether or not a share is live.
  */
 export class SlideShares {
   private readonly controls = new Set<ShareControl>()
@@ -1004,14 +1023,16 @@ export class SlideShares {
   }
 
   /**
-   * GET /slides and /slides.js, or null for any other request (and for these while no share is live): the server then
-   * answers it as it always has. The page needs a live share's id and token.
+   * GET /slides and /slides.js, or null for any other request (and for the page without a live share's id and token): the
+   * server then answers it as it always has. The script holds nothing of a meeting, so it is served whether or not a
+   * share is live: when it is there says nothing.
    */
   request(method: string | undefined, url: URL): RouteAnswer | null {
     if (method !== 'GET' || (url.pathname !== SLIDES_PAGE_PATH && url.pathname !== SLIDES_SCRIPT_PATH)) return null
     const page = this.opts.page
-    if (!this.live || page.problem || !this.host || this.opts.stopping()) return null
+    if (page.problem || !this.host) return null
     if (url.pathname === SLIDES_SCRIPT_PATH) return { status: 200, body: page.script, type: 'text/javascript', headers: { 'x-content-type-options': 'nosniff' } }
+    if (this.opts.stopping()) return null
     const found = this.find(url.searchParams.get('s') ?? '')
     if (!found || !ShareControl.accepting(found.share) || !ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')) return null
     return { status: 200, body: page.html, type: 'text/html; charset=utf-8', headers: this.headers() }
@@ -1030,9 +1051,10 @@ export class SlideShares {
 
   /**
    * The upgrade of /slides-link, or false when this is not one these routes answer (then the server refuses it as an
-   * unknown path: nothing is live, or it is another path). In this order: the Origin is the public address's (a filter
-   * for browsers, not a control), the share exists and the token is its own (in constant time), the service is not
-   * stopping, the share is not revoked, and at most one link a second for it. The newest link wins.
+   * unknown path: nothing is live, or it is another path). In this order: the share exists and the token is its own (in
+   * constant time; without them it is not found, as while nothing is live), the Origin is the public address's (a filter
+   * for browsers, not a control), the service is not stopping, the share is not revoked, and at most one link a second for
+   * it. The newest link wins.
    */
   upgrade(
     req: http.IncomingMessage,
@@ -1047,14 +1069,15 @@ export class SlideShares {
       io.refuse(socket, status, reason)
       return true
     }
-    if (!this.origin || req.headers.origin !== this.origin) return refuse(403, 'forbidden', 'origin')
     const found = this.find(url.searchParams.get('s') ?? '')
-    if (!found || !ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')) return refuse(403, 'forbidden', 'token')
+    if (!found || !ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')) return refuse(404, 'not found', 'token')
+    if (!this.origin || req.headers.origin !== this.origin) return refuse(403, 'forbidden', 'origin')
     if (this.opts.stopping()) return refuse(503, 'the voice service is stopping', 'stopping')
     if (!ShareControl.accepting(found.share)) return refuse(403, 'forbidden', 'revoked')
     if (!found.control.allowUpgrade(found.share)) return refuse(429, 'too many connections', 'too_fast')
     io.handOver()
-    // The callback runs before any other upgrade is handled. take() listens for errors before any frame can arrive.
+    // The callback runs before any other upgrade is handled, and only for a handshake that is complete: so only a link let
+    // in counts for the gap. take() listens for errors before any frame can arrive.
     this.wss.handleUpgrade(req, socket, head, ws => found.control.take(ws, found.share))
     return true
   }

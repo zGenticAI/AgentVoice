@@ -8,7 +8,8 @@ cd "$DIR"
 if claude mcp remove --scope user zoom-meeting >/dev/null 2>&1; then
   echo "Removed the zoom-meeting channel an earlier install registered for all your projects."
 fi
-claude mcp add --scope local zoom-meeting -- "$DIR/node_modules/.bin/tsx" "$DIR/src/channel/server.ts"
+# TSX_DISABLE_CACHE: tsx keeps compiled code in memory, not in a folder in /tmp another user could make first.
+claude mcp add --scope local zoom-meeting -e TSX_DISABLE_CACHE=1 -- "$DIR/node_modules/.bin/tsx" "$DIR/src/channel/server.ts"
 echo
 echo "Done. To link a session to the meeting assistant, start it in $DIR with:"
 echo "  claude --dangerously-load-development-channels server:zoom-meeting"

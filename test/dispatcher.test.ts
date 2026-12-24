@@ -117,9 +117,9 @@ test("help <command>, and <command> --help or -h, print that command's usage lin
     channel: 'Usage: agentvoice channel',
     service: 'Usage: agentvoice service install [--replace]\n       agentvoice service print [launchd|systemd]\n       agentvoice service uninstall',
     setup:
-      'Usage: agentvoice setup claude-code [<folder>] [--replace-changed]\n' +
-      '       agentvoice setup codex [<folder>] [--replace-changed]\n' +
-      '       agentvoice setup opencode [<folder>] [--source <dir>]... [--no-sources] [--replace-changed]',
+      'Usage: agentvoice setup claude-code [<folder>] [--replace-changed] [--known-folder]\n' +
+      '       agentvoice setup codex [<folder>] [--replace-changed] [--known-folder]\n' +
+      '       agentvoice setup opencode [<folder>] [--source <dir>]... [--no-sources] [--replace-changed] [--known-folder]',
     help: 'Usage: agentvoice help [<command>]',
     version: 'Usage: agentvoice --version',
   }
@@ -173,7 +173,7 @@ test('in a clone, init, setup and service refuse, name the clone, say its way, a
   }
   assert.equal(
     cloneRefusal(clone),
-    `This is a cloned folder (${clone}): set it up as its README says (cp .env.example .env, scripts/install-service.sh, ` +
+    `This is a cloned folder (${clone}): set it up as its README says (install -m 600 .env.example .env, scripts/install-service.sh, ` +
       'scripts/install-channel.sh, scripts/install-codex.sh, scripts/install-opencode.sh).',
   )
   // init's own module refuses too, run on its own.

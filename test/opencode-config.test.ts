@@ -45,11 +45,14 @@ const DENY: string[] = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude/setti
  */
 function covered(rule: string): string[] {
   const anywhere = /^Read\(\/\/\*\*\/(.+)\)$/.exec(rule)?.[1]
-  if (anywhere === 'data/decks/**') {
-    return ['data/decks', 'data/decks/deck.pdf', 'data/decks/a/deck.script.md', 'src/data/decks/x.md', '../data/decks/x.pdf', '/av-test-home/sam/av/data/decks/x.pdf']
+  const folder = /^(data\/[\w-]+)\/\*\*$/.exec(anywhere ?? '')?.[1]
+  if (folder) {
+    return [folder, `${folder}/deck.pdf`, `${folder}/a/deck.script.md`, `src/${folder}/x.md`, `../${folder}/x.pdf`, `/av-test-home/sam/av/${folder}/x.pdf`]
   }
+  if (anywhere && /^data\/[\w.-]+$/.test(anywhere)) return [anywhere, `src/${anywhere}`, `../${anywhere}`, `/av-test-home/sam/av/${anywhere}`]
   if (anywhere && !anywhere.includes('/')) {
-    const name = anywhere.replace(/^\*/, 'server').replace(/\*/g, 'production')
+    // A set of letters stands for one of them, "?" for any character.
+    const name = anywhere.replace(/^\*/, 'server').replace(/\[(\w)[^\]]*\]/g, '$1').replace(/\?/g, 'x').replace(/\*/g, 'production')
     return [name, `src/${name}`, `a/b/${name}`, `../${name}`, `/av-test-home/sam/other/${name}`]
   }
   const homeFolder = /^Read\(~\/(.+)\/\*\*\)$/.exec(rule)?.[1]
@@ -64,18 +67,22 @@ test('the floor: every file Claude Code may not read here, OpenCode may not eith
   for (const rule of DENY) {
     for (const resource of covered(rule)) assert.ok(policyDenies('read', resource), `${rule}: ${resource}`)
   }
-  // Not the template the setup says to copy, the shared brief, transcripts and minutes, or anything else.
-  for (const resource of ['.env.example', '.envrc', 'README.md', 'src/env.ts', 'data/brief.md', 'data/minutes/m1.md', 'data/m1.transcript.md', 'decks/deck.script.md', 'profile.md', '/av-test-home/sam/work/acme-docs/overview.md']) {
+  // Not the template the setup says to copy, or anything else.
+  for (const resource of ['.env.example', 'src/.env.example', '/av-test-home/sam/av/.env.example', '.environment.md', 'README.md', 'src/env.ts', 'src/minutes.ts', 'data/agent-voice.log', 'decks/deck.script.md', 'profile.md', '/av-test-home/sam/work/acme-docs/overview.md']) {
     assert.ok(!policyDenies('read', resource), resource)
   }
   // A pattern like */.env alone misses the root file: each name has its root form too.
   assert.ok(!match('read:.env', 'read:*/.env'))
-  // Policies only ever deny reading: they are the floor, and nothing in them allows.
+  // Policies only ever deny reading: they are the floor, and nothing in them allows but the template, which the rule
+  // on every other .env.* name would take with it.
   for (const policy of POLICIES) {
     assert.equal(policy.action, 'tool.use')
-    assert.equal(policy.effect, 'deny')
     assert.match(policy.resource, /^read:/)
   }
+  assert.deepEqual(POLICIES.filter(policy => policy.effect !== 'deny'), [
+    { action: 'tool.use', resource: 'read:.env.example', effect: 'allow' },
+    { action: 'tool.use', resource: 'read:*/.env.example', effect: 'allow' },
+  ])
 })
 
 test('the channel runs as zoom-meeting, with direct tools, as OpenCode, with no limit on how long a call may take', () => {
@@ -85,26 +92,29 @@ test('the channel runs as zoom-meeting, with direct tools, as OpenCode, with no 
     type: 'local',
     command: ['node_modules/.bin/tsx', 'src/channel/server.ts'],
     codemode: false,
-    environment: { AGENTVOICE_CLIENT: 'opencode' },
+    environment: { AGENTVOICE_CLIENT: 'opencode', TSX_DISABLE_CACHE: '1' },
   })
   // The same server scripts/install-channel.sh registers for Claude Code.
   const claude = fs.readFileSync(path.join(ROOT, 'scripts/install-channel.sh'), 'utf8')
   assert.match(claude, /-- "\$DIR\/node_modules\/\.bin\/tsx" "\$DIR\/src\/channel\/server\.ts"$/m)
 })
 
-test("the owner's session is asked before joining, setting the brief, steering slides and running npm run slides; the rest runs", () => {
+test("the owner's session is asked before joining, setting the brief and steering slides, and before any command, edit, web page or folder outside this one; the rest runs", () => {
   const rules = [...BASE, ...GLOBAL]
   for (const tool of ['join_meeting', 'set_brief', 'slides_control']) assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'ask', tool)
-  for (const command of ['npm run slides -- prepare deck.pdf', 'npm run slides -- check deck.script.md', 'npm run slides']) {
+  for (const command of ['npm run slides -- prepare deck.pdf', 'npm run slides -- check deck.script.md', 'npm run slides', 'npm run join -- "https://zoom.us/j/1"', 'npm test', 'cat README.md']) {
     assert.equal(evaluate('shell', command, rules), 'ask', command)
   }
-  for (const tool of ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'slides_status', 'why_not_answered']) {
+  for (const [action, resource] of [['edit', 'README.md'], ['webfetch', 'https://example.com/'], ['external_directory', '/av-test-home/sam/work/*']]) {
+    assert.equal(evaluate(action, resource, rules), 'ask', action)
+  }
+  for (const tool of ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'get_meeting_record', 'slides_status', 'why_not_answered']) {
     assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'allow', tool)
   }
-  assert.equal(evaluate('shell', 'npm test', rules), 'allow')
+  assert.equal(evaluate('read', 'docs/setup.md', rules), 'allow')
 })
 
-const SIX = ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief']
+const SEVEN = ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'get_meeting_record']
 
 test("OpenCode's built-in General subagent may use none of the channel's tools, whatever is saved as always allowed", () => {
   // General has every tool the session has (packages/core/src/plugin/agent.ts at 2.3.2 denies it only question and
@@ -114,20 +124,22 @@ test("OpenCode's built-in General subagent may use none of the channel's tools, 
   const GENERAL: Rule[] = CONFIG.agents.general.permissions
   const builtIn: Rule[] = [{ action: 'question', resource: '*', effect: 'deny' }, { action: 'subagent', resource: '*', effect: 'deny' }]
   const rules = [...BASE, ...GLOBAL, ...builtIn, ...GENERAL]
-  for (const tool of [...SIX, 'join_meeting', 'set_brief', 'slides_status', 'slides_control', 'why_not_answered']) {
+  for (const tool of [...SEVEN, 'join_meeting', 'set_brief', 'slides_status', 'slides_control', 'why_not_answered']) {
     assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'deny', tool)
   }
-  // Its other tools are as OpenCode makes them.
+  // Its other tools are as the session's.
   assert.equal(evaluate('read', 'docs/setup.md', rules), 'allow')
-  assert.equal(evaluate('shell', 'npm test', rules), 'allow')
+  assert.equal(evaluate('shell', 'npm test', rules), 'ask')
   assert.deepEqual(Object.keys(CONFIG.agents.general), ['permissions'], 'nothing else of it is changed')
 })
 
-test('the meeting-assistant may use its six tools and read, and nothing else', () => {
+test('the meeting-assistant may use its seven tools and read, and nothing else', () => {
   const rules = [...BASE, ...GLOBAL, ...AGENT_RULES]
   assert.deepEqual(AGENT_RULES[0], { action: '*', resource: '*', effect: 'deny' }, 'everything is denied first')
-  for (const tool of SIX) assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'allow', tool)
+  for (const tool of SEVEN) assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'allow', tool)
   assert.equal(evaluate('read', 'docs/setup.md', rules), 'allow')
+  // Not the data folder, other meetings' briefs, or an AgentVoice folder a --source folder may hold.
+  for (const file of ['data/agent-voice.log', 'briefs/acme.md', '/av-test-home/sam/.agentvoice/briefs/acme.md']) assert.equal(evaluate('read', file, rules), 'deny', file)
   for (const tool of ['join_meeting', 'set_brief', 'slides_control', 'slides_status', 'why_not_answered']) {
     assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'deny', tool)
   }
@@ -302,7 +314,7 @@ const INSTALLED_BIN = `/av-test-home/sam/.nvm/versions/node/v24.22.1/lib/node_mo
 const AV_DATA = '/av-test-home/sam/.agentvoice/data'
 const INSTALLED = JSON.parse(renderOpenCode({ packageDir: ROOT, home: '/av-test-home/sam/.agentvoice', dataDir: AV_DATA, node: INSTALLED_NODE, bin: INSTALLED_BIN })[0].content)
 
-test('installed, agentvoice slides asks however it is run: by name, through npx, by its path, and as the command opencode.json starts the channel with', () => {
+test('installed, agentvoice slides and join ask however they are run: by name, through npx, by its path, and as the command opencode.json starts the channel with', () => {
   const rules = [...BASE, ...(INSTALLED.permissions as Rule[])]
   const [node, bin, channel] = INSTALLED.mcp.servers['zoom-meeting'].command as string[]
   assert.equal(channel, 'channel')
@@ -312,31 +324,35 @@ test('installed, agentvoice slides asks however it is run: by name, through npx,
     `npx ${PACKAGE_NAME} slides prepare deck.pdf`,
     '/av-test-home/sam/.nvm/versions/node/v24.22.1/bin/agentvoice slides check deck.script.md',
     `${node} ${bin} slides prepare deck.pdf`,
+    'agentvoice join "https://zoom.us/j/1"',
+    `${node} ${bin} join "https://zoom.us/j/1"`,
   ]) {
     assert.equal(evaluate('shell', command, rules), 'ask', command)
+    // By a rule of its own too, not only the one for every command, which a saved approval may name.
+    assert.ok(rules.some(rule => rule.action === 'shell' && rule.effect === 'ask' && rule.resource !== '*' && match(command, rule.resource)), command)
   }
   // The draft's rule missed the last form: the bin's file name runs on to ".js".
   assert.ok(!match(`${node} ${bin} slides prepare deck.pdf`, '*agentvoice slides *'))
-  assert.equal(evaluate('shell', 'npm test', rules), 'allow')
   // The channel's check for saved "Allow always" approvals covers that same form (alwaysAsk('installed')), and every
   // shell command it covers asks under this file.
   const asks = alwaysAsk('installed', () => [node, bin])
-  assert.equal(asks.at(-1)?.resource, `${node} ${bin} slides prepare deck.pdf`)
+  assert.ok(asks.some(ask => ask.resource === `${node} ${bin} slides prepare deck.pdf`))
   for (const ask of asks.filter(a => a.action === 'shell')) assert.equal(evaluate('shell', ask.resource, rules), 'ask', ask.resource)
 })
 
-test('installed, the meeting-assistant may read the transcripts and minutes folders outside the session folder, and nothing else there', () => {
+test('installed, the meeting-assistant reads nothing in the AgentVoice folder, and a data folder of another name gets the floor by its place', () => {
   const agent: Rule[] = INSTALLED.agents['meeting-assistant'].permissions
-  assert.deepEqual(agent.slice(0, AGENT_RULES.length), AGENT_RULES, "the package's rules first, as they were")
-  assert.deepEqual(agent.slice(AGENT_RULES.length), [
-    { action: 'external_directory', resource: `${AV_DATA}/transcripts/*`, effect: 'allow' },
-    { action: 'external_directory', resource: `${AV_DATA}/minutes/*`, effect: 'allow' },
-  ])
+  assert.deepEqual(agent, AGENT_RULES, "the package's rules, as they are")
   const rules = [...BASE, ...(INSTALLED.permissions as Rule[]), ...agent]
-  for (const dir of [`${AV_DATA}/transcripts/*`, `${AV_DATA}/minutes/*`, `${AV_DATA}/transcripts/2026/*`]) assert.equal(evaluate('external_directory', dir, rules), 'allow', dir)
-  for (const dir of [`${AV_DATA}/*`, '/av-test-home/sam/.agentvoice/*', `${AV_DATA}/decks/*`, '/av-test-home/sam/*', '/av-test-home/sam/work/acme-docs/*']) assert.equal(evaluate('external_directory', dir, rules), 'deny', dir)
+  for (const dir of [`${AV_DATA}/transcripts/*`, `${AV_DATA}/minutes/*`, `${AV_DATA}/*`, '/av-test-home/sam/.agentvoice/*', `${AV_DATA}/decks/*`, '/av-test-home/sam/*', '/av-test-home/sam/work/acme-docs/*']) assert.equal(evaluate('external_directory', dir, rules), 'deny', dir)
   // The floor is the committed one, and still denies the AgentVoice folder's keys there.
   assert.deepEqual(INSTALLED.policies, POLICIES)
   for (const file of ['/av-test-home/sam/.agentvoice/.env', `${AV_DATA}/local-token`, `${AV_DATA}/decks/a1/deck.pdf`]) assert.ok(policyDenies('read', file), file)
+  for (const file of [`${AV_DATA}/transcripts/m1.md`, `${AV_DATA}/minutes/m1.md`, `${AV_DATA}/brief.md`]) assert.ok(policyDenies('read', file), file)
+  const moved = JSON.parse(renderOpenCode({ packageDir: ROOT, home: '/av-test-home/sam/.agentvoice', dataDir: '/srv/meetings', node: INSTALLED_NODE, bin: INSTALLED_BIN })[0].content).policies as Rule[]
+  assert.deepEqual(moved.slice(0, POLICIES.length), POLICIES)
+  for (const file of ['local-token', 'decks/a1/deck.pdf', 'transcripts/m1.md', 'minutes', 'minutes/m1.md', 'speaker-probe/m1.jsonl', 'brief.md', 'pending-bots.json']) {
+    assert.equal(moved.findLast(policy => match(`read:/srv/meetings/${file}`, policy.resource))?.effect, 'deny', file)
+  }
   assert.deepEqual(INSTALLED.mcp.servers['zoom-meeting'].environment, { AGENTVOICE_CLIENT: 'opencode', AGENTVOICE_HOME: '/av-test-home/sam/.agentvoice' })
 })

@@ -4,12 +4,16 @@
 //   templates, which npm replaces on every upgrade, and the owner's files (.env, profile.md, briefs/, data/) are in
 //   their AgentVoice folder, ~/.agentvoice unless AGENTVOICE_HOME names another.
 // Every process that loads this from the same package gets the same answer: the service, the commands, the channel.
-// Node builtins only: src/env.ts imports it before .env is read, and the slide converter's parent may reach it, so it
+// Node builtins, ownership.ts and terminal.ts only: src/env.ts imports it before .env is read, and the slide converter's parent may reach it, so it
 // never imports env.ts, config.ts or any network code (test/import-graph.test.ts).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { type You, othersRefusal, sharedPlace, youAre } from './ownership.ts'
+import { tildePath } from './terminal.ts'
+
+export { tildePath }
 
 export const PACKAGE_NAME = '@zgentic/agentvoice'
 /** The package's own folder: code, public/, the name corpus, the templates. In a clone, the repository. */
@@ -100,22 +104,34 @@ export function ownerDirFor(mode: InstallMode, env: NodeJS.ProcessEnv = process.
   return dir
 }
 
+/**
+ * Why another user of this computer could choose what is in an AgentVoice folder, or '' if none could: they own it, its
+ * .env or a folder it is in, or may write one. Its .env is loaded by every command, into the environment of the programs
+ * setup starts too. Not asked of ~/.agentvoice, in your home folder.
+ */
+export function ownerDirProblem(dir: string, home = os.homedir(), you: You | null = youAre()): string {
+  if (realPath(dir) === path.join(realPath(home), '.agentvoice')) return ''
+  const env = path.join(dir, '.env')
+  const place = sharedPlace(fs.existsSync(env) ? env : dir, you)
+  if (!place || !you) return ''
+  return (
+    `AGENTVOICE_HOME is ${tildePath(dir, home)}, and others could change what is in it: ${othersRefusal(place.at, place.stat, you, place.who, home)}. ` +
+    'Its .env holds your keys and says what AgentVoice does, so give it a folder only you can change, such as ~/.agentvoice.'
+  )
+}
+
 export const INSTALL_MODE: InstallMode = installModeOf(PACKAGE_DIR)
 /** The owner's folder: .env, profile.md, briefs/ and data/ (unless ALEX_DATA_DIR says another). In a clone, PACKAGE_DIR. */
 export const OWNER_DIR = ownerDirFor(INSTALL_MODE)
+if (INSTALL_MODE === 'installed') {
+  const problem = ownerDirProblem(OWNER_DIR)
+  if (problem) throw new Error(problem)
+}
 export const PACKAGE_VERSION: string = JSON.parse(fs.readFileSync(path.join(PACKAGE_DIR, 'package.json'), 'utf8')).version
 
 /** Installed only: whether this path (made or not yet made) is the package folder or inside it. Always false in a clone. */
 export function insidePackage(file: string, mode: InstallMode = INSTALL_MODE, packageDir = PACKAGE_DIR): boolean {
   return mode === 'installed' && isWithin(file, packageDir)
-}
-
-/** A path as people read it: the home folder as "~" (for messages; never for files that are written). */
-export function tildePath(file: string, home = os.homedir()): string {
-  const rel = path.relative(home, file)
-  if (rel === '') return '~'
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return file
-  return `~/${rel}${file.endsWith(path.sep) ? path.sep : ''}`
 }
 
 /**

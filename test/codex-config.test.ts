@@ -25,7 +25,7 @@ test('the channel is zoom-meeting, started from the folder Codex starts in, as C
   // Paths from the session's folder, and no cwd: Codex takes a relative cwd from wherever its own process started.
   assert.equal(SERVER.command, 'node_modules/.bin/tsx')
   assert.deepEqual(SERVER.args, ['src/channel/server.ts'])
-  assert.deepEqual(SERVER.env, { AGENTVOICE_CLIENT: 'codex' })
+  assert.deepEqual(SERVER.env, { AGENTVOICE_CLIENT: 'codex', TSX_DISABLE_CACHE: '1' })
   // The same server scripts/install-channel.sh registers for Claude Code.
   const claude = fs.readFileSync(path.join(ROOT, 'scripts/install-channel.sh'), 'utf8')
   assert.match(claude, /-- "\$DIR\/node_modules\/\.bin\/tsx" "\$DIR\/src\/channel\/server\.ts"$/m)
@@ -48,13 +48,13 @@ function asks(tool: Tool): boolean {
   return !readOnly
 }
 
-test("each of the channel's tools has its own approval mode: the agent's six and two that only read run at once; joining, the brief and slides always ask", () => {
+test("each of the channel's tools has its own approval mode: the agent's seven and two that only read run at once; joining, the brief and slides always ask", () => {
   assert.deepEqual(Object.keys(SERVER.tools as TomlTable).sort(), TOOLS.map(tool => tool.name).sort(), 'every tool, and only those')
   for (const [name, settings] of Object.entries(SERVER.tools as TomlTable)) assert.deepEqual(Object.keys(settings as TomlTable), ['approval_mode'], name)
   const asking = TOOLS.filter(asks).map(tool => tool.name).sort()
   assert.deepEqual(asking, ['join_meeting', 'set_brief', 'slides_control'])
   const running = TOOLS.filter(tool => !asks(tool)).map(tool => tool.name).sort()
-  assert.deepEqual(running, ['add_to_brief', 'get_profile', 'get_transcript', 'next_question', 'post_chat', 'reply', 'slides_status', 'why_not_answered'])
+  assert.deepEqual(running, ['add_to_brief', 'get_meeting_record', 'get_profile', 'get_transcript', 'next_question', 'post_chat', 'reply', 'slides_status', 'why_not_answered'])
   // Only auto offers to remember a choice, which Codex writes into the file that defines the server: this one.
   for (const tool of TOOLS) assert.notEqual(modeOf(tool.name), 'auto', tool.name)
   // A tool added later, and not listed yet, asks every time.
@@ -78,27 +78,31 @@ test("the floor is the profile Codex uses here: its workspace access, no network
   }
   // Patterns only, in this folder: Codex 0.171.0 can't start a command on Linux when a pattern matches a file inside
   // a folder denied by name (bubblewrap can't mount over a file in a folder it has already hidden).
-  for (const [pattern, access] of Object.entries(filesystem[':workspace_roots'] as TomlTable)) {
-    assert.match(pattern, /^\*\*\//, pattern)
-    assert.equal(access, 'deny', pattern)
+  const roots = Object.entries(filesystem[':workspace_roots'] as TomlTable)
+  for (const [pattern, access] of roots) {
+    assert.match(pattern, access === 'deny' ? /^\*\*\// : /^[\w.-]+$/, pattern)
+    assert.match(String(access), /^(?:deny|read)$/, pattern)
   }
+  // Its commands can't change what runs outside the sandbox, or what tells the other clients what they may do.
+  const readOnly = roots.filter(([, access]) => access === 'read').map(([name]) => name)
+  assert.deepEqual(readOnly, ['src', 'bin', 'scripts', 'public', 'node_modules', 'data', 'package.json', 'package-lock.json', 'tsconfig.json', '.npmrc', '.claude', '.opencode', 'opencode.json'])
+  for (const name of readOnly.filter(name => !['node_modules', 'data', '.npmrc'].includes(name))) assert.ok(fs.existsSync(path.join(ROOT, name)), name)
   // On Linux, Codex looks for the files a pattern matches this many names deep: more than this checkout's deepest.
   const deepest = Math.max(...spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim().split('\n').map(file => file.split('/').length))
   assert.ok((filesystem.glob_scan_max_depth as number) >= deepest + 8, String(filesystem.glob_scan_max_depth))
 })
 
-test("Codex's meeting-assistant: no model of its own, the shell on, and the one switch that turns it off", () => {
+test("Codex's meeting-assistant: no model of its own, the shell off, and the one switch that turns it on", () => {
   const text = fs.readFileSync(path.join(ROOT, '.codex/agents/meeting-assistant.toml'), 'utf8')
   const agent = parseToml(text)
-  assert.deepEqual(Object.keys(agent).sort(), ['description', 'developer_instructions', 'name'], 'no model, and no features: the shell is on')
+  assert.deepEqual(Object.keys(agent).sort(), ['description', 'developer_instructions', 'features', 'name'], 'no model')
   assert.equal(agent.name, 'meeting-assistant')
-  // The switch is in the file, commented out, at its end: uncommented, it is a valid table that turns the shell off.
-  assert.match(text, /\n# \[features\]\n# shell_tool = false\n$/)
-  const off = parseToml(text.replace(/# \[features\]\n# shell_tool = false\n$/, '[features]\nshell_tool = false\n'))
-  assert.deepEqual(off.features, { shell_tool: false })
-  assert.equal(off.developer_instructions, agent.developer_instructions)
-  assert.match(text, /To turn its shell off, uncomment the last two lines of this file/)
-  assert.match(text, /can't read your knowledge sources/)
+  assert.deepEqual(agent.features, { shell_tool: false })
+  // The switch is the file's last line.
+  assert.match(text, /\n\[features\]\nshell_tool = false\n$/)
+  const on = parseToml(text.replace(/shell_tool = false\n$/, 'shell_tool = true\n'))
+  assert.deepEqual(on.features, { shell_tool: true })
+  assert.equal(on.developer_instructions, agent.developer_instructions)
 })
 
 test('.codex/ is committed, for everyone who uses this folder', () => {
@@ -332,6 +336,8 @@ test('installed, the config setup writes starts the installed package by absolut
     for (const rel of ['.env', '.env.local', '.env.production.local', 'data/local-token', 'data/decks']) assert.equal(filesystem[`${keyed}/${rel}`], 'deny', `${keyed}/${rel}`)
     // The approval modes and the patterns are the committed file's.
     assert.deepEqual(server.tools, SERVER.tools)
-    assert.deepEqual(filesystem[':workspace_roots'], (codexProfile().filesystem as TomlTable)[':workspace_roots'])
+    // The floor's patterns, and setup's own record read-only in place of a clone's files.
+    const denies = Object.entries((codexProfile().filesystem as TomlTable)[':workspace_roots'] as TomlTable).filter(([, access]) => access === 'deny')
+    assert.deepEqual(filesystem[':workspace_roots'], { ...Object.fromEntries(denies), '.agentvoice-setup.json': 'read' })
   }
 })

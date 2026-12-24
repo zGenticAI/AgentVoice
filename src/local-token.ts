@@ -21,13 +21,49 @@ export function localTokenPath(dataDir: string): string {
 /**
  * Installed from npm, the owner's folder (~/.agentvoice, or AGENTVOICE_HOME) holds .env with every key: the folder is
  * readable by you only (0700), and .env too (0600). Run at every start of the service, so a folder or .env that was
- * copied in, or loosened since, is made private again. Never in a clone, whose folder is the repository.
+ * copied in, or loosened since, is made private again. In a clone, whose folder is the repository, prepareCloneFiles instead.
  */
 export function prepareOwnerDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.chmodSync(dir, 0o700) // mode applies only when the folder is created
   const env = path.join(dir, '.env')
   if (fs.existsSync(env)) fs.chmodSync(env, 0o600)
+}
+
+/** What of yours is in a clone's folder: files for you only (0600), and folders only you can open (0700). */
+export const CLONE_PRIVATE: readonly { rel: string; mode: 0o600 | 0o700 }[] = [
+  { rel: '.env', mode: 0o600 },
+  { rel: 'profile.md', mode: 0o600 },
+  { rel: 'briefs', mode: 0o700 },
+  { rel: 'decks', mode: 0o700 },
+]
+
+/** Whether this is what it should be there, a plain file or folder of yours: never a link, whose target is elsewhere. */
+function ownPlain(p: string, mode: number): fs.Stats | null {
+  const stat = fs.lstatSync(p, { throwIfNoEntry: false })
+  return stat && (mode === 0o600 ? stat.isFile() : stat.isDirectory()) && stat.uid === (process.geteuid?.() ?? stat.uid) ? stat : null
+}
+
+/**
+ * In a clone, your keys, profile, briefs and slide decks are made private at every start of the service, as an installed
+ * AgentVoice folder is: copied from the examples, or made with mkdir, they are as open as your umask leaves them. The
+ * repository's folder itself is left as it is.
+ */
+export function prepareCloneFiles(dir: string): void {
+  for (const { rel, mode } of CLONE_PRIVATE) {
+    const p = path.join(dir, rel)
+    const stat = ownPlain(p, mode)
+    if (stat && (stat.mode & 0o077) !== 0) fs.chmodSync(p, mode)
+  }
+}
+
+/** In a clone, one warning for each of those that other users can open: for check. */
+export function cloneFileWarnings(dir: string): string[] {
+  return CLONE_PRIVATE.flatMap(({ rel, mode }) => {
+    const stat = ownPlain(path.join(dir, rel), mode)
+    if (!stat || (stat.mode & 0o077) === 0) return []
+    return [`${rel} can be ${mode === 0o600 ? 'read' : 'opened'} by other users (mode ${(stat.mode & 0o777).toString(8)}): chmod ${mode.toString(8)} ${rel} (the service does it at every start)`]
+  })
 }
 
 /**

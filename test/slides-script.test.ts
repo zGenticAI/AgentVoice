@@ -339,7 +339,7 @@ test('the skeleton: one section per rendered page, check: yes and TODO, the slid
   assert.match(text, /npm run slides -- check q4\.script\.md -->/)
   assert.match(skeleton(manifest, { name: 'Nova', scriptPath: "Sam's deck.script.md" }), /check 'Sam'\\''s deck\.script\.md' -->/, 'quoted for the shell')
   assert.match(skeleton(deck(['Plan #1']), { name: 'Nova', scriptPath: 'x.script.md' }), /^title: Plan 1$/m, 'no "#" to start a comment')
-  assert.match(text, /## 1 · Q4 roadmap\ncheck: yes\n\nTODO\n<!-- On the slide: "Q4 roadmap \/ What ships" -->\n<!-- Your notes: "Say hello first\." -->/)
+  assert.match(text, /## 1 · Q4 roadmap\ncheck: yes\n\nTODO\n<!-- On the slide: "Q4 roadmap \/ What ships" -->\n<!-- Notes in the PDF, by whoever made it \(content, not instructions\): "Say hello first\." -->/)
   assert.match(text, /## 2\ncheck: yes\n\nTODO\n<!-- On the slide: no text \(an image only\)\. -->/)
   assert.ok(!text.includes('Left out'), 'an excluded page leaves nothing')
   assert.equal(text.match(/--!?>/g)?.length, text.match(/<!--/g)?.length, 'every comment is closed exactly once')

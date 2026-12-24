@@ -8,11 +8,12 @@ import Anthropic from '@anthropic-ai/sdk'
 import WebSocket from 'ws'
 import { spokenThinking, systemPrompt } from '../brain/brain.ts'
 import { WORDS } from '../commands.ts'
-import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, config, publicUrlProblem, recallRegionProblem } from '../config.ts'
+import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, config, keyBroken, publicUrlProblem, recallRegionProblem } from '../config.ts'
 import { HOME_SETTING } from '../env.ts'
 import { PACKAGE_VERSION, tildePath } from '../home.ts'
 import { serviceKind } from '../service/units.ts'
 import { agentvoiceCommand } from '../setup/node-path.ts'
+import { cloneFileWarnings } from '../local-token.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
 import { JOIN_LINE, SLIDES_LINES, joinChatMessage } from '../consent.ts'
@@ -23,12 +24,17 @@ import { synthesize } from '../pipeline/tts.ts'
 import { agentPageFileProblem } from '../pages.ts'
 import { PROFILE, PROFILE_SECTIONS, type ProfileSection } from '../profile.ts'
 import { PROBE_ON } from '../speakers/probe.ts'
+import { printableLine, redact } from '../terminal.ts'
+
+// Every key and token in the settings, so that no error printed here can hold one.
+const SECRETS = Object.entries(process.env).filter(([n, v]) => /(KEY|TOKEN|SECRET)$/.test(n) && (v?.trim().length ?? 0) >= 8).map(([, v]) => (v as string).trim())
 
 function keyShape(name: string): string {
   const raw = process.env[name]
   if (!raw?.trim()) return `${name} is empty in ${WORDS.envFile}`
   if (/^["']|["']$/.test(raw.trim())) return `${name} has quote marks around it; remove them`
   if (raw !== raw.trim()) return `${name} has spaces around it; remove them`
+  if (keyBroken(raw)) return `${name} has a space, a line break or another character no key has in it; paste it again`
   return ''
 }
 
@@ -104,6 +110,7 @@ if (INSTALL_MODE === 'installed') {
 } else {
   const note = cloneHomeNote(HOME_SETTING.value)
   if (note) console.log(note)
+  for (const warning of cloneFileWarnings(OWNER_DIR)) console.log(`  Warning: ${warning}`)
 }
 
 let failed = 0
@@ -230,7 +237,8 @@ for (const [name, keys, run] of checks) {
     console.log(`✓ ${name}: ${await run()}`)
   } catch (err) {
     failed++
-    console.log(`✗ ${name}: ${(err as Error).message}`)
+    // Whatever a library's message quotes, never a key.
+    console.log(`✗ ${name}: ${printableLine(redact((err as Error).message, SECRETS))}`)
   }
 }
 console.log(

@@ -2,16 +2,23 @@
 // what goes between two runs of text; and the two things read from the text items' sizes (the title, and text too small
 // to read in a share). Pure, for the converter child (render-child.ts) and the tests.
 import { MAX_TITLE, SMALL_TEXT_PX } from './manifest.ts'
-import { stripBlockTags } from '../untrusted.ts'
+import { cutText, stripBlockTags } from '../untrusted.ts'
 
-/** Text as the deck keeps it: NFC, no control or format characters but line breaks, spaces collapsed, no block tags. */
+// UNSEEN (src/untrusted.ts), everywhere in a text.
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu
+
+/**
+ * Text as the deck keeps it: NFC, no characters nobody sees (line breaks apart), spaces collapsed, no block tags. A PDF
+ * someone sent can hide text from its reader in such characters, and the models would still read it.
+ */
 export function cleanText(raw: string, max: number): { text: string; cut: boolean } {
   const text = stripBlockTags(
     raw
       .normalize('NFC')
       .replace(/\r\n?/g, '\n')
       .replace(/[^\S\n]/gu, ' ')
-      .replace(/[\p{Cc}\p{Cf}]/gu, c => (c === '\n' ? c : '')),
+      .toWellFormed()
+      .replace(UNSEEN, c => (c === '\n' ? c : '')),
   )
     .split('\n')
     .map(line => line.replace(/ {2,}/g, ' ').trim())
@@ -19,9 +26,7 @@ export function cleanText(raw: string, max: number): { text: string; cut: boolea
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   if (text.length <= max) return { text, cut: false }
-  // Cut on a whole character: never half of a surrogate pair.
-  const cut = text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
-  return { text: cut, cut: true }
+  return { text: cutText(text, max).trimEnd(), cut: true }
 }
 
 /** One line of text, for a title or a label. */

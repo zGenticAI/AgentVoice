@@ -4,12 +4,13 @@
 // "Speaker" otherwise: when two people talked at once, when it lasted less than a second, or when no event came.
 // Names are kept in memory only, for as long as the meeting lasts, and go to the transcript and nowhere else: nothing
 // here is logged. "Please leave", or a removal, drops them at once. Anyone can show any name, so a label is never proof
-// of who someone is, and one that reads as the assistant's own is marked.
+// of who someone is, and one that reads as the assistant's own, or as a phone caller's, is marked.
 import { PARTICIPANT_LABEL, SLIDES_LABEL, fold, identity } from '../identity.ts'
 import type { Platform } from '../recall.ts'
 import { type AttributeOptions, type Interval, attribute } from './attribute.ts'
+import { asRead, cutText } from '../untrusted.ts'
 import type { RecallParticipantEvent } from './events.ts'
-import { MAX_PARTICIPANTS, ZOOM_MERGE_MS, botMatch, nameShape } from './probe.ts'
+import { MAX_PARTICIPANTS, ZOOM_MERGE_MS, nameShape } from './probe.ts'
 
 /** Where a line's words came in: when the audio of its first and last word arrived here (epoch ms). */
 export interface Span {
@@ -28,27 +29,64 @@ export const MIN_NAMED_MS = 1000
 export const MAX_LABEL = 40
 // How long a stretch of speaking is kept after it ended (ms): longer than a line lasts, with the wait to settle it.
 const KEEP_MS = 10 * 60_000
+// The assistant's own participant is there as its events begin: whoever first shows its name later than this is not it.
+const BOT_SEEN_MS = 60_000
+const PHONE_CALLER = 'Phone caller'
 
 interface Person {
   /** The name the meeting shows, made safe for the transcript, or null while it has none that says who they are. */
   label: string | null
-  /** The assistant's own participant: never named. */
-  self: boolean
+  /** It shows the assistant's name in the participant list: never named. */
+  asBot: boolean
+  /** That was the first name it showed, as the events began: it can be the assistant's own participant. */
+  bot: boolean
+  /** Whether it has shown a name yet. */
+  seen: boolean
   present: boolean
   spoke: Interval[]
 }
 
 /**
+ * A name as people read it, for comparing two only: its letters and digits, in lower case, without accents and
+ * characters nobody sees, and with those that look alike in ordinary fonts as one (a Cyrillic "а" as "a", "I" as "l").
+ */
+const letters = (s: string) => fold(asRead(s)).replace(/[^\p{L}\p{N}]/gu, '').replace(/[i1]/g, 'l').replace(/0/g, 'o')
+
+/** What the service itself puts in brackets after a label: that it was typed, a participant's, or the second of two. */
+const OWN_ENDS = ['in chat', 'participant'].map(letters)
+const LAST_BRACKETS = /\s*\p{Ps}([^\p{Ps}\p{Pe}]*)\p{Pe}?\s*$/u
+function withoutOwnEnds(label: string): string {
+  for (;;) {
+    const m = LAST_BRACKETS.exec(label)
+    if (!m || !(OWN_ENDS.includes(letters(m[1])) || /^[\p{N}\s]*$/u.test(m[1]))) return label
+    label = label.slice(0, m.index)
+  }
+}
+
+/** The words after the assistant's name that would still say it is the assistant ("Alex AI", "Alex - assistant"). */
+const SAYS_ASSISTANT = new Set(['ai', 'assistant', 'agent', 'bot', 'notes', 'notetaker'].map(letters))
+
+/** Whether a label reads as one of the service's own: the assistant's, "Speaker", the slides' or a phone caller's. */
+function readsAsOwn(label: string, own: readonly string[]): boolean {
+  const read = letters(label)
+  // Nor with "(in chat)" after it, which marks what was typed (src/chat.ts).
+  if ([...own, PARTICIPANT_LABEL, SLIDES_LABEL].some(l => read === letters(l) || read === letters(`${l} in chat`))) return true
+  if (read.startsWith(letters(PHONE_CALLER))) return true
+  const words = asRead(label).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(letters)
+  return own.some(l => words[0] === letters(l)) && (words.some(w => SAYS_ASSISTANT.has(w)) || /^\P{Ps}*\p{Ps}/u.test(label))
+}
+
+/**
  * A display name as the transcript can hold it: one line, without the characters the transcript and Claude's prompts
- * use for their own structure, and never the assistant's own label, the slides' or "Speaker". '' when nothing is left.
+ * use for their own structure, nor an ending the service gives labels itself ("(in chat)", "(2)"). One that reads as the
+ * assistant's own label, the slides', "Speaker" or a phone caller's is marked as a participant's. '' when nothing is left.
  */
 export function speakerLabel(name: string, own: readonly string[] = [identity.name, identity.botName]): string {
-  const clean = [...name.normalize('NFC').replace(/[\p{Cc}\p{Cf}<>[\]{}|\\`":]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, MAX_LABEL).join('').trim()
+  const plain = [...cutText(name, 1000).toWellFormed().normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\p{Default_Ignorable_Code_Point}/gu, '')]
+    .map(c => (/[<>[\]{}|\\`":]/.test(asRead(c)) ? ' ' : c))
+  const clean = withoutOwnEnds([...plain.join('').replace(/\s+/g, ' ').trim()].slice(0, MAX_LABEL).join('')).trim()
   if (!/[\p{L}\p{N}]/u.test(clean)) return ''
-  const letters = (s: string) => fold(s).replace(/[^\p{L}\p{N}]/gu, '')
-  // Nor with "(in chat)" after it, which marks what was typed (src/chat.ts).
-  const reserved = [...own, PARTICIPANT_LABEL, SLIDES_LABEL].flatMap(l => [letters(l), letters(`${l} in chat`)])
-  return reserved.includes(letters(clean)) ? `${clean} (participant)` : clean
+  return readsAsOwn(clean, own) ? `${clean} (participant)` : clean
 }
 
 /** What a meeting's events connection feeds (src/speakers/connection.ts), and its session asks. */
@@ -58,6 +96,8 @@ export class SpeakerNames {
   private readonly mergeGapMs: number
   private readonly onDiscard: () => void
   private callers = 0
+  /** When the first event came. */
+  private began: number | null = null
   private stopped = false
   private discarded = false
 
@@ -89,14 +129,15 @@ export class SpeakerNames {
   /** One of Recall's events, received at rx (epoch ms). */
   event(ev: RecallParticipantEvent, rx: number): void {
     if (!this.accepting) return
+    this.began ??= rx
     let person = this.people.get(ev.pid)
     if (!person) {
       if (this.people.size >= MAX_PARTICIPANTS) return
-      person = { label: null, self: false, present: false, spoke: [] }
+      person = { label: null, asBot: false, bot: false, seen: false, present: false, spoke: [] }
       this.people.set(ev.pid, person)
     }
     // An event without a name says nothing new about it, but a phone caller may have none.
-    if (ev.name !== null || (ev.platform === 'dial_in' && person.label === null)) this.name(person, ev)
+    if (ev.name !== null || (ev.platform === 'dial_in' && person.label === null)) this.name(person, ev, rx)
     person.present = ev.kind !== 'leave'
     const last = person.spoke.at(-1)
     const open = last?.end === null ? last : null
@@ -122,15 +163,24 @@ export class SpeakerNames {
       ...NAMING,
       now,
       mergeGapMs: this.mergeGapMs,
-      exclude: new Set(people.filter(([, p]) => p.self).map(([pid]) => pid)),
+      exclude: this.ownParticipant(),
     })
     return found ? this.people.get(found.pid)!.label : null
   }
 
+  /**
+   * The assistant's own participant, whose speaking says nothing about who said a line: the one that has shown its name
+   * since the events began. Anyone can show that name, so with two of them it isn't known which is the assistant, and
+   * both count as speakers without a name: a line they may have said is nobody else's.
+   */
+  private ownParticipant(): Set<number> {
+    const own = [...this.people].filter(([, p]) => p.asBot && p.bot && p.present).map(([pid]) => pid)
+    return new Set(own.length === 1 ? own : [])
+  }
+
   /** The name of someone who typed in the meeting chat, or null. */
   nameOf(pid: number): string | null {
-    const person = this.people.get(pid)
-    return person && !person.self ? person.label : null
+    return this.people.get(pid)?.label ?? null
   }
 
   /** "Please leave", or a removal: every name goes, and Recall's connection is closed (onDiscard). */
@@ -152,12 +202,22 @@ export class SpeakerNames {
    * What someone is called from now on. A phone caller is "Phone caller 1" and so on, never the number, and a
    * placeholder ("Guest") is no name. Two people in the meeting under one name are told apart by a number.
    */
-  private name(person: Person, ev: RecallParticipantEvent): void {
-    person.self = botMatch(ev.name, this.botName) !== 'none'
+  private name(person: Person, ev: RecallParticipantEvent, rx: number): void {
+    const bot = letters(this.botName)
+    person.asBot = bot !== '' && letters(ev.name ?? '').startsWith(bot)
+    if (ev.name !== null && !person.seen) {
+      person.seen = true
+      person.bot = person.asBot && rx - this.began! <= BOT_SEEN_MS
+    }
+    if (person.asBot) {
+      person.label = null
+      return
+    }
     const shape = nameShape(ev.name)
     const unnamed = shape === 'null' || shape === 'empty' || shape === 'placeholder'
     if (shape === 'phone_like' || shape === 'phone_masked' || (unnamed && ev.platform === 'dial_in')) {
-      if (!person.label?.startsWith('Phone caller ')) person.label = `Phone caller ${++this.callers}`
+      const theirs = person.label?.startsWith(`${PHONE_CALLER} `) && !person.label.endsWith(')')
+      if (!theirs) person.label = `${PHONE_CALLER} ${++this.callers}`
       return
     }
     const label = unnamed ? '' : speakerLabel(ev.name ?? '', [identity.name, this.botName])
@@ -167,9 +227,9 @@ export class SpeakerNames {
       person.label = null
       return
     }
-    const taken = new Set([...this.people.values()].filter(p => p !== person && p.present && !p.self).map(p => p.label))
+    const taken = new Set([...this.people.values()].filter(p => p !== person && p.present && p.label !== null).map(p => letters(p.label!)))
     let free = label
-    for (let n = 2; taken.has(free); n++) free = `${label} (${n})`
+    for (let n = 2; taken.has(letters(free)); n++) free = `${label} (${n})`
     person.label = free
   }
 }

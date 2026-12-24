@@ -7,9 +7,10 @@ import path from 'node:path'
 import { ROOT } from '../src/config.ts'
 import type { ClipAnalysis } from '../src/probe/flux-analysis.ts'
 import {
-  BACKCHANNELS, CHECKS, IDLE_MAX_S, LONG_SENTENCE, USAGE, buildPlan, costLine, intentOfFile, interruptions, micInputs, parseArgs, redact,
+  BACKCHANNELS, CHECKS, IDLE_MAX_S, LONG_SENTENCE, USAGE, buildPlan, costLine, intentOfFile, interruptions, micInputs, parseArgs,
   runProcess, selectPlan,
 } from '../src/probe/flux-probe.ts'
+import { redact } from '../src/terminal.ts'
 import { REPORT_END, type ReportInput, describeVerdict, formatReport } from '../src/probe/flux-report.ts'
 
 const ok = (argv: string[]) => {

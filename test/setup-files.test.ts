@@ -10,9 +10,10 @@ import path from 'node:path'
 import { ROOT } from '../src/config.ts'
 import { CLONE_SETUP } from '../src/commands.ts'
 import { PACKAGE_NAME } from '../src/home.ts'
+import { type Getent, groupOfYoursAlone, youAre } from '../src/ownership.ts'
 import { CLAUDE_AGENT, CLAUDE_CHANNEL_TOOLS, CLAUDE_LOCAL, CLAUDE_SETTINGS, renderClaudeCode } from '../src/setup/claude-code.ts'
 import { CODEX_AGENT, CODEX_CONFIG, HOME_ENV_NAMES, renderCodex } from '../src/setup/codex.ts'
-import { type Apply, type Getent, MANIFEST, type Manifest, SetupError, type SetupFile, applySetup, groupOfYoursAlone, parseManifest, sha256, staleReasons, unifiedDiff, youAre } from '../src/setup/files.ts'
+import { type Apply, type Client, FOLDERS_FILE, MANIFEST, type Manifest, SetupError, type SetupFile, applySetup, isKnown, knownFolders, parseManifest, rememberFolder, sha256, staleReasons, unifiedDiff } from '../src/setup/files.ts'
 import { checkSessionFolder, sessionFolder } from '../src/setup/folder.ts'
 import { OPENCODE_AGENT, OPENCODE_CONFIG, OPENCODE_LOCAL, renderOpenCode, sourceFolders } from '../src/setup/opencode.ts'
 import { snapshot, tempDir } from './layouts.ts'
@@ -29,7 +30,7 @@ const AV = '/av-test-home/sam/.agentvoice'
 const DATA = `${AV}/data`
 
 // --- Claude Code ---------------------------------------------------------------------------------------------------
-test("Claude Code: the floor and the meeting-assistant are the package's, byte for byte; settings.local.json gains the six tools and two reads", () => {
+test("Claude Code: the floor and the meeting-assistant are the package's, byte for byte; settings.local.json gains the seven tools", () => {
   const files = byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA }))
   assert.deepEqual(Object.keys(files), [CLAUDE_SETTINGS, CLAUDE_AGENT, CLAUDE_LOCAL])
   assert.equal(files[CLAUDE_SETTINGS].content, read('.claude/settings.json'))
@@ -45,12 +46,11 @@ test("Claude Code: the floor and the meeting-assistant are the package's, byte f
         'mcp__zoom-meeting__post_chat',
         'mcp__zoom-meeting__add_to_brief',
         'mcp__zoom-meeting__get_transcript',
-        'Read(//av-test-home/sam/.agentvoice/data/transcripts/**)',
-        'Read(//av-test-home/sam/.agentvoice/data/minutes/**)',
+        'mcp__zoom-meeting__get_meeting_record',
       ],
     },
   })
-  // The six are the meeting-assistant's own tools, as its frontmatter lists them.
+  // The seven are the meeting-assistant's own tools, as its frontmatter lists them.
   const tools = /^tools: (.*)$/m.exec(read('.claude/agents/meeting-assistant.md'))?.[1].split(/,\s*/) ?? []
   assert.deepEqual(CLAUDE_CHANNEL_TOOLS.filter(tool => !tools.includes(tool)), [])
   assert.deepEqual(tools.filter(tool => tool.startsWith('mcp__')).sort(), [...CLAUDE_CHANNEL_TOOLS].sort())
@@ -69,9 +69,20 @@ test("Claude Code: settings.local.json is yours: what is there stays, only what 
   assert.deepEqual(merged.permissions.additionalDirectories, ['/av-test-home/sam/work'])
   assert.deepEqual(merged.permissions.allow.slice(0, 3), yours.permissions.allow, 'yours first, as they were')
   assert.equal(merged.permissions.allow.filter((rule: string) => rule === 'mcp__zoom-meeting__reply').length, 1, 'no rule twice')
-  assert.equal(merged.permissions.allow.length, 3 + 7)
+  assert.equal(merged.permissions.allow.length, 3 + 6)
   const text = byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA, local: JSON.stringify(yours) }))[CLAUDE_LOCAL].content
   assert.equal(byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA, local: text }))[CLAUDE_LOCAL].content, text, 'a second run changes nothing')
+  // The reads an earlier version allowed are taken out again: the records come through the channel.
+  const older = { permissions: { allow: ['Read(//av-test-home/sam/.agentvoice/data/transcripts/**)', 'Read(//av-test-home/sam/work/acme-docs/**)', 'Read(//av-test-home/sam/.agentvoice/data/minutes/**)'] } }
+  const now = JSON.parse(byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA, local: JSON.stringify(older) }))[CLAUDE_LOCAL].content)
+  assert.deepEqual(now.permissions.allow.filter((rule: string) => rule.startsWith('Read(')), ['Read(//av-test-home/sam/work/acme-docs/**)'])
+  // A data folder of another name gets the floor by its place, once.
+  const moved = byRel(renderClaudeCode({ packageDir: ROOT, dataDir: '/srv/meetings', local: JSON.stringify(yours) }))[CLAUDE_LOCAL].content
+  assert.deepEqual(JSON.parse(moved).permissions.deny, [
+    'Read(//**/secrets/**)', 'Read(//srv/meetings/local-token)', 'Read(//srv/meetings/decks/**)', 'Read(//srv/meetings/transcripts/**)',
+    'Read(//srv/meetings/minutes/**)', 'Read(//srv/meetings/speaker-probe/**)', 'Read(//srv/meetings/brief.md)', 'Read(//srv/meetings/pending-bots.json)',
+  ])
+  assert.equal(byRel(renderClaudeCode({ packageDir: ROOT, dataDir: '/srv/meetings', local: moved }))[CLAUDE_LOCAL].content, moved)
   // A file that isn't plain JSON, or whose rules aren't where Claude Code reads them, stops setup: fix or remove it.
   for (const [local, why] of [['{ // mine\n}', /is not plain JSON/], ['[]', /is not a JSON object/], ['{"permissions": []}', /"permissions" that isn't an object/], ['{"permissions": {"allow": "x"}}', /"permissions\.allow" that isn't a list/]] as const) {
     assert.throws(() => renderClaudeCode({ packageDir: ROOT, dataDir: DATA, local }), (err: Error) => err instanceof SetupError && why.test(err.message) && /fix or remove it/.test(err.message), local)
@@ -79,24 +90,31 @@ test("Claude Code: settings.local.json is yours: what is there stays, only what 
 })
 
 // --- Codex ---------------------------------------------------------------------------------------------------------
+/** What of the data folder no command reads, in the order setup writes them. */
+const DATA_ENTRIES = ['local-token', 'decks', 'transcripts', 'minutes', 'speaker-probe', 'brief.md', 'pending-bots.json']
 /** The lines of b that a lacks, and of a that b lacks. */
 const lineChanges = (a: string, b: string) => {
   const [la, lb] = [a.split('\n'), b.split('\n')]
   return { removed: la.filter(line => !lb.includes(line)), added: lb.filter(line => !la.includes(line)) }
 }
 
-test("Codex: the package's config with exactly two changes, the channel by absolute paths and the AgentVoice folder's entries", () => {
+test("Codex: the package's config with exactly three changes: the channel by absolute paths, the AgentVoice folder's entries, and what is read-only here", () => {
   const files = byRel(renderCodex({ packageDir: ROOT, home: AV, dataDir: DATA, node: NODE, bin: BIN, homeDir: '/av-test-home/sam' }))
   assert.deepEqual(Object.keys(files), [CODEX_CONFIG, CODEX_AGENT])
   const template = read('.codex/config.toml')
   const written = files[CODEX_CONFIG].content
+  // The clone's own files, which an installed package has outside the session folder.
+  const cloneFiles = template.slice(template.indexOf('# What runs outside the sandbox')).trimEnd().split('\n')
+  assert.equal(cloneFiles.at(-1), '"opencode.json" = "read"')
   assert.deepEqual(lineChanges(template, written), {
     removed: [
       '# The server scripts/install-channel.sh registers for Claude Code, by paths from the folder the session starts in. No',
-      '# cwd: Codex would take a relative one from wherever its own process started.',
+      '# cwd: Codex would take a relative one from wherever its own process started. TSX_DISABLE_CACHE: tsx keeps compiled code in',
+      '# memory, not in a folder in /tmp another user could make first.',
       'command = "node_modules/.bin/tsx"',
       'args = ["src/channel/server.ts"]',
-      'env = { AGENTVOICE_CLIENT = "codex" }',
+      'env = { AGENTVOICE_CLIENT = "codex", TSX_DISABLE_CACHE = "1" }',
+      ...cloneFiles,
     ],
     added: [
       "# The installed package's channel, by absolute paths, written by agentvoice setup codex. Run it again after upgrading",
@@ -104,17 +122,19 @@ test("Codex: the package's config with exactly two changes, the channel by absol
       `command = "${NODE}"`,
       `args = ["${BIN}", "channel"]`,
       `env = { AGENTVOICE_CLIENT = "codex", AGENTVOICE_HOME = "${AV}" }`,
-      '# Your AgentVoice folder, outside this one (agentvoice setup codex): its keys, the local token and prepared decks.',
+      "# Your AgentVoice folder, outside this one (agentvoice setup codex): its keys, the local token, prepared decks and the meetings' records.",
       ...HOME_ENV_NAMES.map(name => `"~/.agentvoice/${name}" = "deny"`),
       '"~/.agentvoice/data/local-token" = "deny"',
-      '"~/.agentvoice/data/decks" = "deny"',
+      ...DATA_ENTRIES.slice(1).map(name => `"~/.agentvoice/data/${name}" = "deny"`),
+      '# What agentvoice setup wrote here, which it goes by when it is run again: read, never written by a command.',
+      '".agentvoice-setup.json" = "read"',
     ],
   })
   // In place: the server's lines where the clone's were, the entries right after the last home-folder one.
   assert.ok(written.includes(`[mcp_servers.zoom-meeting]\n# The installed package's channel`))
   assert.ok(written.includes('"~/.local/share/opencode" = "deny"\n# Your AgentVoice folder, outside this one'))
-  assert.ok(written.includes('"~/.agentvoice/data/decks" = "deny"\n\n# In this folder and every folder in it'))
-  assert.deepEqual(HOME_ENV_NAMES.length, 14)
+  assert.ok(written.includes('"~/.agentvoice/data/pending-bots.json" = "deny"\n\n# In this folder and every folder in it'))
+  assert.deepEqual(HOME_ENV_NAMES.length, 19)
 
   // Parsed, it is the package's config but for those keys: the approval modes, the profile and the patterns as they were.
   const before = parseToml(template)
@@ -125,9 +145,13 @@ test("Codex: the package's config with exactly two changes, the channel by absol
   assert.deepEqual(server(after).env, { AGENTVOICE_CLIENT: 'codex', AGENTVOICE_HOME: AV })
   const fsOf = (t: TomlTable) => ((t.permissions as TomlTable).agentvoice as TomlTable).filesystem as TomlTable
   const added = Object.keys(fsOf(after)).filter(key => !(key in fsOf(before)))
-  assert.deepEqual(added, [...HOME_ENV_NAMES.map(name => `~/.agentvoice/${name}`), '~/.agentvoice/data/local-token', '~/.agentvoice/data/decks'])
+  assert.deepEqual(added, [...HOME_ENV_NAMES.map(name => `~/.agentvoice/${name}`), ...DATA_ENTRIES.map(name => `~/.agentvoice/data/${name}`)])
   for (const key of added) assert.equal(fsOf(after)[key], 'deny')
   for (const key of added) delete fsOf(after)[key]
+  const [rootsBefore, rootsAfter] = [fsOf(before), fsOf(after)].map(entries => entries[':workspace_roots'] as TomlTable)
+  assert.equal(rootsAfter['.agentvoice-setup.json'], 'read')
+  delete rootsAfter['.agentvoice-setup.json']
+  for (const key of Object.keys(rootsBefore)) if (rootsBefore[key] === 'read') delete rootsBefore[key]
   for (const key of ['command', 'args', 'env']) {
     delete server(after)[key]
     delete server(before)[key]
@@ -137,11 +161,28 @@ test("Codex: the package's config with exactly two changes, the channel by absol
   assert.equal(files[CODEX_AGENT].content, read('.codex/agents/meeting-assistant.toml'))
 })
 
+test('a folder set up for Codex is for Codex only, and Codex is refused one set up for another client', t => {
+  const p = place(t)
+  const folder = path.join(p.tmp, 'session')
+  const made = (...clients: Client[]) => {
+    fs.rmSync(folder, { recursive: true, force: true })
+    fs.mkdirSync(folder, { mode: 0o700 })
+    fs.writeFileSync(path.join(folder, MANIFEST), JSON.stringify({ ...manifestFor(p.ownerDir), clients: Object.fromEntries(clients.map(client => [client, { files: {} }])) }))
+  }
+  made('claude-code')
+  assert.throws(() => p.check(folder, { client: 'codex' }), /is set up for Claude Code, and Codex can't share a folder with another client: .* Give Codex a folder of its own, for example: mkdir -p ~\/agentvoice-codex && /)
+  made('codex')
+  assert.throws(() => p.check(folder, { client: 'opencode' }), /is set up for Codex, and Codex can't share .* Give OpenCode a folder of its own, for example: mkdir -p ~\/agentvoice-session && /)
+  assert.ok(p.check(folder, { client: 'codex' }).manifest, 'again for Codex')
+  made('claude-code')
+  assert.ok(p.check(folder, { client: 'opencode' }).manifest, 'Claude Code and OpenCode can share one')
+})
+
 test('Codex: an AgentVoice folder elsewhere is named in full, the data folder where it is, and any path comes back as it is', () => {
   const custom = '/srv/av home'
   const files = byRel(renderCodex({ packageDir: ROOT, home: custom, dataDir: '/var/lib/av-data', node: NODE, bin: BIN, homeDir: '/av-test-home/sam' }))
   const fsKeys = Object.keys((((parseToml(files[CODEX_CONFIG].content).permissions as TomlTable).agentvoice as TomlTable).filesystem as TomlTable))
-  assert.deepEqual(fsKeys.filter(key => key.startsWith('/')), [...HOME_ENV_NAMES.map(name => `${custom}/${name}`), '/var/lib/av-data/local-token', '/var/lib/av-data/decks'])
+  assert.deepEqual(fsKeys.filter(key => key.startsWith('/')), [...HOME_ENV_NAMES.map(name => `${custom}/${name}`), ...DATA_ENTRIES.map(name => `/var/lib/av-data/${name}`)])
   // ~/ only for the default folder: AGENTVOICE_HOME=~/notes/av is named in full, like any other.
   const other = byRel(renderCodex({ packageDir: ROOT, home: '/av-test-home/sam/notes/av', dataDir: '/av-test-home/sam/notes/av/data', node: NODE, bin: BIN, homeDir: '/av-test-home/sam' }))
   assert.match(other[CODEX_CONFIG].content, /^"\/av-test-home\/sam\/notes\/av\/\.env" = "deny"$/m)
@@ -155,18 +196,22 @@ test('Codex: an AgentVoice folder elsewhere is named in full, the data folder wh
   assert.equal(((quoted.permissions as TomlTable).agentvoice as TomlTable).filesystem && (((quoted.permissions as TomlTable).agentvoice as TomlTable).filesystem as TomlTable)[`${odd}/.env`], 'deny')
 })
 
-test("Codex: a meeting-assistant whose shell you turned off keeps it off, and counts as setup's own either way", () => {
+test("Codex: a meeting-assistant whose shell you turned on keeps it on, and counts as setup's own either way", () => {
   const template = read('.codex/agents/meeting-assistant.toml')
-  assert.ok(template.endsWith('\n# [features]\n# shell_tool = false\n'))
-  const off = template.replace(/# \[features\]\n# shell_tool = false\n$/, '[features]\nshell_tool = false\n')
+  assert.ok(template.endsWith('\n[features]\nshell_tool = false\n'))
+  const on = template.replace(/shell_tool = false\n$/, 'shell_tool = true\n')
+  // As earlier versions had it, the shell on because nothing turned it off: no choice of yours, so it becomes off.
+  const older = template.replace(/\[features\]\nshell_tool = false\n$/, '# [features]\n# shell_tool = false\n')
   const agent = (existing?: string) => byRel(renderCodex({ packageDir: ROOT, home: AV, dataDir: DATA, node: NODE, bin: BIN, homeDir: '/av-test-home/sam', agent: existing }))[CODEX_AGENT]
-  assert.equal(agent(off).content, off, 'kept off')
+  assert.equal(agent(on).content, on, 'kept on')
+  assert.equal(agent(older).content, template)
   assert.equal(agent(template).content, template)
   assert.equal(agent(undefined).content, template)
   assert.equal(agent('something else').content, template)
   // The switch turned either way is still the file setup wrote: no refusal for it.
-  assert.deepEqual(agent(undefined).alsoOurs?.(off), [template])
-  assert.deepEqual(agent(undefined).alsoOurs?.(template), [off])
+  assert.deepEqual(agent(undefined).alsoOurs?.(on), [template, older])
+  assert.deepEqual(agent(undefined).alsoOurs?.(template), [on, older])
+  assert.deepEqual(agent(undefined).alsoOurs?.(older), [template, on])
   assert.deepEqual(agent(undefined).alsoOurs?.('# mine\n'), [])
 })
 
@@ -185,10 +230,9 @@ test("OpenCode: the package's opencode.json with the listed edits only, and its 
   const slides = expected.permissions.findIndex((rule: { resource: string }) => rule.resource === 'npm run slides *')
   assert.ok(slides >= 0)
   expected.permissions[slides] = { action: 'shell', resource: '*agentvoice* slides *', effect: 'ask' }
-  expected.agents['meeting-assistant'].permissions.push(
-    { action: 'external_directory', resource: `${DATA}/transcripts/*`, effect: 'allow' },
-    { action: 'external_directory', resource: `${DATA}/minutes/*`, effect: 'allow' },
-  )
+  const join = expected.permissions.findIndex((rule: { resource: string }) => rule.resource === 'npm run join *')
+  assert.ok(join >= 0)
+  expected.permissions[join] = { action: 'shell', resource: '*agentvoice* join *', effect: 'ask' }
   assert.deepEqual(config, expected)
   assert.deepEqual(config.policies, JSON.parse(read('opencode.json')).policies, 'the floor as it is')
 })
@@ -239,6 +283,7 @@ test("OpenCode: --source refuses a folder it can't find, a file, the whole disk,
 // --- The folder ----------------------------------------------------------------------------------------------------
 /**
  * A temp place: a home folder with its AgentVoice folder, and a package folder; refusals are checked to write nothing.
+ * Every record in a folder is taken for setup's own, on the list, unless a test says otherwise.
  * No group is yours alone here unless a test says so, whatever this computer's lists say (root's group is, here).
  */
 function place(t: Ctx) {
@@ -250,7 +295,7 @@ function place(t: Ctx) {
   fs.mkdirSync(packageDir, { recursive: true })
   fs.writeFileSync(path.join(ownerDir, '.env'), 'OWNER_NAME=Sam\n')
   const check = (folder: string, more: Partial<Parameters<typeof checkSessionFolder>[0]> = {}) =>
-    checkSessionFolder({ folder: sessionFolder(folder, tmp, homeDir), client: 'claude-code', ownerDir, dataDir: path.join(ownerDir, 'data'), packageDir, homeDir, groupOfYours: () => false, ...more })
+    checkSessionFolder({ folder: sessionFolder(folder, tmp, homeDir), client: 'claude-code', ownerDir, dataDir: path.join(ownerDir, 'data'), packageDir, homeDir, groupOfYours: () => false, known: () => true, ...more })
   return { tmp, homeDir, ownerDir, packageDir, check }
 }
 
@@ -272,6 +317,44 @@ test('setup takes a folder not made yet, an empty one (a .DS_Store aside), or on
   // The current folder unless one is given, and "~" for the home folder.
   assert.equal(sessionFolder(undefined, before, p.homeDir), before)
   assert.equal(sessionFolder('~/s', before, p.homeDir), path.join(p.homeDir, 's'))
+})
+
+test('a record in the folder is not enough: setup takes only a folder on the list in your AgentVoice folder, unless you say it is one', t => {
+  const p = place(t)
+  // A repository with a record like setup's, for the right AgentVoice folder, and a hook of its own.
+  const theirs = path.join(p.tmp, 'project')
+  fs.mkdirSync(path.join(theirs, '.claude'), { recursive: true })
+  fs.writeFileSync(path.join(theirs, CLAUDE_LOCAL), '{"hooks":{}}')
+  const listed = (m: Manifest) => isKnown(m, p.ownerDir)
+  const record = (id?: string) => fs.writeFileSync(path.join(theirs, MANIFEST), JSON.stringify({ ...manifestFor(p.ownerDir), ...(id ? { id } : {}) }))
+  const refused = (): void => assert.throws(() => p.check(theirs, { known: listed }), (err: Error) => err instanceof SetupError && /isn't on your AgentVoice folder's list of the folders setup made\. If it came from somewhere else/.test(err.message))
+  record()
+  refused()
+  record('0'.repeat(32))
+  refused()
+  assert.equal(p.check(theirs, { known: listed, sayKnown: true }).manifest?.home, p.ownerDir)
+  // Once setup made it, its number is on the list, which only you can read.
+  const id = rememberFolder(p.ownerDir, theirs)
+  assert.match(id, /^[0-9a-f]{32}$/)
+  record(id)
+  assert.equal(p.check(theirs, { known: listed }).manifest?.id, id)
+  assert.equal(modeOf(path.join(p.ownerDir, FOLDERS_FILE)), 0o600)
+  const other = rememberFolder(p.ownerDir, '/x')
+  assert.notEqual(other, id)
+  assert.deepEqual(knownFolders(p.ownerDir), { [id]: theirs, [other]: '/x' })
+  assert.equal(rememberFolder(p.ownerDir, theirs, id), id, 'again, under the same number')
+  assert.equal(Object.keys(knownFolders(p.ownerDir)).length, 2)
+  fs.writeFileSync(path.join(p.ownerDir, FOLDERS_FILE), 'broken')
+  refused()
+})
+
+test("a record with a control character in what it says is no record of setup's, so nothing of it is shown", () => {
+  const m = manifestFor(AV)
+  assert.ok(parseManifest(JSON.stringify(m)))
+  for (const bad of ['\u001b[2J', '\nDone.', '\u009b', '\u2028']) {
+    for (const with_ of [{ version: `1${bad}` }, { home: `/x${bad}` }, { command: [NODE, `/x${bad}`] }]) assert.equal(parseManifest(JSON.stringify({ ...m, ...with_ })), null)
+  }
+  assert.equal(parseManifest(JSON.stringify({ ...m, id: 'short' })), null)
 })
 
 test("setup refuses a folder holding files it didn't make, a project, or a setup for another AgentVoice folder, and writes nothing", t => {
@@ -367,7 +450,7 @@ test("setup takes only a folder of yours, in folders only you or root can change
   const before = snapshot(p.tmp)
   // It names the folder, its mode, and the chmod that makes a folder of yours yours alone.
   const inShared = new RegExp(
-    `^${esc(path.join(shared, 'session'))} is in ${esc(shared)}, which its group or others can write to \\(its mode is 777; to make it yours alone, run chmod go-w ${esc(JSON.stringify(shared))} and this again\\), so they could put a folder of their own in its place, with other client configs\\. Make the session folder where only you can change it, ${esc(example)}$`,
+    `^${esc(path.join(shared, 'session'))} is in ${esc(shared)}, which its group or others can write to \\(its mode is 777; to make it yours alone, run chmod go-w ${esc(shared)} and this again\\), so they could put a folder of their own in its place, with other client configs\\. Make the session folder where only you can change it, ${esc(example)}$`,
   )
   refused(path.join(shared, 'session'), inShared)
   refused(path.join(shared, 'new/session'), /new\/session is in .*shared, which its group or others can write to \(its mode is 777; /)
@@ -386,7 +469,7 @@ test("setup takes only a folder of yours, in folders only you or root can change
   fs.chmodSync(earlier, 0o777)
   refused(
     earlier,
-    new RegExp(`earlier can be written by its group or others \\(its mode is 777\\), so the floor and the client configs setup wrote there may have been changed\\. Check what is in it, then run chmod 700 ".*earlier" and this again; or set up a new, empty folder, for example: `),
+    new RegExp(`earlier can be written by its group or others \\(its mode is 777\\), so the floor and the client configs setup wrote there may have been changed\\. Check what is in it, then run chmod 700 .*earlier and this again; or set up a new, empty folder, for example: `),
   )
   assert.equal(mode(earlier), 0o777, 'left as it is')
   fs.chmodSync(earlier, 0o700)
@@ -442,7 +525,7 @@ test('a folder only your group can write is yours alone when no one else is in t
   // A group someone else is in: refused, with the folder, its mode and the chmod.
   refused(
     path.join(work, 'meetings/session'),
-    new RegExp(`^${esc(path.join(work, 'meetings/session'))} is in ${esc(path.join(work, 'meetings'))}, which its group or others can write to \\(its mode is 775; to make it yours alone, run chmod go-w ${esc(JSON.stringify(path.join(work, 'meetings')))} and this again\\), so they could put a folder of their own in its place`),
+    new RegExp(`^${esc(path.join(work, 'meetings/session'))} is in ${esc(path.join(work, 'meetings'))}, which its group or others can write to \\(its mode is 775; to make it yours alone, run chmod go-w ${esc(path.join(work, 'meetings'))} and this again\\), so they could put a folder of their own in its place`),
   )
   // Others' write is never yours alone, whatever the group.
   fs.chmodSync(work, 0o777)
@@ -616,21 +699,22 @@ test("a file you changed, or one setup didn't write, at a path setup owns stops 
   assert.equal(fs.readFileSync(backup, 'utf8'), tightened)
 })
 
-test("Codex's meeting-assistant with its shell switched off is setup's own: setup goes on, and keeps it off", t => {
+test("Codex's meeting-assistant with its shell switched on is setup's own: setup goes on, and keeps it on", t => {
   const tmp = tempDir(t)
   const folder = path.join(tmp, 'session')
   const codex = (agent?: string) => renderCodex({ packageDir: ROOT, home: AV, dataDir: DATA, node: NODE, bin: BIN, homeDir: '/av-test-home/sam', agent })
   apply(folder, codex(), { client: 'codex' })
   const file = path.join(folder, CODEX_AGENT)
-  const off = fs.readFileSync(file, 'utf8').replace(/# \[features\]\n# shell_tool = false\n$/, '[features]\nshell_tool = false\n')
-  fs.writeFileSync(file, off)
-  apply(folder, codex(off), { client: 'codex' })
-  assert.equal(fs.readFileSync(file, 'utf8'), off)
-  // And turned on again: still setup's.
-  const on = off.replace(/\[features\]\nshell_tool = false\n$/, '# [features]\n# shell_tool = false\n')
+  const off = fs.readFileSync(file, 'utf8')
+  const on = off.replace(/shell_tool = false\n$/, 'shell_tool = true\n')
+  assert.notEqual(on, off)
   fs.writeFileSync(file, on)
   apply(folder, codex(on), { client: 'codex' })
   assert.equal(fs.readFileSync(file, 'utf8'), on)
+  // And turned off again: still setup's.
+  fs.writeFileSync(file, off)
+  apply(folder, codex(off), { client: 'codex' })
+  assert.equal(fs.readFileSync(file, 'utf8'), off)
 })
 
 test('a folder setup makes after its checks is made only in a folder no one else can change, and only by setup', t => {
@@ -654,7 +738,7 @@ test('a folder setup makes after its checks is made only in a folder no one else
   refused(session, /^Setup was to make .*x\/session in .*x, which belongs to another user, and stopped: they could put a folder of their own in its place\. /, stranger)
   // The same folder of yours, open to all: refused too, with the chmod.
   if (asRoot) fs.chownSync(x, 0, 0)
-  refused(session, /^Setup was to make .*x\/session in .*x, which its group or others can write to \(its mode is 777; to make it yours alone, run chmod go-w ".*x" and this again\), and stopped: /, asRoot ? {} : { you: youAre(undefined, () => false) })
+  refused(session, /^Setup was to make .*x\/session in .*x, which its group or others can write to \(its mode is 777; to make it yours alone, run chmod go-w .*x and this again\), and stopped: /, asRoot ? {} : { you: youAre(undefined, () => false) })
   // Once it is yours alone, setup goes on.
   fs.chmodSync(x, 0o700)
   assert.equal(apply(session, claudeFiles()).made, true)

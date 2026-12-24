@@ -362,6 +362,7 @@ test("the bot page's own failure shows fixed words too, never the error", () => 
   const page = fs.readFileSync(path.join(ROOT, 'public', 'agent.html'), 'utf8')
   assert.doesNotMatch(page, /err(or)?\.message/, 'the page puts no error text on the camera')
   assert.match(page, /stateLine\.textContent = "error: can't start"/)
+  assert.match(page, /if \(preview && Object\.hasOwn\(label, preview\)\) show\(preview\)/, 'nor any text of its address: ?preview= takes the known states only')
 })
 
 test("a join is refused, and no bot created, when PUBLIC_URL isn't an https address the bot can reach", async t => {
@@ -505,6 +506,42 @@ test('the public port serves only what the meeting bot needs', async t => {
   assert.equal(s.started.length, 0)
   // Nothing behind a proxy that adds forwarding headers, or none, changes that.
   assert.equal((await request(s.publicPort, { path: '/', headers: { 'x-forwarded-for': '127.0.0.1' } })).status, 404)
+})
+
+test('a stranger asking for the pages again and again is turned away (429), while the bot page and what it loads still go out', async t => {
+  const warned: string[] = []
+  const warn = console.warn
+  console.warn = (...args: unknown[]) => void warned.push(args.map(String).join(' '))
+  t.after(() => (console.warn = warn))
+  const s = await start(t, { publicLimits: { perSecond: 0.001, burst: 3 } })
+  const ask = async (path: string, headers = {}) => (await request(s.publicPort, { path, headers })).status
+  assert.deepEqual([await ask('/agent'), await ask('/agent.js'), await ask('/slides.js')], [200, 200, 200])
+  for (const p of ['/agent', '/agent.js', '/pcm-worklet.js', '/slides.js', '/agent?token=wrong']) assert.equal(await ask(p), 429, p)
+  assert.equal(await ask('/agent.js', { referer: 'https://assistant.example.com/agent?token=wrong' }), 429)
+  // The bot's own: the page token in its address, which the page's requests carry as their Referer.
+  const own = `/agent?key=k&token=${PAGE_TOKEN}`
+  assert.equal(await ask(own), 200)
+  for (const p of ['/agent.js', '/pcm-worklet.js']) assert.equal(await ask(p, { referer: `https://assistant.example.com${own}` }), 200, p)
+  assert.equal(await ask('/health'), 200)
+  assert.equal(await ask('/nothing'), 404)
+  const said = warned.filter(l => l.includes('more than its limits allow'))
+  assert.equal(said.length, 1, 'once a minute at most')
+  assert.ok(!warned.some(l => l.includes(PAGE_TOKEN)))
+})
+
+test('the public port takes so many connections at once, and gives a request seconds to arrive, not minutes', async t => {
+  const s = await start(t, { publicLimits: { connections: 2 } })
+  const { publicServer } = s.service
+  assert.ok(publicServer.headersTimeout <= 10_000 && publicServer.requestTimeout <= 15_000, `${publicServer.headersTimeout}, ${publicServer.requestTimeout}`)
+  assert.equal((await joinRequest(s.control, s.auth)).status, 200)
+  const page = await upgrade(botAudio(s.publicPort, s.keyOf(0)))
+  assert.equal(page.outcome, 'open')
+  const idle = net.connect(s.publicPort, '127.0.0.1')
+  await new Promise<void>(resolve => idle.once('connect', resolve))
+  await assert.rejects(request(s.publicPort, { path: '/health' }), 'one too many is closed')
+  assert.equal(page.ws.readyState, WebSocket.OPEN, 'the meeting goes on')
+  idle.destroy()
+  page.ws.close()
 })
 
 // --- Upgrades that can't be parsed, or are reset at once: the service stays up ----------------------------
@@ -1257,6 +1294,27 @@ test('bots are kept in pending-bots.json until they are out of their calls, and 
   assert.ok(again.left.length >= 2)
   assert.ok(again.left.every(id => id === 'bot-1'))
   assert.equal((await joinRequest(again.control, again.auth)).status, 200)
+})
+
+test("with the public port taken by another program the service says so and won't start, but still asks the bots it left to leave", async t => {
+  const s = await start(t)
+  assert.equal((await joinRequest(s.control, s.auth)).status, 200)
+  const file = path.join(s.dataDir, PENDING_BOTS_FILE)
+  await s.service.close()
+  assert.ok(fs.existsSync(file))
+  const other = net.createServer()
+  await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve))
+  t.after(() => other.close())
+  const port = (other.address() as AddressInfo).port
+  const asked: string[] = []
+  const taken = new RegExp(`^Port ${port} \\(PORT, the public port\\) is taken by another program`)
+  const failing = { leaveCall: async (id: string) => (asked.push(id), Promise.reject(new TypeError('fetch failed'))) }
+  await assert.rejects(start(t, { dataDir: s.dataDir, port }, failing), (err: Error) => taken.test(err.message))
+  assert.deepEqual(asked, ['bot-1'])
+  assert.ok(fs.existsSync(file), 'kept for the next start: Recall could not be reached')
+  await assert.rejects(start(t, { dataDir: s.dataDir, port }, { leaveCall: async id => void asked.push(id) }), (err: Error) => taken.test(err.message))
+  assert.deepEqual(asked, ['bot-1', 'bot-1'])
+  assert.equal(fs.existsSync(file), false, 'it is out')
 })
 
 // --- Cost caps -----------------------------------------------------------------------------------------------------

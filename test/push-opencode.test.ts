@@ -392,17 +392,23 @@ test('saved approvals that could not be read at an owner-only call are read agai
 })
 
 test('which saved approvals lift what always asks: as OpenCode matches a rule, for the tools and for npm run slides', () => {
-  assert.deepEqual([...new Set(ALWAYS_ASK.map(a => a.named))], ['join_meeting', 'set_brief', 'slides_control', 'npm run slides'])
+  assert.deepEqual([...new Set(ALWAYS_ASK.map(a => a.named))], ['join_meeting', 'set_brief', 'slides_control', 'npm run slides', 'npm run join', 'every shell command', 'every edit', 'edits to profile.md', 'edits to opencode.json'])
   const row = (action: string, resource = '*') => ({ id: 'psv_1', projectID: 'prj_1', action, resource })
   const named = (rows: unknown) => savedLifts(rows)?.named
   assert.deepEqual(savedLifts([]), { named: [], ids: [] })
   assert.deepEqual(savedLifts([row('zoom-meeting_join_meeting')]), { named: ['join_meeting'], ids: ['psv_1'] })
   assert.deepEqual(named([row('zoom-meeting_set_brief'), row('zoom-meeting_slides_control')]), ['set_brief', 'slides_control'])
   assert.deepEqual(named([row('zoom-meeting_*')]), ['join_meeting', 'set_brief', 'slides_control'])
-  assert.deepEqual(named([row('*')]), ['join_meeting', 'set_brief', 'slides_control', 'npm run slides'])
-  for (const resource of ['npm run slides *', 'npm run *', 'npm *', '*']) assert.deepEqual(named([row('shell', resource)]), ['npm run slides'], resource)
+  assert.deepEqual(named([row('*')]), [...new Set(ALWAYS_ASK.map(a => a.named))])
+  assert.deepEqual(named([row('shell', 'npm run slides *')]), ['npm run slides'])
+  assert.deepEqual(named([row('shell', 'npm run join *')]), ['npm run join'])
+  for (const resource of ['npm run *', 'npm *']) assert.deepEqual(named([row('shell', resource)]), ['npm run slides', 'npm run join'], resource)
+  // Every command or every edit, and an edit of what says what may be shared or asked, whatever else is saved.
+  assert.deepEqual(named([row('shell')]), ['npm run slides', 'npm run join', 'every shell command'])
+  assert.deepEqual(named([row('edit')]), ['every edit', 'edits to profile.md', 'edits to opencode.json'])
+  assert.deepEqual(named([row('edit', 'profile.md')]), ['edits to profile.md'])
   // What doesn't lift them: the other tools, other commands, another resource.
-  for (const r of [row('zoom-meeting_next_question'), row('zoom-meeting_slides_status'), row('read'), row('shell', 'npm test *'), row('shell', 'git *'), row('zoom-meeting_join_meeting', 'https://*')]) {
+  for (const r of [row('zoom-meeting_next_question'), row('zoom-meeting_slides_status'), row('read'), row('edit', 'notes/*'), row('shell', 'npm test *'), row('shell', 'git *'), row('zoom-meeting_join_meeting', 'https://*')]) {
     assert.deepEqual(savedLifts([r]), { named: [], ids: [] }, JSON.stringify(r))
   }
   // Anything that isn't a list of rules can't be checked.
@@ -411,13 +417,21 @@ test('which saved approvals lift what always asks: as OpenCode matches a rule, f
   assert.deepEqual(named([null, 42, { action: 1 }]), [])
 })
 
-test("a clone's always-asked list is what it was; installed, agentvoice slides however it is run", () => {
+test("a clone's always-asked list; installed, agentvoice slides and join however they are run", () => {
+  const open = [
+    { action: 'shell', resource: 'agentvoice-any-command', named: 'every shell command' },
+    { action: 'edit', resource: 'agentvoice-any-file', named: 'every edit' },
+    { action: 'edit', resource: 'profile.md', named: 'edits to profile.md' },
+    { action: 'edit', resource: 'opencode.json', named: 'edits to opencode.json' },
+  ]
   assert.deepEqual(ALWAYS_ASK, [
     { action: 'zoom-meeting_join_meeting', resource: '*', named: 'join_meeting' },
     { action: 'zoom-meeting_set_brief', resource: '*', named: 'set_brief' },
     { action: 'zoom-meeting_slides_control', resource: '*', named: 'slides_control' },
     { action: 'shell', resource: 'npm run slides', named: 'npm run slides' },
     { action: 'shell', resource: 'npm run slides -- start deck.pdf', named: 'npm run slides' },
+    { action: 'shell', resource: 'npm run join -- "https://zoom.us/j/1"', named: 'npm run join' },
+    ...open,
   ])
   assert.equal(alwaysAsk('clone'), ALWAYS_ASK)
   // This suite runs from a clone, so savedLifts checks the clone's list unless given another.
@@ -432,16 +446,20 @@ test("a clone's always-asked list is what it was; installed, agentvoice slides h
     { action: 'shell', resource: 'agentvoice slides', named: 'agentvoice slides' },
     { action: 'shell', resource: 'agentvoice slides prepare deck.pdf', named: 'agentvoice slides' },
     { action: 'shell', resource: `${node} ${bin} slides prepare deck.pdf`, named: 'agentvoice slides' },
+    { action: 'shell', resource: 'agentvoice join "https://zoom.us/j/1"', named: 'agentvoice join' },
+    { action: 'shell', resource: `${node} ${bin} join "https://zoom.us/j/1"`, named: 'agentvoice join' },
+    ...open,
   ])
   const named = (rows: unknown) => savedLifts(rows, installed)?.named
   // A saved "Allow always" for any way of running it lifts the ask, as npm run slides does in a clone.
-  for (const resource of ['agentvoice slides *', 'agentvoice *', '*agentvoice* slides *', `${node} *`, `${node} ${bin} *`, '*']) {
-    assert.deepEqual(named([row('shell', resource)]), ['agentvoice slides'], resource)
-  }
+  for (const resource of ['agentvoice slides *', '*agentvoice* slides *']) assert.deepEqual(named([row('shell', resource)]), ['agentvoice slides'], resource)
+  for (const resource of ['agentvoice join *', '*agentvoice* join *']) assert.deepEqual(named([row('shell', resource)]), ['agentvoice join'], resource)
+  for (const resource of ['agentvoice *', `${node} *`, `${node} ${bin} *`]) assert.deepEqual(named([row('shell', resource)]), ['agentvoice slides', 'agentvoice join'], resource)
+  assert.deepEqual(named([row('shell')]), ['agentvoice slides', 'agentvoice join', 'every shell command'])
   assert.deepEqual(named([row('zoom-meeting_join_meeting')]), ['join_meeting'])
-  for (const resource of ['npm run slides *', 'agentvoice join *', 'git *']) assert.deepEqual(named([row('shell', resource)]), [], resource)
+  for (const resource of ['npm run slides *', 'git *']) assert.deepEqual(named([row('shell', resource)]), [], resource)
   // By default it is this process's own command, as setup writes it.
-  assert.equal(alwaysAsk('installed').at(-1)?.resource, `${agentvoiceCommand().join(' ')} slides prepare deck.pdf`)
+  assert.ok(alwaysAsk('installed').some(ask => ask.resource === `${agentvoiceCommand().join(' ')} slides prepare deck.pdf`))
 })
 
 test("a refused post is reported as not delivered, and the log says only how it failed: no password, URL or meeting text", async t => {

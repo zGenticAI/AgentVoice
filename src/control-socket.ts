@@ -9,6 +9,8 @@ import path from 'node:path'
 import { WORDS } from './commands.ts'
 import { config } from './config.ts'
 import { refuseInsidePackage } from './home.ts'
+import { othersRefusal, sharedPlace, youAre } from './ownership.ts'
+import { shellArg } from './terminal.ts'
 
 // The longest path a Unix socket can have, in bytes with the terminating NUL (sun_path): 108 on Linux, 104 on
 // macOS and the BSDs. A longer one fails to bind, or is cut short.
@@ -23,7 +25,7 @@ export function nothingListening(err: unknown): boolean {
 
 /**
  * Why this path can't be the control socket, or '' if it can: it is too long for this system, or its folder is
- * not one only you can open. The service checks it before it listens, and the join CLI and the channel before
+ * not one only you can open, or is reached through a folder or link others could change. The service checks it before it listens, and the join CLI and the channel before
  * they send the local token there.
  */
 export function controlSocketProblem(socketPath: string): string {
@@ -47,7 +49,17 @@ export function controlSocketProblem(socketPath: string): string {
     return (
       `The control socket must be in a folder only you can open, and ${dir} is not ` +
       `(${yours ? `mode ${(stat.mode & 0o777).toString(8)}` : "it is another user's"}). ` +
-      `Run chmod 700 ${dir}, or set CONTROL_SOCKET in ${WORDS.envFile} to a path in such a folder.`
+      `Run chmod 700 ${shellArg(dir)}, or set CONTROL_SOCKET in ${WORDS.envFile} to a path in such a folder.`
+    )
+  }
+  // A CONTROL_SOCKET elsewhere: whoever can change a folder on the way to it, or a link in its path, could put a folder
+  // of their own there between this check and the connection. (The data folder is where the service itself lives.)
+  const you = youAre()
+  const place = path.resolve(dir) === path.resolve(config.dataDir) ? null : sharedPlace(dir, you)
+  if (place && you) {
+    return (
+      `The control socket ${socketPath} can't be used: others could change ${othersRefusal(place.at, place.stat, you, place.who)}. ` +
+      `Or set CONTROL_SOCKET in ${WORDS.envFile} to a path only you can change, such as ~/.agent-voice/control.sock.`
     )
   }
   return ''

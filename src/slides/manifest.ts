@@ -1,7 +1,7 @@
 // A prepared deck's manifest, its limits, and the strict check every reader of it runs (src/slides/deck.ts). Pure, with
 // no imports beyond the tag stripper: the converter child (render-child.ts) uses these limits too, and must never
 // import env.ts or config.ts, which load .env and its keys (test/import-graph.test.ts).
-import { stripBlockTags } from '../untrusted.ts'
+import { UNSEEN, stripBlockTags } from '../untrusted.ts'
 
 /** Every slide image is exactly this size: what Recall shares a webpage at. */
 export const SLIDE_WIDTH = 1280
@@ -82,8 +82,6 @@ export const slideFile = (n: number) => `${String(n).padStart(3, '0')}.webp`
 
 const HEX64 = /^[0-9a-f]{64}$/
 const CREATED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
-// Control and format characters: never in a title or a label, and in page text only as line breaks.
-const CONTROL = /[\p{Cc}\p{Cf}]/u
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isWhole = (value: unknown, min: number, max: number): value is number =>
@@ -95,10 +93,10 @@ function keysAre(value: Record<string, unknown>, keys: readonly string[]): boole
   return own.length === keys.length && keys.every(k => Object.hasOwn(value, k))
 }
 
-/** Text as prepare writes it: within its cap, NFC, no block tags, and no control characters (line breaks in page text). */
+/** Text as prepare writes it: within its cap, NFC, no block tags, and no characters nobody sees (but line breaks, in page text). */
 function cleanText(value: unknown, max: number, multiline: boolean): value is string {
   if (typeof value !== 'string' || value.length > max || value.normalize('NFC') !== value || stripBlockTags(value) !== value) return false
-  return !CONTROL.test(multiline ? value.replaceAll('\n', '') : value)
+  return !UNSEEN.test(multiline ? value.replaceAll('\n', '') : value)
 }
 
 /**

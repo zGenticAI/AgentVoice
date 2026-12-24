@@ -71,15 +71,25 @@ test("a clone's data folder, token, decks and socket are in the clone, as before
   assert.equal(fs.statSync(path.join(clone, 'data/local-token')).mode & 0o777, 0o600)
 })
 
-test("a clone's service changes no mode but the data folder's, as before: the clone and its .env are left as they are", { timeout: 60_000 }, async t => {
+test("a clone's service makes your own files private: .env, the profile, briefs and decks, and leaves the clone's folder as it is", { timeout: 60_000 }, async t => {
   const { clone, tmp } = cloneCopy(t)
   fs.chmodSync(clone, 0o755)
   fs.writeFileSync(path.join(clone, '.env'), 'AV_PROBE=clone\n', { mode: 0o644 })
   fs.chmodSync(path.join(clone, '.env'), 0o644)
+  fs.writeFileSync(path.join(clone, 'profile.md'), '## About\n\nSam runs a small studio.\n')
+  fs.chmodSync(path.join(clone, 'profile.md'), 0o664)
+  fs.mkdirSync(path.join(clone, 'briefs'))
+  fs.chmodSync(path.join(clone, 'briefs'), 0o755)
+  // A link is left alone: what it leads to is elsewhere.
+  const shared = path.join(tmp, 'shared-decks')
+  fs.mkdirSync(shared)
+  fs.chmodSync(shared, 0o755)
+  fs.symlinkSync(shared, path.join(clone, 'decks'))
   const s = startService(t, clone, envFor({ PORT: '0', HOST: '127.0.0.1', ...keysEmpty }), tmp)
   await s.listening()
   assert.equal(fs.statSync(clone).mode & 0o777, 0o755, s.log())
-  assert.equal(fs.statSync(path.join(clone, '.env')).mode & 0o777, 0o644)
+  for (const [name, mode] of [['.env', 0o600], ['profile.md', 0o600], ['briefs', 0o700]] as const) assert.equal(fs.statSync(path.join(clone, name)).mode & 0o777, mode, name)
+  assert.equal(fs.statSync(shared).mode & 0o777, 0o755)
   assert.equal(fs.statSync(path.join(clone, 'data')).mode & 0o777, 0o700)
   assert.ok(fs.lstatSync(path.join(clone, 'data/control.sock')).isSocket())
   assert.ok(s.log().includes(`This computer only:      ${path.join(clone, 'data/control.sock')} (npm run join, the zoom-meeting channel)`), s.log())
@@ -203,27 +213,27 @@ See docs/presenting.md.`,
   assert.deepEqual(warned, ['[identity] ALEX_BOT_NAME is now called AGENT_BOT_NAME. It still works for now: rename it in .env.'])
 })
 
-test("package.json's scripts are 0.2.0's, with AGENTVOICE_HOME cleared for the tests like the other settings, and the package checks", () => {
+test("package.json's scripts are 0.2.0's, with no compiled code kept in /tmp (TSX_DISABLE_CACHE), AGENTVOICE_HOME cleared for the tests like the other settings, and the package checks", () => {
   const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts
   const test020 =
-    'AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
+    'TSX_DISABLE_CACHE=1 AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
     'PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ' +
     'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= MEETING_LANGUAGE= SLIDES_PLATFORMS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
   assert.deepEqual(scripts, {
-    start: 'tsx src/server.ts',
-    join: 'tsx src/cli/join.ts',
-    check: 'tsx src/cli/check.ts',
-    channel: 'tsx src/channel/server.ts',
-    'check-name': 'tsx src/cli/check-name.ts',
-    'record-name-corpus': 'tsx src/cli/record-name-corpus.ts',
-    'speaker-report': 'tsx src/cli/speaker-report.ts',
-    'flux-probe': 'tsx src/cli/flux-probe.ts',
-    slides: 'tsx src/cli/slides.ts',
+    start: 'TSX_DISABLE_CACHE=1 tsx src/server.ts',
+    join: 'TSX_DISABLE_CACHE=1 tsx src/cli/join.ts',
+    check: 'TSX_DISABLE_CACHE=1 tsx src/cli/check.ts',
+    channel: 'TSX_DISABLE_CACHE=1 tsx src/channel/server.ts',
+    'check-name': 'TSX_DISABLE_CACHE=1 tsx src/cli/check-name.ts',
+    'record-name-corpus': 'TSX_DISABLE_CACHE=1 tsx src/cli/record-name-corpus.ts',
+    'speaker-report': 'TSX_DISABLE_CACHE=1 tsx src/cli/speaker-report.ts',
+    'flux-probe': 'TSX_DISABLE_CACHE=1 tsx src/cli/flux-probe.ts',
+    slides: 'TSX_DISABLE_CACHE=1 tsx src/cli/slides.ts',
     test: test020.replace('AGENTVOICE_CLIENT= ', 'AGENTVOICE_CLIENT= AGENTVOICE_HOME= '),
     typecheck: 'tsc --noEmit',
-    'check-package': 'tsx test/package/check-package.ts',
-    'test:package': 'node --import tsx --test test/package/*.test.ts',
-    prepublishOnly: 'tsx test/package/check-package.ts --release',
+    'check-package': 'TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts',
+    'test:package': 'TSX_DISABLE_CACHE=1 node --import tsx --test test/package/*.test.ts',
+    prepublishOnly: 'TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts --release',
   })
 })
 

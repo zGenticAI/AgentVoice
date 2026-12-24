@@ -9,7 +9,7 @@ import path from 'node:path'
 import { ROOT } from '../src/config.ts'
 import { type FolderReport, cloneHomeNote, folderReport } from '../src/cli/check-folders.ts'
 import { PACKAGE_NAME } from '../src/home.ts'
-import { MANIFEST } from '../src/setup/files.ts'
+import { MANIFEST, rememberFolder } from '../src/setup/files.ts'
 import { readBackProgram, readBackWorkingDirectory, serviceKind, unitFile } from '../src/service/units.ts'
 import { cloneCopy, command, envFor, installedPackage, tempDir } from './layouts.ts'
 
@@ -74,7 +74,7 @@ test('installed, check warns when others can open the AgentVoice folder or read 
   const spaced = path.join(o.homeDir, 'av home')
   fs.mkdirSync(spaced, { mode: 0o777 })
   fs.chmodSync(spaced, 0o777)
-  assert.deepEqual(o.warnings({ home: spaced }), [`  Warning: ~/av home can be opened by other users (mode 777): chmod 700 "${spaced}"`])
+  assert.deepEqual(o.warnings({ home: spaced }), [`  Warning: ~/av home can be opened by other users (mode 777): chmod 700 '${spaced}'`])
   fs.chmodSync(o.home, 0o700)
   fs.chmodSync(path.join(o.home, '.env'), 0o600)
   assert.deepEqual(o.warnings(), [])
@@ -99,7 +99,7 @@ test('installed, check warns while the profile or the shared brief is still the 
 test('installed, check run in a session folder says when its setup is for another version, node, bin or AgentVoice folder', t => {
   const o = owner(t)
   const write = (m: object) => fs.writeFileSync(path.join(o.cwd, MANIFEST), JSON.stringify(m))
-  const manifest = { package: PACKAGE_NAME, version: '0.3.0', home: o.home, command: [o.node, o.bin, 'channel'], clients: { 'claude-code': { files: {} }, codex: { files: {} } } }
+  const manifest = { package: PACKAGE_NAME, version: '0.3.0', home: o.home, command: [o.node, o.bin, 'channel'], id: rememberFolder(o.home, o.cwd), clients: { 'claude-code': { files: {} }, codex: { files: {} } } }
   write(manifest)
   assert.deepEqual(o.warnings(), [], 'up to date')
   write({ ...manifest, version: '0.2.0' })
@@ -116,6 +116,11 @@ test('installed, check run in a session folder says when its setup is for anothe
   fs.writeFileSync(o.node, '')
   write({ ...manifest, home: '/srv/other', command: [o.node, '/old/bin/agentvoice.js', 'channel'], clients: { codex: { files: {} } } })
   assert.match(o.warnings()[0], /its configs start \/old\/bin\/agentvoice\.js, not this AgentVoice's .*; it is for the AgentVoice folder \/srv\/other, and this one is ~\/\.agentvoice\. Run/)
+  // Not on the AgentVoice folder's list (it came with a repository, say): said so, with nothing of what the record says.
+  for (const id of [undefined, 'f'.repeat(32)]) {
+    write({ ...manifest, version: 'Planted', id })
+    assert.deepEqual(o.warnings(), ["  Warning: this folder has a record of agentvoice setup, but isn't on your AgentVoice folder's list of the folders setup made: agentvoice setup <client>, run here, says what to do."])
+  }
   // Not a record setup wrote: not a session folder.
   fs.writeFileSync(path.join(o.cwd, MANIFEST), '{"package": "other"}')
   assert.deepEqual(o.warnings(), [])

@@ -584,11 +584,12 @@ interface Opening {
  * Two words make a greeting or compliment ("good morning", "great answer") only when said together: "great, one
  * more thing" is praise and then an announcement (a pause after a word that greets on its own splits the pair),
  * and so is "great one more question". `leaveRule` is set for spokenTo(), which keeps the reading the leave rule
- * in text.ts was reviewed with: there, any pair counts.
+ * in text.ts was reviewed with: there, any pair counts. `from` is where to start: only for its `end`, and only where
+ * an earlier reading of the same words, up to an earlier name, came to (saidAfterNameOf()).
  */
-function opening(words: Word[], beforeName = false, leaveRule = false): Opening {
+function opening(words: Word[], beforeName = false, leaveRule = false, from = 0): Opening {
   const o: Opening = { end: 0, greets: false, acknowledges: false, announces: false, ownQuestion: false, apologises: false, holds: false }
-  let i = 0
+  let i = from
   let thanked = false
   const greet = (greeting: string, length: number) => {
     o.greets = true
@@ -665,7 +666,7 @@ function topicEnd(words: Word[], from: number, ends: TopicEnds): number | undefi
   // The last word is left out: a topic that ends the sentence is not followed by a question.
   for (let i = from; i < words.length - 1 && i < from + 5; i++) {
     if (words[i].name) return undefined
-    if (i > from && startsQuestion(words.slice(i)) && !DETERMINERS.has(words[i - 1].text)) return i
+    if (i > from && startsQuestion(words.slice(i, i + QUESTION_HEAD)) && !DETERMINERS.has(words[i - 1].text)) return i
     if (/[,:;.!?—–]|\s-/.test(words[i].after)) return i + 1
   }
   const short = words.length > from && words.length - from <= 5 && !words.slice(from).some(w => w.name)
@@ -674,6 +675,10 @@ function topicEnd(words: Word[], from: number, ends: TopicEnds): number | undefi
   if (ends === 'name') return short && /[,:;—–]/.test(words[words.length - 1].after) ? words.length : undefined
   return undefined
 }
+
+// As many words as startsQuestion() and youAsks() need: the rules in them look at the first few, past any "just" or
+// "please". So reading a topic costs the same however long the line is.
+const QUESTION_HEAD = 16
 
 /**
  * True when these words start as a question: "what ...", "can you ...", "is it ...", "your thoughts", "please ...".
@@ -694,7 +699,8 @@ function inQuestionOrder(said: Word[]): boolean {
 }
 
 /** True when "you" starts a question shape: "your thoughts", "you there", "you know the price", "you could check". */
-function youAsks(said: Word[]): boolean {
+function youAsks(words: Word[]): boolean {
+  const said = words.slice(0, QUESTION_HEAD)
   const [first, second, third, fourth] = said.map(w => w.text)
   if (first === 'your') return YOUR_ASKS.has(second) && (!third || YOUR_ASKS_ON.has(third))
   if (first !== 'you' || !second) return false
@@ -1074,10 +1080,21 @@ function nameUse(sentence: Word[], at: number): Use {
   return { how: 'mentioned', carries: false }
 }
 
+// How many times the name is read from each end of a line. Nobody says it more often than that in one, but a chat message
+// can repeat it hundreds of times, and each is read with the words around it.
+const NAMES_FROM_EACH_END = 20
+
+/** The names a line is read for: every one, but in a line that repeats it, only the first and the last of them. */
+function namesRead(words: Word[]): ReadonlySet<Word> {
+  const names = words.filter(w => w.name)
+  return new Set(names.length <= 2 * NAMES_FROM_EACH_END ? names : [...names.slice(0, NAMES_FROM_EACH_END), ...names.slice(-NAMES_FROM_EACH_END)])
+}
+
 /** Decides whether a line of the meeting is for the assistant with these names, and if not, why not. */
 function attentionOf(text: string, sets: NameSets): Attention {
   const words = wordsOf(text, sets)
-  if (!words.some(w => w.name)) return 'no_name'
+  const names = namesRead(words)
+  if (!names.size) return 'no_name'
   // A sentence that only calls Alex goes with the next one: "Alex. What does Acme do?" is one question.
   const sentences: Word[][] = []
   for (const sentence of sentencesOf(words)) {
@@ -1092,7 +1109,7 @@ function attentionOf(text: string, sets: NameSets): Attention {
     const next = sentences[s + 1]
     calledLast = false
     for (let i = 0; i < sentence.length; i++) {
-      if (!sentence[i].name) continue
+      if (!names.has(sentence[i])) continue
       const use = nameUse(sentence, i)
       if (use.how === 'asked') return 'asked'
       // "Alex, quick question. How much is it?": the question is in the next sentence.
@@ -1115,16 +1132,16 @@ function attentionOf(text: string, sets: NameSets): Attention {
 /**
  * True when the name at this position is said to Alex rather than about Alex: it starts the sentence (after
  * openers such as "hey", "thanks", "um" or "excuse me") and isn't the subject of what follows, or it is set off
- * by commas ("No, Alex, ..."). The same test nameUse() makes, without asking whether anything was asked.
+ * by commas ("No, Alex, ..."). The same test nameUse() makes, without asking whether anything was asked. `opens` is
+ * whether only openers come before it.
  */
-function spokenTo(sentence: Word[], at: number): boolean {
+function spokenTo(sentence: Word[], at: number, opens: boolean): boolean {
   const name = sentence[at]
   if (name.text.includes("'")) return false
-  const before = sentence.slice(0, at)
   const rest = sentence.slice(at + 1)
   const setOff = /[,:;.!?—–-]/.test(name.after)
-  if (opening(before, true, true).end === before.length) return setOff || !isSubject(rest, true)
-  return before[before.length - 1].after.includes(',') && (setOff || rest.length === 0)
+  if (opens) return setOff || !isSubject(rest, true)
+  return sentence[at - 1].after.includes(',') && (setOff || rest.length === 0)
 }
 
 /**
@@ -1139,17 +1156,22 @@ function spokenTo(sentence: Word[], at: number): boolean {
  * do ("What do you think, Alex?"). The leave rule passes none, so it reads as it always did.
  */
 function saidAfterNameOf(text: string, sets: NameSets, readOn?: ReadOn): string[] {
-  const sentences = sentencesOf(wordsOf(text, sets))
+  const heard = wordsOf(text, sets)
+  const names = namesRead(heard)
+  const sentences = sentencesOf(heard)
   const said: string[] = []
   const words = (sentence: Word[] = []) => sentence.map(w => w.raw + w.after).join('')
   sentences.forEach((sentence, s) => {
+    // How far the openers before the last name went: the next name's are read on from there, not from the start again.
+    let opened = 0
     sentence.forEach((word, i) => {
-      if (!sets.leave.has(foldWord(word.text))) return
-      if (!word.name || !spokenTo(sentence, i)) return
+      if (!names.has(word) || !sets.leave.has(foldWord(word.text))) return
+      opened = opening(sentence.slice(0, i), true, true, opened).end
+      if (!spokenTo(sentence, i, opened === i)) return
       const last = i === sentence.length - 1
       let next = last ? s + 2 : s + 1
       let after = word.after + words(sentence.slice(i + 1)) + (last ? words(sentences[s + 1]) : '')
-      const first = readOn !== undefined && opening(sentence.slice(0, i), true, true).end === i
+      const first = readOn !== undefined && opened === i
       while (readOn && next < sentences.length && readOn(after, first)) after += words(sentences[next++])
       said.push(after)
     })
