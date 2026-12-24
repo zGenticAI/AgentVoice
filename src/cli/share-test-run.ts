@@ -16,7 +16,7 @@ import { scrubber } from '../sharetest/scrub.ts'
 
 /** How long the test waits for the camera page: Recall's waiting room gives up after 10 minutes, then a minute to load. */
 export const JOIN_WAIT_MS = 11 * 60_000
-/** How long it then waits for the consent line to have been said in full (about 17 s, longer if the page drops). */
+/** How long it then waits for the consent line to have been said in full (about 15 s, longer if the page drops). */
 export const CONSENT_WAIT_MS = 90_000
 /** How long the share is held in S6. */
 export const HOLD_MS = 60_000

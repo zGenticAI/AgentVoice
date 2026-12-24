@@ -73,7 +73,22 @@ export interface TtsOptions {
   retryWaitMs?: number
   /** The language of the text: the meetings', unless given. Flux probe clips are English. */
   language?: LanguageCode
+  /** What the assistant has just said, straight before this text: the voice carries on from it, rather than start afresh. */
+  previous?: string
+  /** How the voice speaks: as .env sets it, unless given. */
+  voice?: VoiceSettings
 }
+
+/** VOICE_SPEED and VOICE_STABILITY, where set. */
+export type VoiceSettings = typeof config.voice
+
+/** The most of what was just said that goes with a request (characters): the last sentence or two are what the tune follows. */
+export const PREVIOUS_CHARS = 400
+
+/** Speaks a line. previous: what was said straight before it, in the same answer. */
+export type Speak = (text: string, signal?: AbortSignal, previous?: string) => AsyncGenerator<Buffer>
+/** ElevenLabs, as the session uses it when nothing else is given. */
+export const speakLive: Speak = (text, signal, previous) => synthesize(text, signal, TTS_MODEL, { previous })
 
 /**
  * Speaks text in the configured voice. A request that fails before any audio came is made once more: a busy or failing
@@ -83,6 +98,15 @@ export interface TtsOptions {
  */
 export async function* synthesize(text: string, signal?: AbortSignal, model = TTS_MODEL, opts: TtsOptions = {}): AsyncGenerator<Buffer> {
   const language = opts.language ?? LANGUAGE
+  const voice = opts.voice ?? config.voice
+  const previous = opts.previous?.trim().slice(-PREVIOUS_CHARS).toWellFormed()
+  const body = JSON.stringify({
+    text,
+    model_id: model,
+    ...(language === 'en' ? {} : { language_code: language }),
+    ...(previous ? { previous_text: previous } : {}),
+    ...(Object.keys(voice).length ? { voice_settings: voice } : {}),
+  })
   for (let again = false; ; again = true) {
     let heard = false
     const late = new AbortController()
@@ -97,7 +121,7 @@ export async function* synthesize(text: string, signal?: AbortSignal, model = TT
           'content-type': 'application/json',
           accept: 'audio/pcm',
         },
-        body: JSON.stringify({ text, model_id: model, ...(language === 'en' ? {} : { language_code: language }) }),
+        body,
       })
       if (!res.ok || !res.body) throw new RefusedError(res.status, await res.text().catch(() => ''))
       for await (const chunk of wholeSamples(res.body as unknown as AsyncIterable<Uint8Array>)) {

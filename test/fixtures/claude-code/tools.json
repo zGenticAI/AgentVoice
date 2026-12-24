@@ -11,7 +11,7 @@
         },
         "spoken": {
           "type": "string",
-          "description": "One or two short, plain sentences to say aloud"
+          "description": "One or two short, plain sentences to say aloud, numbers and dates as they are said"
         },
         "detail": {
           "type": "string",

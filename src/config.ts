@@ -141,6 +141,35 @@ export function handInLanguage(on: boolean, language: LanguageCode, warn: (messa
   return on && language === 'en'
 }
 
+/**
+ * VOICE_SPEED and VOICE_STABILITY: how the ElevenLabs voice speaks, within what ElevenLabs takes. One that isn't set isn't
+ * sent, so the voice stays as it is in the ElevenLabs account. A value out of range is ignored, with a warning.
+ */
+export function voiceSettings(raw: { speed: string; stability: string }, warn: (message: string) => void = console.warn): { speed?: number; stability?: number } {
+  const within = (name: string, value: string, min: number, max: number) => {
+    const text = value.trim()
+    const n = Number(text)
+    if (!text) return undefined
+    if (Number.isFinite(n) && n >= min && n <= max) return n
+    warn(`[config] ${name}=${text} is not a number from ${min} to ${max}, so the voice's own setting is used`)
+    return undefined
+  }
+  const speed = within('VOICE_SPEED', raw.speed, 0.7, 1.2)
+  const stability = within('VOICE_STABILITY', raw.stability, 0, 1)
+  return { ...(speed === undefined ? {} : { speed }), ...(stability === undefined ? {} : { stability }) }
+}
+
+/**
+ * HUMOUR: whether the assistant may answer a joke or a tease said to it with a light line of its own (src/brain/humour.ts).
+ * On unless it is 0 or false; anything else leaves it on, with a warning.
+ */
+export function humourSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  const value = raw.trim().toLowerCase()
+  if (value === '0' || value === 'false') return false
+  if (value && value !== '1' && value !== 'true') warn(`[config] HUMOUR=${raw.trim()} is not 0 or false, so the assistant may still take a joke`)
+  return true
+}
+
 function onSetting(name: string, off: string, raw: string, warn: (message: string) => void): boolean {
   const value = raw.trim()
   if (value === '1' || value.toLowerCase() === 'true') return true
@@ -302,6 +331,10 @@ export const config = {
   chatQuestions: chatQuestionsSetting(optional('CHAT_QUESTIONS')),
   // Whether an answer said aloud may put its details in the meeting chat: yes unless turned off (chatDetailsSetting).
   chatDetails: chatDetailsSetting(optional('CHAT_DETAILS')),
+  // Whether it may take a joke: yes unless turned off, here, in a meeting's brief or by someone in it (humourSetting).
+  humour: humourSetting(optional('HUMOUR')),
+  // The voice's speed and stability, where set (voiceSettings).
+  voice: voiceSettings({ speed: optional('VOICE_SPEED'), stability: optional('VOICE_STABILITY') }),
   // Whether it raises its hand for a question nobody answers: not unless set, and in English only (raiseHandSetting).
   raiseHand: handInLanguage(raiseHandSetting(optional('RAISE_HAND')), LANGUAGE),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).

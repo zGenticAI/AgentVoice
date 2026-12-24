@@ -33,6 +33,11 @@ export interface ConsentLines {
   inChat: string
   /** Said when all of an answer went to the chat. */
   posted: string
+  /** Said back to a hello, and to a goodbye (src/brain/courtesy.ts): short, and with nobody's name in them. */
+  hello: string
+  goodbye: string
+  /** Said once someone has asked for no jokes (src/brain/humour.ts). */
+  noJokes: string
   /** Under an answer's details in the chat: where it came from (src/brain/details.ts). */
   sources: Record<Source, string>
 }
@@ -45,9 +50,9 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     // over it or "<name>, never mind" doesn't stop it. A leave request, its removal or the end of the session do
     // (src/pipeline/session.ts). The phrase it teaches is checked at start-up to be a leave request (src/name-check.ts).
     join:
-      `Hello, I'm ${name}, ${owner}'s AI assistant. I'm transcribing this meeting so I can answer questions ` +
-      `when you say my name. I'll only speak when asked, and I can't agree to anything for ${owner}. ` +
-      `If you'd like me to leave, say "${name}, please leave", or remove me from the participant list.`,
+      `Hi everyone, I'm ${name}, ${owner}'s AI assistant. I'm transcribing this meeting so I can answer questions ` +
+      `when you say my name. I can't agree to anything for ${owner}. ` +
+      `If you'd like me to leave, say "${name}, please leave", or remove me from the meeting.`,
     leave: "Of course. I'm leaving now, and I'll delete my transcript of this meeting.",
     // Said while a question goes to the owner's session: the question is sent first, so the session is already on it
     // as the assistant says this. They are taken in turn, so several hand-offs in one meeting don't all sound the
@@ -63,6 +68,9 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     quiet: `I'll stay quiet. To have me answer again, say "${name}, you can talk again".`,
     inChat: `I'll answer in this chat from now on. To have me answer aloud again, say "${name}, you can talk again".`,
     posted: "I've put that in the chat.",
+    hello: 'Hi there.',
+    goodbye: 'Bye, take care.',
+    noJokes: 'Sure, no more jokes.',
     sources: {
       brief: `From ${owner}'s brief for this meeting.`,
       session: `From ${owner}'s notes.`,
@@ -127,8 +135,7 @@ export type HintPlatform = 'zoom' | 'google_meet' | 'microsoft_teams'
  */
 export interface SlidesLines {
   /**
-   * The consent line in a meeting with slides, said in full, as the other one is. "I'll only speak when asked" would be
-   * untrue while it presents, so it says how a presentation starts, then the rest as always.
+   * The consent line in a meeting with slides, said in full, as the other one is, with how a presentation starts.
    */
   join: string
   /** Said as the share is asked for: loading can take a few seconds. */
@@ -175,10 +182,10 @@ export function slidesLines(id: Pick<Names, 'name' | 'owner'>): SlidesLines {
   const again = `then say "${name}, start the presentation" again.`
   return {
     join:
-      `Hello, I'm ${name}, ${owner}'s AI assistant. I'm transcribing this meeting so I can answer questions ` +
+      `Hi everyone, I'm ${name}, ${owner}'s AI assistant. I'm transcribing this meeting so I can answer questions ` +
       `when you say my name. I also have slides to present for ${owner}: say "${name}, start the presentation" when ` +
-      `you're ready. Otherwise I'll only speak when asked, and I can't agree to anything for ${owner}. ` +
-      `If you'd like me to leave, say "${name}, please leave", or remove me from the participant list.`,
+      `you're ready. I can't agree to anything for ${owner}. ` +
+      `If you'd like me to leave, say "${name}, please leave", or remove me from the meeting.`,
     sharing: "I'm sharing my slides now. They can take a few seconds to appear.",
     canSee: 'Can everyone see my slides?',
     shallCarryOn: 'Shall I carry on?',
@@ -216,7 +223,7 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted]
+  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted, lines.hello, lines.goodbye, lines.noJokes]
 }
 
 // The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
@@ -237,6 +244,9 @@ export const BACK_LINE = LINES.back
 export const QUIET_POST = LINES.quiet
 export const IN_CHAT_POST = LINES.inChat
 export const POSTED_LINE = LINES.posted
+export const HELLO_LINE = LINES.hello
+export const GOODBYE_LINE = LINES.goodbye
+export const NO_JOKES_LINE = LINES.noJokes
 export const SOURCE_LINES = LINES.sources
 export const FIXED_LINES: readonly string[] = fixedLines(LINES)
 

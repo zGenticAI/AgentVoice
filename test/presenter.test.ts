@@ -947,7 +947,7 @@ test('a slide command during a repeat of the consent line waits for it: the line
     await wait(150)
     command(s)
     await until(() => s.session.consentDone, `${what}: the consent line said in full`)
-    assert.equal(s.alex().filter(l => l.startsWith("Hello, I'm")).at(-1), SLIDES_LINES.join, `${what}: whole in the transcript`)
+    assert.equal(s.alex().filter(l => l.startsWith("Hi everyone, I'm")).at(-1), SLIDES_LINES.join, `${what}: whole in the transcript`)
     await after(s)
     done(s)
   }

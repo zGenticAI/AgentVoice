@@ -24,9 +24,10 @@ export const CLOSED_WINDOW_SHOWN_MS = 60_000
  * ended on a question, or a call ("Alex?"), opened. follow_on: read as one with the line just before it, a question to
  * Alex said in two goes. filler: only "um" or "uh". cancel: "Alex, never mind".
  * hand: "Go ahead, Alex" or "Not now, Alex", while its hand is raised (src/pipeline/hand.ts).
+ * jokes: "Alex, no jokes".
  * mode: "Alex, stay quiet", "Alex, answer in the chat" or "Alex, you can talk again". page_away: heard while the bot page was reconnecting. slides: a slide command, in a meeting with slides to present.
  */
-export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides' | 'mode' | 'hand'
+export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides' | 'mode' | 'hand' | 'jokes'
 
 /** What Alex did with a line. Those taken change as the answer goes on (waiting, answering, handed, then the end). */
 export type Outcome =
@@ -54,6 +55,9 @@ export type Outcome =
   | 'slide_command'
   | 'raised_hand'
   | 'lowered_hand'
+  | 'greeted'
+  | 'light'
+  | 'no_jokes'
 
 /** A window Alex had opened (see Reading) that closed before a line it would have taken: which, and how long before (ms). */
 export interface ClosedWindow {
@@ -109,6 +113,7 @@ const READINGS: Record<Reading, (v: Verdict) => string> = {
   filler: () => `Only "um", "uh" or the like: someone thinking. It changes nothing, and leaves a reply window open.`,
   cancel: () => `Told never mind, or to stop.`,
   mode: () => `Read as how the meeting wants ${NAME}'s answers from then on ("${NAME}, stay quiet", "${NAME}, answer in the chat", "${NAME}, you can talk again").`,
+  jokes: () => `Read as asking ${NAME} for no jokes ("${NAME}, no jokes").`,
   hand: () => `Read as the answer to ${NAME}'s raised hand ("Go ahead, ${NAME}", "Not now, ${NAME}").`,
   page_away: () => `Heard while ${NAME}'s bot page was reconnecting: kept in the transcript, but not answered, since ${NAME} could not have said the answer.`,
   slides: v =>
@@ -121,6 +126,9 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
   nothing: () => `${NAME} said nothing.`,
   raised_hand: () =>
     `Nobody answered it, and what ${OWNER} gave ${NAME} holds the answer, so ${NAME} raised its hand on its camera and in the chat, and said nothing. "Go ahead, ${NAME}" gets the answer (RAISE_HAND).`,
+  greeted: () => `${NAME} said hello or goodbye back, and nothing more.`,
+  light: () => `${NAME} took it as a joke, and said a light line back (HUMOUR, or "Humour: off" in the brief, turns that off).`,
+  no_jokes: () => `${NAME} makes no jokes in this meeting from then on, until someone says "${NAME}, you can joke again".`,
   lowered_hand: () => `${NAME} lowered its hand and said nothing.`,
   stopped: v => `${NAME} stopped what it was doing and said nothing.${v.duringConsent ? ' The consent line went on: it is always said in full.' : ''}`,
   waiting: () => `${NAME} answers once the consent line is over.`,

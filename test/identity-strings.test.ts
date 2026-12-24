@@ -49,9 +49,9 @@ fs.writeFileSync(
 test('with the identity npm test pins, the fixed lines are the approved wording with the owner named, and no pronoun', () => {
   assert.equal(
     JOIN_LINE,
-    "Hello, I'm Alex, Sam's AI assistant. I'm transcribing this meeting so I can answer questions when you say my name. " +
-      "I'll only speak when asked, and I can't agree to anything for Sam. " +
-      'If you\'d like me to leave, say "Alex, please leave", or remove me from the participant list.',
+    "Hi everyone, I'm Alex, Sam's AI assistant. I'm transcribing this meeting so I can answer questions when you say my name. " +
+      "I can't agree to anything for Sam. " +
+      'If you\'d like me to leave, say "Alex, please leave", or remove me from the meeting.',
   )
   assert.equal(LEAVE_LINE, "Of course. I'm leaving now, and I'll delete my transcript of this meeting.")
   assert.deepEqual(CHECKING_LINES, [
@@ -67,14 +67,14 @@ test('with the identity npm test pins, the fixed lines are the approved wording 
   assert.equal(QUIET_POST, 'I\'ll stay quiet. To have me answer again, say "Alex, you can talk again".')
   assert.equal(IN_CHAT_POST, 'I\'ll answer in this chat from now on. To have me answer aloud again, say "Alex, you can talk again".')
   assert.equal(FAILED_LINE, 'Sorry, something went wrong there. You can ask me again.')
-  assert.equal(FIXED_LINES.length, 16)
+  assert.equal(FIXED_LINES.length, 19)
   assert.match(joinChatMessage(), /^Alex \(Sam's AI assistant\) has joined\. .* afterwards I send Sam a summary to keep\. .* To keep me quiet, say "Alex, stay quiet"\. To stop me, say "Alex, please leave" or remove me\.$/)
   for (const line of [...FIXED_LINES, joinChatMessage()]) assert.doesNotMatch(line, PRONOUNS, line)
 })
 
 test('another name and owner go into the consent line and the chat notice, never the company, and the leave phrase they teach is a leave request', () => {
   const lines = consentLines(PRIYA)
-  assert.match(lines.join, /^Hello, I'm Nova, Priya's AI assistant\./)
+  assert.match(lines.join, /^Hi everyone, I'm Nova, Priya's AI assistant\./)
   assert.match(lines.join, /I can't agree to anything for Priya\./)
   assert.match(lines.join, /say "Nova, please leave", or remove me/)
   assert.equal(lines.offline, "I can't reach Priya's notes right now, so I'll pass that question on to Priya.")
@@ -158,7 +158,8 @@ test('without a company every sentence that would name one is left out cleanly',
   const system = systemPrompt({ ...PRIYA, company: '' })
   assert.match(system, /^You are Nova, Priya Example's AI assistant, taking part in a live online meeting by voice\.\nYou speak only because/)
   assert.match(system, /When a question is about Priya's work and neither the brief/)
-  assert.doesNotMatch(system, /Acme|works at| {2}|\( |about {2}/)
+  // The examples of tone are set in by four spaces: apart from those, no gap is left.
+  assert.doesNotMatch(system.replace(/^ {4}(?=Not ")/gm, ''), /Acme|works at| {2}|\( |about {2}/)
 })
 
 test("the profile's About and hand-off topics go into the rules; its other sections stay out of them", () => {
@@ -192,7 +193,7 @@ test('a process started with another name, owner and profile builds every string
   })
   assert.equal(got.botName, "Nova (Priya's AI assistant)")
   assert.deepEqual(got.keyterms, ['Nova', 'Priya', 'Acme'])
-  assert.match(got.fixedLines[0], /^Hello, I'm Nova, Priya's AI assistant\./)
+  assert.match(got.fixedLines[0], /^Hi everyone, I'm Nova, Priya's AI assistant\./)
   assert.match(got.chatNotice, /say "Nova, please leave"/)
   assert.match(got.brainSystem, /^You are Nova, Priya Example's AI assistant,.*\nPriya leads product at Acme\./)
   assert.match(got.brainSystem, /\(the roadmap; pricing questions\)/)

@@ -226,7 +226,7 @@ Alex joins as a guest: if the meeting has a waiting room or lobby, someone in th
 
 The meeting gets a chat notice that says Alex will present slides when asked, and how to pause them, and a consent line that says how to start them:
 
-> Hello, I'm Alex, Sam's AI assistant. I'm transcribing this meeting so I can answer questions when you say my name. I also have slides to present for Sam: say "Alex, start the presentation" when you're ready. Otherwise I'll only speak when asked, and I can't agree to anything for Sam. If you'd like me to leave, say "Alex, please leave", or remove me from the participant list.
+> Hi everyone, I'm Alex, Sam's AI assistant. I'm transcribing this meeting so I can answer questions when you say my name. I also have slides to present for Sam: say "Alex, start the presentation" when you're ready. I can't agree to anything for Sam. If you'd like me to leave, say "Alex, please leave", or remove me from the meeting.
 
 Nothing is shared until the presentation starts. Alex's camera tile is as it always is. A meeting joined without slides is exactly as it was.
 

@@ -463,7 +463,7 @@ test('the consent line cut by a drop is said again in full on return, still prot
   assert.deepEqual(page.kinds(), ['ready', 'hearing'])
   assert.equal(page.audioBytes(), 0)
   // The transcript keeps what the meeting heard of the first try, then all of the second.
-  assert.deepEqual(s.alex(), ['Hello… (cut off)', JOIN_LINE])
+  assert.deepEqual(s.alex(), ['Hi… (cut off)', JOIN_LINE])
   s.at(1100)
   s.flux.turn('StartOfTurn', 'Hold on what')
   s.flux.turn('Update', 'Hold on what is this')
