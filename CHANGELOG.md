@@ -18,9 +18,14 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - Alex can take a joke. When someone teases it by name ("Alex, you're hired!"), it may say one light line back, about itself and nobody else. It never starts a joke, and stays plain when the talk is serious. Anyone can say "Alex, no jokes". For a meeting with customers, put the line "Humour: off" in its brief; `HUMOUR=0` turns it off everywhere. A joke is never put in the minutes as a decision or an action.
 - Alex's voice carries on from one sentence to the next, since ElevenLabs is now told what Alex said just before. `VOICE_SPEED` and `VOICE_STABILITY` set how fast and how evenly it speaks ([The voice](docs/make-it-yours.md#the-voice)).
 - Alex says numbers and dates as people do, in shorter sentences, and no longer reads out stars, links or emoji that slip into an answer.
+- `npm run check` and the service's log warn when your voice is one of ElevenLabs' Default voices, which ElevenLabs says expire on 31 December 2026, and name the voice it suggests instead ([The voice](docs/make-it-yours.md#the-voice)).
+- When Recall.ai has no bot free, or is too busy, the join is tried again for up to 2 minutes instead of failing at once, in a way that can't put two bots in the meeting. It stops when you cancel it. When your Recall credit has run out, the message says so.
+- `VOICE_MODEL=v4-turbo` gives Alex Eleven v4 Turbo's more expressive voice instead of Flash v2.5. Off unless you set it, and not tried with ElevenLabs itself yet: [try it first](docs/make-it-yours.md#the-voice). `npm run check` now says how long the first sound took.
+- With v4 Turbo, Alex's voice can chuckle, laugh or sound surprised, curious, thoughtful, excited, sympathetic or reassuring, at most once in an answer. It laughs only where jokes are allowed. `VOICE_EXPRESSIONS=0` turns this off ([The voice](docs/make-it-yours.md#the-voice)).
 
 ### What you need to do
 
+- **Check your voice** before 31 December 2026: `npm run check` warns if it is one that ElevenLabs is withdrawing.
 - **Read the new consent line** before a meeting hears it: `npm run check` prints it. You are responsible for it being right under the recording and consent rules where you and the people you meet are.
 - **For customer meetings:** put the line `Humour: off` in the brief if you want no jokes there.
 - **For answers in parts:** restart the service and your coding session. Installed from npm, run `agentvoice setup <client>` again in each session folder first, and from a clone, `scripts/install-opencode.sh` if you use OpenCode. Until then, answers come whole, as before.

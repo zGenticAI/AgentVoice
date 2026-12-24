@@ -2,7 +2,10 @@
 // Docs: https://docs.recall.ai/docs/meeting-agents-build-a-custom-meeting-agent,
 // https://docs.recall.ai/docs/meeting-agents-share-and-control-an-agents-webpage-via-camera-or-screenshare,
 // https://docs.recall.ai/docs/sending-chat-messages, https://docs.recall.ai/docs/zoom-overview,
-// https://docs.recall.ai/docs/zero-data-retention, https://docs.recall.ai/docs/sub-codes
+// https://docs.recall.ai/docs/zero-data-retention, https://docs.recall.ai/docs/sub-codes,
+// https://docs.recall.ai/reference/errors, https://docs.recall.ai/reference/idempotency
+import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { config, recallRegionProblem, required } from './config.ts'
 import { joinChatMessage } from './consent.ts'
 
@@ -18,6 +21,8 @@ export class RecallError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** What its Retry-After header asked for (s), if it had one. */
+    readonly retryAfter?: number,
   ) {
     super(message)
     this.name = 'RecallError'
@@ -174,8 +179,102 @@ export function botRequest(plan: BotPlan): Record<string, unknown> {
   }
 }
 
-export async function createBot(plan: BotPlan): Promise<{ id: string }> {
-  return call('POST', '/bot/', botRequest(plan))
+/** How long a join goes on asking for a bot when Recall has none free, or is too busy to say (ms). */
+export const JOIN_WAIT_MS = 120_000
+/** How long one of those requests waits for Recall's answer (ms). */
+export const CREATE_CALL_MS = 25_000
+// What to wait where Recall doesn't say (s): it tells whoever finds no bot free to ask again in 30 seconds.
+const NO_BOT_FREE_S = 30
+const TOO_MANY_S = 5
+
+export interface JoinPatience {
+  /** The longest to go on asking (ms): JOIN_WAIT_MS unless whoever asked gives up sooner. */
+  waitMs?: number
+  /** Aborted when nobody waits for the bot any more: no further request is made, unless one may have made a bot: that is asked about until it is known, so it can be told to leave. */
+  signal?: AbortSignal
+}
+
+/** What a test can replace. */
+export interface JoinTools {
+  fetch?: typeof fetch
+  now?: () => number
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<unknown>
+}
+
+/** How long to wait before asking again for the bot that this failure kept from coming (s), or null when asking again would not help. */
+function joinPause(err: unknown, tries: number): number | null {
+  const backoff = Math.min(2 ** (tries - 1), 15)
+  // No answer: the bot may have been created all the same, and the same key then gets it back.
+  if (!(err instanceof RecallError)) return backoff
+  if (err.status === 507) return err.retryAfter ?? NO_BOT_FREE_S
+  if (err.status === 429) return err.retryAfter ?? TOO_MANY_S
+  if ([502, 503, 504].includes(err.status)) return err.retryAfter ?? backoff
+  // An earlier try with this key is still being dealt with. A 500 is kept for the key, so it would only come again.
+  if (err.status === 409 && err.message.includes('is being processed')) return err.retryAfter ?? backoff
+  return null
+}
+
+/** Recall never said whether it made the bot, so one may be joining that nobody here knows of. */
+export class BotUnsure extends Error {
+  constructor() {
+    super('Recall.ai did not answer, so a bot may be joining all the same: look in the meeting before you try again, and remove it there if there is one.')
+    this.name = 'BotUnsure'
+  }
+}
+
+/** Whether this failure settles that there is no bot, whatever became of earlier tries: Recall gives a key it made one for that same bot back. */
+const settled = (err: unknown): boolean =>
+  err instanceof RecallError && ![429, 502, 503, 504].includes(err.status) && !(err.status === 409 && err.message.includes('is being processed'))
+
+/** Whether the request may have got to Recall and made a bot. Not one that never found its way there, nor one refused for coming too often. */
+function mayHaveJoined(err: unknown): boolean {
+  if (err instanceof RecallError) return !settled(err) && err.status !== 429
+  const code = ((err as Error).cause as { code?: unknown } | undefined)?.code
+  return !['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(String(code))
+}
+
+/** The failure as the owner is told it: in plain words where there is something to do about it. unsure: some try may have made a bot. */
+function joinFailure(err: unknown, tries: number, unsure: boolean): unknown {
+  if (unsure) return new BotUnsure()
+  if (!(err instanceof RecallError)) return new Error("Recall.ai can't be reached, so no bot was sent: check this computer's connection, then try again.")
+  if (err.status === 402) {
+    return new RecallError(402, `Your Recall.ai credit has run out, so no bot can join. Top it up at https://${config.recallRegion}.recall.ai/dashboard/billing, then try again.`)
+  }
+  if (err.status === 507) {
+    return new RecallError(507, `Recall.ai has no bot free right now${tries > 1 ? ` (asked ${tries} times)` : ''}. Try again in a few minutes.`)
+  }
+  return err
+}
+
+/**
+ * Asks Recall for the bot. When it has none free, or is too busy, it is asked again for up to waitMs, always with the
+ * same Idempotency-Key: a try whose answer was lost can't put a second bot in the meeting.
+ */
+export async function createBot(plan: BotPlan, patience: JoinPatience = {}, tools: JoinTools = {}): Promise<{ id: string }> {
+  const { waitMs = JOIN_WAIT_MS, signal } = patience
+  const { now = Date.now, sleep: pause = (ms, stop) => sleep(ms, undefined, { signal: stop }) } = tools
+  // Made once: a setting that is missing throws here, and is not asked for again.
+  const url = `${base()}/bot/`
+  const init = { method: 'POST', headers: { ...headers(), 'Idempotency-Key': randomUUID() }, body: JSON.stringify(botRequest(plan)) }
+  const until = now() + Math.min(waitMs, JOIN_WAIT_MS)
+  let unsure = false
+  for (let tries = 1; ; tries++) {
+    try {
+      const res = await (tools.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(CREATE_CALL_MS) })
+      const text = await res.text()
+      if (res.ok) return JSON.parse(text)
+      const after = Number(res.headers.get('retry-after') || NaN)
+      throw new RecallError(res.status, `Recall POST /bot/ failed (${res.status}): ${text}`, after > 0 ? after : undefined)
+    } catch (err) {
+      unsure = !settled(err) && (unsure || mayHaveJoined(err))
+      const seconds = joinPause(err, tries)
+      if (seconds === null || (signal?.aborted && !unsure) || now() + seconds * 1000 > until) throw joinFailure(err, tries, unsure)
+      // Never what Recall wrote, which can quote the request: the meeting's link and the page's token are in it.
+      console.warn(`[join] ${err instanceof RecallError ? `Recall ${err.status === 507 ? 'has no bot free' : 'is busy'} (${err.status})` : 'Recall did not answer'}: asking again in ${seconds} s`)
+      await pause(seconds * 1000, signal?.aborted ? undefined : signal).catch(() => {})
+      if (signal?.aborted && !unsure) throw joinFailure(err, tries, unsure)
+    }
+  }
 }
 
 export async function sendChat(botId: string, message: string): Promise<void> {

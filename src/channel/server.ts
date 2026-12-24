@@ -109,7 +109,7 @@ let linkedAt = 0
 let featuresHeard: (() => void)[] = []
 // How long after a link opens 'service' may still be on its way. A tool called sooner waits for it, up to then.
 const FEATURES_WAIT_MS = 2000
-const pending = new Map<string, (msg: ToSession) => void>()
+const pending = new Map<string, (msg: ToSession | null) => void>()
 // When this session last used join_meeting, reply or next_question (epoch ms; 0 if never).
 // Questions go to the session with the latest such use, or to one whose meeting-assistant is
 // taking them. Sent again on every reconnect (the voice service restarted), so which session gets
@@ -174,6 +174,9 @@ function connect(): void {
     if (ws === socket) {
       ws = null
       serviceFeatures = null
+      // The service answers on the link that asked, so nothing asked on this one is answered any more.
+      for (const settle of [...pending.values()]) settle(null)
+      pending.clear()
     }
     setTimeout(connect, 3000).unref()
   })
@@ -248,6 +251,9 @@ function canPushChanged(): void {
 function sendClaim(): void {
   if (lastUsedAt > 0) sendToService({ type: 'claim', at: lastUsedAt, hold_until: desk.attachedUntil })
 }
+
+/** How long join_meeting waits for the service (ms): as long as it goes on asking Recall for a bot, and its last request. */
+const JOIN_ANSWER_MS = 150_000
 
 function request(msg: FromSession & { request_id: string }, timeoutMs = 10_000): Promise<ToSession | null> {
   return new Promise(resolve => {
@@ -735,8 +741,20 @@ async function callTool(tool: string, args: Record<string, unknown>, signal: Abo
         slides = { slides: canonicalText(parsed.script), ...(givenFrom !== undefined ? { slides_from: givenFrom as number } : {}) }
         if (isLinked() && !(await serviceCan('slides'))) return text(`${NAME} could not join: ${OLDER_FOR_SLIDES}.`)
       }
-      // Creating a bot can take a few seconds, so wait longer than for other requests.
-      const r = await request({ type: 'join_meeting', request_id: randomUUID(), meeting_url: str('meeting_url'), brief, ...slides }, 30_000)
+      // Creating a bot can take a few seconds, or a minute or two when Recall has none free, and the service has to know
+      // how long it may go on asking.
+      // Cancelled before it was even sent: an abort that has already happened is not heard below.
+      if (signal.aborted) return text(`${NAME} did not join: the call was cancelled.`)
+      const request_id = randomUUID()
+      // A cancelled call, or one that took too long, is told of no join: so none happens.
+      const cancel = () => void sendToService({ type: 'cancel_join', request_id })
+      signal.addEventListener('abort', cancel, { once: true })
+      const r = await request(
+        { type: 'join_meeting', request_id, meeting_url: str('meeting_url'), brief, ...slides, answer_within_ms: JOIN_ANSWER_MS - 5_000 },
+        JOIN_ANSWER_MS,
+      )
+      signal.removeEventListener('abort', cancel)
+      if (!r) cancel()
       if (r?.type !== 'ack') return text(`${NAME} could not join. ${unavailable()}`)
       if (!r.ok) return text(`${NAME} could not join: ${r.note}`)
       // A new meeting: the last one's end no longer applies to the assistant started for this one.

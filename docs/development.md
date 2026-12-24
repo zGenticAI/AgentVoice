@@ -38,6 +38,8 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/pipeline/playback.ts` | How much of each line the page had played when Alex was cut off, through pauses and drops (what a page that came back says it never got), so the transcript keeps only what was heard |
 | `src/pipeline/deepgram.ts`, `tts.ts` | Deepgram Flux and ElevenLabs streaming clients. The Flux stream opens again by itself when Deepgram drops it, and says when it can't hear. With `trackAudio` (the speaker probe only) it keeps when each piece of audio came in, for three minutes, so `audioTime()` can say when a word's audio arrived |
 | `src/live-fetch.ts` | The `fetch` for Claude's answers and ElevenLabs' voice, which keeps connections open between questions (`test/live-fetch.test.ts`) |
+| `src/pipeline/tts-dialogue.ts` | Eleven v4 Turbo's voice (`VOICE_MODEL=v4-turbo`), over ElevenLabs' Text to Dialogue websocket: a connection for each line, and one kept ready for the next |
+| `src/default-voices.ts` | ElevenLabs' Default voices, which expire at the end of 2026, for the warning in `npm run check` and the log |
 | `src/pipeline/line-cache.ts` | Alex's fixed lines, made once per voice and kept in `data/tts-cache`, sent as fast as it speaks them |
 | `src/brain/brain.ts` | Claude call for spoken answers and the hand-off to your session |
 | `src/identity.ts` | The assistant's name, its spellings and mishearings, its participant-list name, and the owner and company, from `.env`; Alex's own lists |
@@ -49,6 +51,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/brain/mode.ts` | "Alex, stay quiet", "Alex, answer in the chat" and "Alex, you can talk again": when a line asks for one of them (`test/mode.test.ts`; in a meeting, `test/mode-session.test.ts`) |
 | `src/brain/hand.ts` | The words of the raised hand (`RAISE_HAND`): a question put to the room, "I'm not sure", "Go ahead, Alex", and the subject it may show (`test/raise-hand.test.ts`) |
 | `src/brain/courtesy.ts` | A line that is only a hello or a goodbye to the assistant, in any of the languages (`test/human-touches.test.ts`) |
+| `src/brain/expressions.ts` | The eight expressions its voice can act out with v4 Turbo, such as a chuckle: the rule Claude gets, and taking them off the words (`test/expressions.test.ts`) |
 | `src/brain/humour.ts` | When it may answer a joke with one: "Alex, no jokes", "Humour: off" in a brief, how many and how far apart, and what a light line may be (`test/human-touches.test.ts`) |
 | `src/brain/spoken.ts` | An answer as it can be said: no markdown, links, emoji or stage directions (`test/human-touches.test.ts`) |
 | `src/brain/text.ts` | The leave and cancel rules: when a line asks Alex to leave (strict, since leaving deletes the meeting's record) or to stop talking ("never mind") |

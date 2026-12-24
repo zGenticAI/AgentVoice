@@ -14,6 +14,7 @@ import { ROOT, cap, retiredSettings } from '../src/config.ts'
 import { ensureLocalToken, localTokenPath, prepareDataDir, readLocalToken } from '../src/local-token.ts'
 import { MeetingSession, PAGE_CLOSE, PAGE_ERRORS, type SessionOptions } from '../src/pipeline/session.ts'
 import { RecallError } from '../src/recall.ts'
+import type { JoinPatience } from '../src/recall.ts'
 import { PENDING_BOTS_FILE, type ServiceConfig, type ServiceSession, createServers, stopper } from '../src/server.ts'
 
 const PAGE_TOKEN = 'p'.repeat(48)
@@ -111,7 +112,7 @@ class FakeSession implements ServiceSession {
 
 /** What a test makes Recall do: by default it creates bot-1, bot-2, ... and every leave_call works. */
 interface Fakes {
-  createBot?: (n: number) => Promise<{ id: string }>
+  createBot?: (n: number, patience?: JoinPatience) => Promise<{ id: string }>
   leaveCall?: (botId: string) => Promise<void>
   /** Throws instead of starting the meeting's session, as a missing key or an unwritable data folder does. */
   startSessionFails?: Error
@@ -139,9 +140,9 @@ async function start(t: Ctx, overrides: Partial<ServiceConfig> = {}, fakes: Fake
       ...overrides,
     },
     {
-      createBot: async plan => {
+      createBot: async (plan, patience) => {
         bots.push(plan)
-        return fakes.createBot ? fakes.createBot(bots.length) : { id: `bot-${bots.length}` }
+        return fakes.createBot ? fakes.createBot(bots.length, patience) : { id: `bot-${bots.length}` }
       },
       leaveCall: async botId => {
         left.push(botId)
@@ -1266,6 +1267,86 @@ test('stop() asks every bot not yet out of its call to leave, one Recall is stil
   assert.equal(s.bots.length, 3, 'no bot started once it was stopping')
   assert.equal((await botPage(s.publicPort, s.keyOf(1))).outcome, 503, 'no page let in either')
   assert.equal(fs.existsSync(path.join(s.dataDir, PENDING_BOTS_FILE)), false, 'all out, so nothing is left to ask at the next start')
+})
+
+test('a join that waits for a bot asks no more once the service stops, or whoever asked has gone; an older channel gets its answer in time', async t => {
+  const patience: JoinPatience[] = []
+  const s = await start(t, {}, {
+    // Recall has none free: it waits, as createBot does, until it is told to stop.
+    createBot: (_n, given = {}) => {
+      patience.push(given)
+      return new Promise((_resolve, reject) => given.signal!.addEventListener('abort', () => reject(new Error('no bot free'))))
+    },
+  })
+  // Ctrl-C in npm run join.
+  const given = http.request({ socketPath: s.control, method: 'POST', path: '/api/join', headers: { 'content-type': 'application/json', ...s.auth } })
+  given.on('error', () => {})
+  given.end(JSON.stringify({ meetingUrl: ZOOM }))
+  await until(() => patience.length === 1)
+  assert.equal(patience[0].waitMs, undefined, 'the command waits as long as it takes')
+  given.destroy()
+  await until(() => patience[0].signal!.aborted)
+  assert.ok(patience[0].signal!.aborted)
+  // From a session, whose channel says how long it waits, and one that doesn't.
+  const link = await bridgeLink(s.control, s.auth)
+  assert.equal(link.outcome, 'open')
+  t.after(() => link.ws.terminate())
+  link.ws.send(JSON.stringify({ type: 'join_meeting', request_id: 'r1', meeting_url: ZOOM, answer_within_ms: 145_000 }))
+  link.ws.send(JSON.stringify({ type: 'join_meeting', request_id: 'r2', meeting_url: ZOOM }))
+  await until(() => patience.length === 3)
+  assert.deepEqual(patience.slice(1).map(p => p.waitMs), [120_000, 5_000])
+  // The session's call cancelled (Esc): that join only.
+  link.ws.send(JSON.stringify({ type: 'cancel_join', request_id: 'r1' }))
+  await until(() => patience[1].signal!.aborted)
+  assert.ok(patience[1].signal!.aborted)
+  assert.ok(!patience[2].signal!.aborted)
+  // The session gone.
+  const other = await bridgeLink(s.control, s.auth)
+  other.ws.send(JSON.stringify({ type: 'join_meeting', request_id: 'r3', meeting_url: ZOOM, answer_within_ms: 145_000 }))
+  await until(() => patience.length === 4)
+  other.ws.close()
+  await until(() => patience[3].signal!.aborted)
+  assert.ok(patience[3].signal!.aborted)
+  assert.ok(!patience[2].signal!.aborted)
+  const answered: string[] = []
+  link.ws.on('message', data => {
+    const msg = JSON.parse(String(data))
+    if (msg.type === 'ack') answered.push(msg.note)
+  })
+  const at = Date.now()
+  await s.service.stop()
+  assert.ok(Date.now() - at < 1_000, 'the stop does not wait for a bot either')
+  await until(() => answered.length === 1)
+  assert.match(answered[0], /The voice service is stopping/)
+})
+
+test('a bot that Recall creates after whoever asked for it has gone is asked to leave, and takes no place', async t => {
+  let created = (_bot: { id: string }) => {}
+  const s = await start(t, { maxMeetings: 1 }, { createBot: () => new Promise(resolve => (created = resolve)) })
+  const given = http.request({ socketPath: s.control, method: 'POST', path: '/api/join', headers: { 'content-type': 'application/json', ...s.auth } })
+  given.on('error', () => {})
+  given.end(JSON.stringify({ meetingUrl: ZOOM }))
+  await until(() => s.bots.length === 1)
+  given.destroy()
+  await wait(50)
+  created({ id: 'bot-late' })
+  await until(() => s.left.includes('bot-late'))
+  assert.ok(s.left.includes('bot-late'))
+  const link = await bridgeLink(s.control, s.auth)
+  t.after(() => link.ws.terminate())
+  link.ws.send(JSON.stringify({ type: 'join_meeting', request_id: 'r1', meeting_url: ZOOM }))
+  await until(() => s.bots.length === 2)
+  link.ws.send(JSON.stringify({ type: 'cancel_join', request_id: 'r1' }))
+  await wait(50)
+  created({ id: 'bot-cancelled' })
+  await until(() => s.left.includes('bot-cancelled'))
+  assert.ok(s.left.includes('bot-cancelled'))
+  // One that somebody still waits for stays.
+  const joined = joinRequest(s.control, s.auth)
+  await until(() => s.bots.length === 3)
+  created({ id: 'bot-kept' })
+  assert.equal((await joined).status, 200)
+  assert.ok(!s.left.includes('bot-kept'))
 })
 
 test('bots are kept in pending-bots.json until they are out of their calls, and a service restarted after a crash asks them to leave', async t => {
