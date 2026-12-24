@@ -164,7 +164,7 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 // What the meeting hears and the model is told, with these settings: read them before a meeting does.
 if (!owned.errors.length && !named.errors.length) {
   const chat = config.chatQuestions
-  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, chat }).split('\n')
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0 }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
   console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.

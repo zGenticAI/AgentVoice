@@ -37,6 +37,8 @@ export type Outcome =
   | 'refused'
   | 'handed'
   | 'session_answered'
+  | 'stepped_back'
+  | 'in_chat'
   | 'no_session_answer'
   | 'no_taker'
   | 'cut_off'
@@ -108,6 +110,13 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
   refused: () => `${NAME} declined it, and left it for ${OWNER}.`,
   handed: () => `${HANDED}, and is waiting for its answer.`,
   session_answered: () => `${HANDED}, and said its answer.`,
+  stepped_back: () =>
+    `${HANDED}. By the time the answer came, someone in the meeting had answered it, or it was no longer wanted, so ${NAME} said nothing. ` +
+    `The answer is kept, so asking again gets it at once.`,
+  in_chat: v =>
+    v.handed
+      ? `${HANDED}. The meeting had moved on by the time the answer came, so ${NAME} posted it in the meeting chat instead of saying it.`
+      : `${NAME} answered it in the meeting chat.`,
   no_session_answer: () => `${HANDED}, but no answer came in time (or no session was linked), so ${NAME} said it couldn't reach ${OWNER}'s notes.`,
   no_taker: () =>
     `${HANDED}, but no session could take it: ${OWNER}'s session can't be sent questions without its meeting-assistant running, and none was ` +

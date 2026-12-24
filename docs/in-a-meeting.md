@@ -30,6 +30,15 @@ To stop Alex without making it leave, say "Alex, never mind" (or "Alex, stop", "
 
 Removing Alex from the meeting (from the participant list, or from the waiting room) counts the same as "Alex, please leave": once Recall says the host removed the bot, the transcript and any minutes of the meeting are deleted and no minutes are written. See "How it ended" under [Minutes](minutes-and-data.md#minutes).
 
+## When the meeting has moved on
+
+A question handed to your coding session can take half a minute, and people go on talking. When the answer comes, Alex waits until nobody is talking. If people have said more than "okay, thanks" meanwhile, Claude reads what they said before Alex speaks:
+- **still wanted**, or what they said was a guess, wrong or incomplete: Alex says it;
+- **on to something else**, or someone has answered it and yours adds something: Alex posts it in the meeting chat, with the question, instead of talking over them;
+- **someone gave the same answer**, or it is no longer needed: Alex says nothing.
+
+When it isn't clear, or Claude takes more than 2.5 seconds to say, Alex says the answer. The answer is kept in every case, so asking again gets it at once. A room that has waited in silence gets the answer straight away, as before. "Still checking. One moment." is left out too once people have talked on. An answer in the chat is in the transcript and the minutes, marked "(in chat)", and `why_not_answered` says when Alex posted an answer or kept it to itself. This has not been tried in a real meeting yet.
+
 ## Questions typed in the chat
 
 Off unless you turn it on: `CHAT_QUESTIONS=1` in `.env`, then restart the service. Someone can then ask without interrupting: "Alex, what's the timeline?" or "@Alex timeline please" in the meeting chat, and Alex answers in the chat, not aloud. It has not been tried in a real meeting yet, so try it in one you host first.
@@ -106,7 +115,7 @@ The service's log has one line for each question, once Alex has dealt with it:
 - **the turn ended ... after its last word** is how long Deepgram took to decide that. "turn ended by timeout" means it never became sure, and waited out its limit (5 seconds of silence).
 - **Claude** is the time to the first whole sentence, which is when Alex can start to speak. **voice** is ElevenLabs's time for the first of it.
 - **waited for someone talking** and **waited for the consent line** are Alex holding back on purpose.
-- **the owner's session answered at ...** is on a question handed to your coding session, usually the slowest kind. What the brief already says never goes there, so a fuller brief is the best cure.
+- **the owner's session answered at ...** is on a question handed to your coding session, usually the slowest kind. "whether it was still wanted took ..." after it means that people had talked on meanwhile, so Claude read what they said first ([When the meeting has moved on](#when-the-meeting-has-moved-on)). What the brief already says never goes there, so a fuller brief is the best cure.
 - **prompt cache miss** means Claude read the rules, the brief and any slides afresh. That is normal for the first question of a meeting, after an hour with none, and after the brief changes. On most lines, it means something is wrong.
 - A `[tts]` line ending in "trying once more" just before it means ElevenLabs failed or was too slow, and the voice was asked for again. That time is counted in **voice**.
 

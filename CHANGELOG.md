@@ -2,6 +2,16 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
+## Unreleased
+
+### New
+
+- Alex steps back when the moment has passed. When your session's answer comes and people have talked on meanwhile, Claude reads what they said first. Alex then says the answer, posts it in the meeting chat with its question if they are on to something else, or lets it go if someone has given the same answer ([When the meeting has moved on](docs/in-a-meeting.md#when-the-meeting-has-moved-on)). "Still checking" is no longer said to a room that has moved on.
+
+### Fixed
+
+- After "Let me check that", your session's answer could start while someone was talking. Alex now waits for them to finish.
+
 ## 0.5.0
 
 A security release: the fixes for a scan of the whole project (12 medium findings and 41 low ones, none high). Read "What you need to do" first when you upgrade. It has been tested with stand-ins for the services, not in a real meeting: try one you host first.

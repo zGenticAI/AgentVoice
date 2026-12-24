@@ -599,7 +599,8 @@ const REPLY_ACK_MS = 3000
  */
 function replyText(r: ToSession | null): string {
   if (r?.type !== 'ack') return `Sent to ${NAME}.`
-  if (r.ok) return `${NAME} will say it now.`
+  // It goes by what the meeting has said meanwhile (whereTo in src/pipeline/session.ts), after this is sent.
+  if (r.ok) return `${NAME} has it and says it next, unless the meeting has moved on: then ${NAME} posts it in the chat, or says nothing if someone has answered already.`
   if (!r.late) return `${NAME} will not say it: ${r.note ?? 'it is not waiting for that answer'}. If it may come up again, add it with add_to_brief.`
   // Only after a timeout did the meeting hear that Alex couldn't reach the owner's notes. A voice service older
   // than the reason sends none, and only timed out.

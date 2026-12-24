@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { BriefAdditions, quotedQuestion } from '../brain/additions.ts'
-import type { Brain, BrainEvent } from '../brain/brain.ts'
+import type { Brain, BrainEvent, Wanted } from '../brain/brain.ts'
 import { type Attention, attention, endsOnQuestion, followOn, goesOn, isFillerOnly, wordsThatCount } from '../brain/attention.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import type { GaveUp, LineVerdict, SessionAnswer, SessionBridge, ToSession } from '../bridge.ts'
@@ -41,7 +41,8 @@ export interface SessionOptions {
 }
 
 export interface SessionDeps {
-  brain: Brain
+  /** Without stillWanted (a test's fake), an answer that took a while is always said. */
+  brain: Pick<Brain, 'respond'> & Partial<Pick<Brain, 'stillWanted'>>
   bridge: SessionBridge
   brief: () => string
   speak?: typeof synthesize
@@ -143,6 +144,11 @@ const CALLED_WINDOW_MS = 10_000
 // When the owner's session takes longer than this to answer, Alex says it is still checking, so the meeting
 // doesn't think it forgot the question.
 const PROGRESS_AFTER_MS = 15_000
+// This many words that count (wordsThatCount), said by people to each other while the owner's session works on a question,
+// and the meeting may no longer want its answer aloud: Alex looks at what was said before it speaks (see whereTo).
+const TALKED_ON_WORDS = 2
+// How much of that talk it looks at: the latest lines.
+const TALKED_ON_LINES = 30
 // When Claude has not given a first sentence by then, Alex says "One moment.", so the meeting knows it heard. Usually it
 // takes one or two seconds; a request that is made again (REPLY_STARTS_MS in src/brain/brain.ts) takes over ten.
 const SLOW_AFTER_MS = 4000
@@ -295,6 +301,8 @@ interface OpenQuestion {
   sound: { from: number; to: number } | null
   /** Alex has said that it needs a moment: that is no part of the answer, so sound leaves it out. */
   slow?: boolean
+  /** What people have said to each other since the owner's session was asked (see whereTo). */
+  since?: string[]
   timer: AnswerTimer
 }
 
@@ -954,13 +962,30 @@ export class MeetingSession {
     if (this.typing === typing) this.typing = null
   }
 
-  private async postTyped(text: string): Promise<void> {
-    if (!text) return
+  /** Posts what Alex answers in the chat, and adds it to the transcript. Resolves with whether it was posted; never throws. */
+  private async postTyped(text: string): Promise<boolean> {
+    if (!text) return false
     try {
-      if (await this.postChat(text)) this.transcript.add(`${identity.name} ${IN_CHAT}`, text.replace(/\s+/g, ' '), 'agent')
+      if (!(await this.postChat(text))) return false
+      this.transcript.add(`${identity.name} ${IN_CHAT}`, text.replace(/\s+/g, ' '), 'agent')
+      return true
     } catch (err) {
       console.error('[chat]', (err as Error).message)
+      return false
     }
+  }
+
+  /**
+   * Posts an answer that is not said aloud, with the question it answers, since the meeting is on to something else.
+   * Resolves with whether it was posted.
+   */
+  private async postAnswer(question: string, answer: SessionAnswer): Promise<boolean> {
+    const parts = [`Re: ${question}\n${answer.spoken.trim()}`, answer.detail?.trim() ?? ''].filter(Boolean)
+    const whole = parts.join('\n\n')
+    if (whole.length <= MAX_CHAT_POST) return this.postTyped(whole)
+    const posted = await this.postTyped(parts[0])
+    for (const part of posted ? parts.slice(1) : []) await this.postTyped(part)
+    return posted
   }
 
   /** The answer to a typed question: what Claude says, then what the owner's session does, if Claude asks it. */
@@ -1236,6 +1261,7 @@ export class MeetingSession {
     // Not for Alex: with its verdict.
     if (!addressed) {
       const left = verdict(filler ? 'filler' : how)
+      if (!filler && this.withSession()) this.question!.since?.push(text)
       if (!filler) this.untaken = { text, how, at: this.clock(), verdict: left }
       return
     }
@@ -1283,6 +1309,7 @@ export class MeetingSession {
       this.lastSaid = ''
       this.turnVerdicts.set(signal, heard)
       question.signal = signal
+      question.since = []
       this.question = question
       question.timer.mark('started')
       let failed: { err: unknown } | null = null
@@ -1539,7 +1566,7 @@ export class MeetingSession {
         if (gaveUp !== 'no_taker') {
           await this.sayChecking(CHECKING_LINES[this.handoffs++ % CHECKING_LINES.length], signal, 'checking')
         }
-        const answer = await this.waitForAnswer(asking, signal)
+        const answer = await this.waitForAnswer(asking, question, signal)
         if (answer) timer.mark('session')
         // An answer that came before the turn stopped (it was cut off while saying "still checking", say) is
         // kept here, though it is not said. One that comes after never reaches here: the bridge gave the
@@ -1550,6 +1577,23 @@ export class MeetingSession {
           heard.outcome = gaveUp === 'no_taker' ? 'no_taker' : 'no_session_answer'
           await this.say(SESSION_OFFLINE_LINE, signal)
           continue
+        }
+        // The meeting didn't wait in silence: it may have the answer by now, or be on to something else. Nobody is
+        // talked over with what nobody waits for.
+        const where = await this.whereTo(question, event.question, answer, signal)
+        if (signal.aborted) return
+        if (where !== 'aloud') {
+          this.lastSaid = ''
+          if (where === 'nowhere') {
+            heard.outcome = 'stepped_back'
+            continue
+          }
+          if (await this.postAnswer(event.question, answer)) {
+            heard.outcome = 'in_chat'
+            continue
+          }
+          // It could not be posted, so it is said after all.
+          if (signal.aborted) return
         }
         heard.outcome = 'session_answered'
         // The detail goes to the chat as Alex starts saying the answer, and the turn doesn't wait for Recall
@@ -1835,7 +1879,8 @@ export class MeetingSession {
     const now = this.clock()
     this.talk = { from: now, question, soon: question !== null && now - question.at <= FOLLOW_ON_MS, cut: false }
     if (!this.watching && !this.audible()) {
-      if (!this.silent()) return
+      // Nor does the answer of the owner's session start over them, though the meeting has heard "let me check".
+      if (!this.silent() && !this.withSession()) return
       const held = this.holdVoice()
       if (wordsThatCount(text, true) > 0) return
       held.timer ??= setTimeout(() => {
@@ -1944,6 +1989,36 @@ export class MeetingSession {
     this.alexStopped()
   }
 
+  /** Whether people have talked on while the owner's session works on the question: more than "okay, thanks". */
+  private talkedOn(question: OpenQuestion): boolean {
+    let words = 0
+    for (const line of question.since ?? []) words += wordsThatCount(line)
+    return words >= TALKED_ON_WORDS
+  }
+
+  /**
+   * Where the owner's session's answer goes, once nobody is talking: aloud, as long as the meeting has waited for it. If
+   * people have talked on meanwhile, Claude reads what they said (Brain.stillWanted): someone may have answered it (nowhere), or the
+   * meeting may be on to something else (chat). Looked at once more when they say something while Claude reads.
+   */
+  private async whereTo(question: OpenQuestion, asked: string, answer: SessionAnswer, signal: AbortSignal): Promise<Wanted> {
+    for (let seen = 0, looks = 0; looks < 2; looks++) {
+      while (this.voiceHeld && !signal.aborted) await this.voiceFree(signal)
+      const since = question.since ?? []
+      if (signal.aborted || since.length === seen || !this.talkedOn(question)) return 'aloud'
+      seen = since.length
+      const wanted = await this.deps.brain.stillWanted?.({
+        question: asked,
+        answer: [answer.spoken, answer.detail].filter(Boolean).join('\n'),
+        since: since.slice(-TALKED_ON_LINES),
+        signal,
+      })
+      question.timer.mark('looked')
+      if (wanted && wanted !== 'aloud') return wanted
+    }
+    return 'aloud'
+  }
+
   /** Waits until the promise settles, or ms have passed, whichever is first. */
   private async settledWithin(promise: Promise<unknown>, ms: number): Promise<void> {
     let timer: NodeJS.Timeout | undefined
@@ -1953,11 +2028,12 @@ export class MeetingSession {
 
   /**
    * Waits for the owner's session to answer. If that takes longer than progressAfterMs, Alex says once that
-   * it is still checking, then keeps waiting. Once the turn has stopped (Alex was told never mind, asked
+   * it is still checking, then keeps waiting: once whoever is talking has finished, and not when people have talked on
+   * meanwhile, since nobody sits waiting then. Once the turn has stopped (Alex was told never mind, asked
    * something else, or asked to leave) it says nothing more, and the bridge, which has the turn's signal,
    * resolves at once with no answer.
    */
-  private async waitForAnswer(asking: Promise<SessionAnswer | null>, signal: AbortSignal): Promise<SessionAnswer | null> {
+  private async waitForAnswer(asking: Promise<SessionAnswer | null>, question: OpenQuestion, signal: AbortSignal): Promise<SessionAnswer | null> {
     if (signal.aborted) return asking
     let timer: NodeJS.Timeout | undefined
     const slow = new Promise<'slow'>(resolve => {
@@ -1968,7 +2044,10 @@ export class MeetingSession {
     try {
       const first = await Promise.race([asking, slow])
       if (first !== 'slow') return first
-      if (!signal.aborted) {
+      let answered = false
+      const settled = asking.then(() => (answered = true), () => (answered = true))
+      while (this.voiceHeld && !signal.aborted && !answered) await Promise.race([settled, this.voiceFree(signal)])
+      if (!signal.aborted && !answered && !this.talkedOn(question)) {
         await this.sayChecking(PROGRESS_LINE, signal, 'progress')
       }
       return await asking
@@ -2206,7 +2285,7 @@ export class MeetingSession {
         ...(this.transcript.lines.some(l => l.role === 'participant' && l.speaker !== PARTICIPANT_LABEL && l.speaker !== `${PARTICIPANT_LABEL} ${IN_CHAT}`) ? { named: true } : {}),
         brief: this.deps.brief(),
         questions: [...this.questions, ...this.typed],
-        ...(this.typed.length ? { chat: true } : {}),
+        ...(this.transcript.lines.some(l => l.speaker.endsWith(IN_CHAT)) ? { chat: true } : {}),
         platform: this.opts.platform,
         startedAt: this.startedAt,
         endedAt: new Date(),
