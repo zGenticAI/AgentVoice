@@ -44,6 +44,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/name-check.ts`, `src/name-corpus.ts` | Whether the names work (checked at start-up), and how a name does on the sample meeting lines (`npm run check-name`) |
 | `src/cli/check.ts` | `npm run check`: the names, your settings and profile, the Recall region and the bot page, the consent line and chat notice (with slides too) and the start of the rules, the speaker probe and the platforms presenting is on for, and a tiny real request to each service |
 | `src/brain/attention.ts` | Whether a line is for Alex: spoken to by name, with a question or a request, or only talked about; and which words are only backchannels |
+| `src/brain/mode.ts` | "Alex, stay quiet", "Alex, answer in the chat" and "Alex, you can talk again": when a line asks for one of them (`test/mode.test.ts`; in a meeting, `test/mode-session.test.ts`) |
 | `src/brain/text.ts` | The leave and cancel rules: when a line asks Alex to leave (strict, since leaving deletes the meeting's record) or to stop talking ("never mind") |
 | `src/brain/additions.ts` | What your session adds to the brief during a meeting (`add_to_brief`, and its answers), in memory |
 | `src/cli/slides.ts`, `src/cli/slides-args.ts`, `src/slides/actions.ts` | `npm run slides`: `prepare`, `check`, `list` and `delete`, and the arguments they take ([Presenting slides](presenting.md)). None needs a key or the network (`test/import-graph.test.ts` checks it reaches no network code) |

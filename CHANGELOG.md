@@ -7,6 +7,12 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 ### New
 
 - Alex steps back when the moment has passed. When your session's answer comes and people have talked on meanwhile, Claude reads what they said first. Alex then says the answer, posts it in the meeting chat with its question if they are on to something else, or lets it go if someone has given the same answer ([When the meeting has moved on](docs/in-a-meeting.md#when-the-meeting-has-moved-on)). "Still checking" is no longer said to a room that has moved on.
+- "Alex, stay quiet" and "Alex, answer in the chat": anyone can say either, and "Alex, you can talk again" undoes it. Alex confirms in the chat, and its camera shows which one holds. They work in all six languages, and typed in the chat with `CHAT_QUESTIONS` on ([Quiet, or in the chat](docs/in-a-meeting.md#quiet-or-in-the-chat)). The chat notice now also says how to keep Alex quiet.
+
+### What you need to do
+
+- **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'` and `'answering in the chat'`, or the page shows those words as they are.
+- **Meetings in another language:** the chat notice, two chat messages and one spoken line are new. Have someone who speaks the language read them: `npm run check` prints them.
 
 ### Fixed
 

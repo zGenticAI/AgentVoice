@@ -16,7 +16,7 @@ import { agentvoiceCommand } from '../setup/node-path.ts'
 import { cloneFileWarnings } from '../local-token.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
-import { JOIN_LINE, SLIDES_LINES, joinChatMessage } from '../consent.ts'
+import { BACK_LINE, IN_CHAT_POST, JOIN_LINE, QUIET_POST, SLIDES_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
@@ -215,7 +215,10 @@ console.log(
 )
 // The language of the meetings: English unless MEETING_LANGUAGE names another.
 console.log(`  Meeting language: ${PACK ? `${PACK.english}, and English` : 'English'} (MEETING_LANGUAGE)`)
-if (PACK) console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line and the chat notice above before you use them.`)
+if (PACK) {
+  console.log(`  Asked to stay quiet, to answer in the chat, and to talk again: ${[QUIET_POST, IN_CHAT_POST, BACK_LINE].join(' | ')}`)
+  console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line, the chat notice and these lines before you use them.`)
+}
 // Questions typed in the meeting chat: off unless CHAT_QUESTIONS is on.
 console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered there' : 'not read'} (CHAT_QUESTIONS)`)
 // Presenting slides: off on each platform until the screen-share test has passed there and SLIDES_PLATFORMS lists it.

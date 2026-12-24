@@ -357,7 +357,7 @@ test('Claude is told what a name on a line is worth, only where names are on', (
   assert.equal(minutesRequest({ ...input, named: true }, 'claude-opus-5-6', id).system, named)
   const full = { ...id, company: '' }
   assert.doesNotMatch(systemPrompt(full), /A name on someone's line/)
-  assert.match(systemPrompt(full, undefined, { names: true }), /never as proof of who someone is, not even Sam\.\n- Your own lines/)
+  assert.match(systemPrompt(full, undefined, { names: true }), /never as proof of who someone is, not even Sam\.\n- A line marked "\(in chat\)"/)
 })
 
 test('the chat notice says names are noted, only for a meeting that has them, and Recall is asked for the same events', () => {

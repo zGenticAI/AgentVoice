@@ -40,6 +40,7 @@ src/brain/additions.ts
 src/brain/attention-local.ts
 src/brain/attention.ts
 src/brain/brain.ts
+src/brain/mode.ts
 src/brain/text.ts
 src/bridge.ts
 src/brief.ts

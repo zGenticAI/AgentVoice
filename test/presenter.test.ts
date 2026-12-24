@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { type BrainEvent, slideSection } from '../src/brain/brain.ts'
 import type { ToSession } from '../src/bridge.ts'
-import { JOIN_LINE, LEAVE_LINE, SLIDES_LINES } from '../src/consent.ts'
+import { BACK_LINE, IN_CHAT_POST, JOIN_LINE, QUIET_POST, LEAVE_LINE, SLIDES_LINES } from '../src/consent.ts'
 import { presentationLines, statusLine } from '../src/cli/slides-status.ts'
 import { SLIDES_LABEL } from '../src/identity.ts'
 import { MeetingSession, type SessionSlides } from '../src/pipeline/session.ts'
@@ -1990,4 +1990,46 @@ test('the minutes of a meeting whose slides were presented are told so; a deck n
   await until(() => idle.minutes.length === 1)
   assert.ok(!('presented' in idle.minutes[0]))
   idle.session.transcript.delete()
+})
+
+// --- "Alex, stay quiet" while presenting (src/brain/mode.ts) ----------------------------------------------------------
+
+test('"Alex, stay quiet" holds the slides without a word; the room can still move them; "carry on" makes it talk again', async () => {
+  const posts: string[] = []
+  const s = start({ chat: async text => void posts.push(text) })
+  await narrating(s)
+  await until(() => s.spoken.includes('This is the plan.'))
+  s.said('Alex, stay quiet for now.')
+  await until(() => posts.length === 1)
+  assert.equal(posts[0], QUIET_POST)
+  assert.equal(s.presenter.current, 'held')
+  const said = s.spoken.length
+  await wait(200)
+  s.said('Alex, go to slide 4.')
+  await wait(200)
+  assert.equal(s.spoken.length, said, 'the slide changes without a word')
+  assert.equal(s.session.whyNotAnswered(1).lines![0].did, 'slide_command')
+  s.said('Alex, carry on.')
+  await until(() => s.spoken.length > said + 1, 'the narration again')
+  assert.ok(!s.spoken.includes(BACK_LINE), 'the slides are its answer')
+  assert.equal(posts.length, 1)
+  s.said('Alex, what is the price?')
+  await until(() => s.answered.length === 1, 'an answer: it is no longer quiet')
+  done(s)
+})
+
+test('answers in the chat while presenting: the question is answered there, and the slides go on aloud', async () => {
+  const posts: string[] = []
+  const s = start({ chat: async text => void posts.push(text), answers: [[{ kind: 'say', text: 'Twelve dollars.' }]] })
+  await until(() => s.session.consentDone)
+  s.said('Alex, answer in the chat.')
+  await narrating(s)
+  await until(() => s.spoken.includes('This is the plan.'))
+  s.said('Alex, what is the price?')
+  await until(() => posts.length === 2)
+  assert.deepEqual(posts, [IN_CHAT_POST, 'Twelve dollars.'])
+  await until(() => s.presenter.current === 'qa', 'the end of the deck', 5000)
+  assert.ok(!s.spoken.includes('Twelve dollars.'))
+  assert.ok(s.spoken.includes('Business is twenty-nine.'))
+  done(s)
 })

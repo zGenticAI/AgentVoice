@@ -47,6 +47,10 @@ export interface AddressWords {
   backchannels: readonly string[]
   /** "Never mind", "stop", as all that is said to it. */
   cancels: readonly string[]
+  /** "Stay quiet", "answer in the chat" and "you can talk again", as src/brain/mode.ts reads them: until the next of them. */
+  quiet: readonly string[]
+  inChat: readonly string[]
+  aloud: readonly string[]
   /** What may follow a request to leave or to stop: "now", "please". */
   tails: readonly string[]
   /** The request to leave, in the forms that can only be said to someone, as patterns. */
@@ -70,6 +74,9 @@ export interface LanguagePack {
   timeLimit(minutes: number): string
   /** The words that make it leave, as the consent line teaches them. */
   leavePhrase(name: string): string
+  /** The words that keep it quiet, and those that let it answer aloud again, as it teaches them (src/brain/mode.ts). */
+  quietPhrase(name: string): string
+  aloudPhrase(name: string): string
   /** A question to it, and talk about it: what name-check tries a name on. */
   samples: { question(name: string): string; mention(name: string): string }
   /** What its camera shows (public/agent.html), by the English there. name and owner are the page's own placeholders. */
@@ -81,10 +88,11 @@ export interface LanguagePack {
 export const PAGE_PHRASES = [
   "{{owner}}'s AI assistant</p>", 'Transcribing to answer questions<', 'Connecting…<', `'Listening. Say "' + name + '" to ask a question.'`, "'Listening.'",
   "'Thinking…'", "'Go ahead, I\\'m listening.'", "'Speaking…'", "'Reconnecting…'", "'Disconnected'",
+  `'Staying quiet. Say "' + name + ', you can talk again".'`, "'Answering in the chat.'",
 ] as const
 export type PagePhrase = (typeof PAGE_PHRASES)[number]
 
-const page = (w: { role: string; live: string; connecting: string; listening: string; say: string; thinking: string; ahead: string; speaking: string; reconnecting: string; gone: string }): Record<PagePhrase, string> => ({
+const page = (w: { role: string; live: string; connecting: string; listening: string; say: string; thinking: string; ahead: string; speaking: string; reconnecting: string; gone: string; quiet: string; chat: string }): Record<PagePhrase, string> => ({
   "{{owner}}'s AI assistant</p>": `${w.role}</p>`,
   'Transcribing to answer questions<': `${w.live}<`,
   'Connecting…<': `${w.connecting}<`,
@@ -95,12 +103,16 @@ const page = (w: { role: string; live: string; connecting: string; listening: st
   "'Speaking…'": `'${w.speaking}'`,
   "'Reconnecting…'": `'${w.reconnecting}'`,
   "'Disconnected'": `'${w.gone}'`,
+  [`'Staying quiet. Say "' + name + ', you can talk again".'`]: `'${w.quiet.replace('NAME', `' + name + '`)}'`,
+  "'Answering in the chat.'": `'${w.chat}'`,
 }) as Record<PagePhrase, string>
 
 const es: LanguagePack = {
   code: 'es',
   english: 'Spanish',
   leavePhrase: name => `${name}, sal de la reunión`,
+  quietPhrase: name => `${name}, quédate en silencio`,
+  aloudPhrase: name => `${name}, puedes volver a hablar`,
   lines: ({ name, owner }) => ({
     join:
       `Hola, soy ${name}, asistente de IA de ${owner}. Estoy transcribiendo esta reunión para poder responder preguntas ` +
@@ -113,16 +125,20 @@ const es: LanguagePack = {
     refusal: `Lo siento, con eso no puedo ayudar. Se lo dejo a ${owner}.`,
     slow: 'Un momento.',
     failed: 'Lo siento, algo ha fallado. Pueden volver a preguntarme.',
+    back: 'De acuerdo. Vuelvo a responder en voz alta.',
+    quiet: `Me quedo en silencio. Para que vuelva a responder, digan "${es.aloudPhrase(name)}".`,
+    inChat: `A partir de ahora respondo en este chat. Para que vuelva a responder en voz alta, digan "${es.aloudPhrase(name)}".`,
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} se ha unido: es un asistente de IA. Transcribo esta reunión${o.names ? ', anotando quién dijo qué según los nombres que se ven aquí,' : ''}${o.chat ? ' y leo este chat' : ''} ` +
     `para responder preguntas cuando me llamen por mi nombre, y después le envío a ${owner} un resumen para que lo guarde. No guardo ninguna grabación de la ` +
-    `reunión, y borro mis transcripciones y resúmenes a los ${days} días. Para que me vaya, digan${o.chat ? ' o escriban' : ''} "${es.leavePhrase(name)}" o quítenme de la reunión.`,
+    `reunión, y borro mis transcripciones y resúmenes a los ${days} días. Para que me quede en silencio, digan "${es.quietPhrase(name)}". Para que me vaya, digan${o.chat ? ' o escriban' : ''} "${es.leavePhrase(name)}" o quítenme de la reunión.`,
   timeLimit: minutes => `He llegado al límite de tiempo de una reunión (${minutes} minutos), así que salgo ahora de la llamada.`,
   samples: { question: name => `${name}, ¿cuál es el calendario?`, mention: name => `Ayer le pregunté a ${name}.` },
   page: page({
     role: 'Asistente de IA de {{owner}}', live: 'Transcribe para responder preguntas', connecting: 'Conectando…', listening: 'Escuchando.', say: 'Di "NAME" para preguntar.',
     thinking: 'Pensando…', ahead: 'Adelante, escucho.', speaking: 'Hablando…', reconnecting: 'Reconectando…', gone: 'Sin conexión',
+    quiet: 'En silencio. Di "NAME, puedes volver a hablar".', chat: 'Responde en el chat.',
   }),
   words: {
     hey: ['oye', 'oiga', 'ey', 'a ver', 'perdona', 'disculpa', 'disculpe'],
@@ -142,6 +158,9 @@ const es: LanguagePack = {
     and: ['y', 'e', 'o'],
     backchannels: ['si', 'ya', 'vale', 'claro', 'exacto', 'exactamente', 'bueno', 'bien', 'muy bien', 'perfecto', 'genial', 'de acuerdo', 'entiendo', 'aja', 'eso es', 'por supuesto', 'ya veo', 'sigue', 'adelante', 'cierto', 'perdon'],
     cancels: ['olvidalo', 'olvidelo', 'olvida eso', 'no importa', 'da igual', 'dejalo', 'dejelo', 'para', 'pare', 'detente', 'basta', 'ya basta', 'callate', 'silencio', 'cancela', 'cancelalo', 'cancele', 'no hace falta', 'no es necesario', 'nada', 'es suficiente', 'ya esta'],
+    quiet: ['quedate en silencio', 'quedese en silencio', 'quedate callado', 'quedate callada', 'quedese callado', 'quedese callada', 'permanece en silencio', 'mantente en silencio', 'guarda silencio', 'guarde silencio', 'no hables mas', 'no hables por ahora', 'silenciate'],
+    inChat: ['responde en el chat', 'responda en el chat', 'contesta en el chat', 'conteste en el chat', 'responde por el chat', 'contesta por el chat', 'responde solo en el chat', 'escribe tus respuestas en el chat', 'usa el chat', 'puedes responder en el chat'],
+    aloud: ['puedes volver a hablar', 'puede volver a hablar', 'ya puedes hablar', 'ya puede hablar', 'puedes hablar', 'puede hablar', 'vuelve a hablar', 'habla otra vez', 'responde en voz alta', 'contesta en voz alta', 'puedes hablar de nuevo', 'puedes hablar otra vez'],
     tails: ['ya', 'ahora', 'ahora mismo', 'por favor', 'porfa', 'gracias'],
     meeting: '(?:reunion|llamada|videollamada|junta)',
     leave: [
@@ -164,6 +183,8 @@ const fr: LanguagePack = {
   english: 'French',
   // "Quittez", not "quitte", which without its comma is "Alex is leaving the meeting".
   leavePhrase: name => `${name}, quittez la réunion`,
+  quietPhrase: name => `${name}, restez silencieux`,
+  aloudPhrase: name => `${name}, vous pouvez reparler`,
   lines: ({ name, owner }) => ({
     join:
       `Bonjour, je suis ${name}, l'assistant IA ${deFr(owner)}. Je transcris cette réunion pour pouvoir répondre aux questions ` +
@@ -176,16 +197,20 @@ const fr: LanguagePack = {
     refusal: `Désolé, je ne peux pas aider sur ce point. Je laisse ${owner} y répondre.`,
     slow: 'Un instant.',
     failed: 'Désolé, il y a eu un problème. Vous pouvez me reposer la question.',
+    back: "D'accord. Je réponds de nouveau à voix haute.",
+    quiet: `Je reste silencieux. Pour que je réponde de nouveau, dites "${fr.aloudPhrase(name)}".`,
+    inChat: `Je réponds désormais dans ce chat. Pour que je réponde de nouveau à voix haute, dites "${fr.aloudPhrase(name)}".`,
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} a rejoint la réunion : c'est un assistant IA. Je transcris cette réunion${o.names ? ", en notant qui a dit quoi d'après les noms affichés ici," : ''}${o.chat ? ' et je lis ce chat' : ''} ` +
     `pour répondre aux questions quand on m'appelle par mon nom, puis j'envoie à ${owner} un résumé à conserver. Je ne garde aucun enregistrement de la ` +
-    `réunion, et je supprime mes transcriptions et résumés au bout de ${days} jours. Pour me faire partir, dites${o.chat ? ' ou écrivez' : ''} "${fr.leavePhrase(name)}" ou retirez-moi de la réunion.`,
+    `réunion, et je supprime mes transcriptions et résumés au bout de ${days} jours. Pour que je me taise, dites "${fr.quietPhrase(name)}". Pour me faire partir, dites${o.chat ? ' ou écrivez' : ''} "${fr.leavePhrase(name)}" ou retirez-moi de la réunion.`,
   timeLimit: minutes => `J'ai atteint la durée maximale d'une réunion (${minutes} minutes), alors je quitte l'appel maintenant.`,
   samples: { question: name => `${name}, quel est le calendrier ?`, mention: name => `J'ai demandé à ${name} hier.` },
   page: page({
     role: 'Assistant IA de {{owner}}', live: 'Transcription pour répondre aux questions', connecting: 'Connexion…', listening: 'À l’écoute.', say: 'Dites "NAME" pour poser une question.',
     thinking: 'Réflexion…', ahead: 'Allez-y, j’écoute.', speaking: 'Parle…', reconnecting: 'Reconnexion…', gone: 'Déconnecté',
+    quiet: 'En silence. Dites "NAME, vous pouvez reparler".', chat: 'Répond dans le chat.',
   }),
   words: {
     hey: ['he', 'hey', 'dis', 'dites', 'dis moi', 'excuse moi', 'excusez moi', 'pardon'],
@@ -205,6 +230,9 @@ const fr: LanguagePack = {
     and: ['et', 'ou'],
     backchannels: ['oui', 'ouais', 'ouaip', 'd accord', 'ok', 'bien', 'tres bien', 'bien sur', 'exact', 'exactement', 'tout a fait', 'parfait', 'super', 'je vois', 'ah oui', 'ca marche', 'vas y', 'allez y', 'continue', 'continuez', 'absolument', 'pardon', 'desole', 'c est vrai', 'c est ca', 'voila'],
     cancels: ['laisse tomber', 'laissez tomber', 'oublie', 'oubliez', 'oublie ca', 'oubliez ca', 'peu importe', 'c est bon', 'arrete', 'arretez', 'arrete toi', 'stop', 'ca suffit', 'annule', 'annulez', 'tais toi', 'taisez vous', 'silence', 'pas la peine', 'ce n est pas grave', 'c est pas grave', 'ce n est pas la peine', 'rien', 'non merci'],
+    quiet: ['restez silencieux', 'reste silencieux', 'restez silencieuse', 'reste silencieuse', 'restez muet', 'reste muet', 'reste en silence', 'restez en silence', 'garde le silence', 'gardez le silence', 'ne parle plus', 'ne parlez plus', 'ne dis plus rien', 'ne dites plus rien', 'mets toi en sourdine', 'mettez vous en sourdine'],
+    inChat: ['reponds dans le chat', 'repondez dans le chat', 'reponds dans la conversation', 'repondez dans la conversation', 'reponds sur le chat', 'repondez sur le chat', 'reponds par chat', 'repondez par chat', 'reponds uniquement dans le chat', 'repondez uniquement dans le chat', 'utilise le chat', 'utilisez le chat', 'tu peux repondre dans le chat', 'vous pouvez repondre dans le chat', 'peux tu repondre dans le chat', 'pouvez vous repondre dans le chat'],
+    aloud: ['vous pouvez reparler', 'tu peux reparler', 'vous pouvez parler', 'tu peux parler', 'vous pouvez parler de nouveau', 'tu peux parler de nouveau', 'vous pouvez parler a nouveau', 'tu peux parler a nouveau', 'tu peux de nouveau parler', 'vous pouvez de nouveau parler', 'reponds a voix haute', 'repondez a voix haute', 'reparle', 'reparlez'],
     tails: ['maintenant', 'tout de suite', 's il te plait', 's il vous plait', 'stp', 'svp', 'merci'],
     meeting: '(?:(?:la|cette) (?:reunion|visio|visioconference|conference)|(?:l|cet) appel|le (?:call|meeting))',
     leave: [
@@ -221,6 +249,8 @@ const de: LanguagePack = {
   code: 'de',
   english: 'German',
   leavePhrase: name => `${name}, bitte verlass das Meeting`,
+  quietPhrase: name => `${name}, bitte bleib still`,
+  aloudPhrase: name => `${name}, du darfst wieder sprechen`,
   lines: ({ name, owner }) => ({
     join:
       `Hallo, ich bin ${name}, der KI-Assistent von ${owner}. Ich transkribiere dieses Meeting, damit ich Fragen beantworten kann, ` +
@@ -233,16 +263,20 @@ const de: LanguagePack = {
     refusal: `Tut mir leid, dabei kann ich nicht helfen. Das überlasse ich ${owner}.`,
     slow: 'Einen Moment.',
     failed: 'Tut mir leid, da ist etwas schiefgegangen. Sie können mich noch einmal fragen.',
+    back: 'Gut. Ich antworte wieder laut.',
+    quiet: `Ich bleibe still. Wenn ich wieder antworten soll, sagen Sie "${de.aloudPhrase(name)}".`,
+    inChat: `Ich antworte ab jetzt in diesem Chat. Wenn ich wieder laut antworten soll, sagen Sie "${de.aloudPhrase(name)}".`,
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} ist beigetreten: ein KI-Assistent. Ich transkribiere dieses Meeting${o.names ? `${o.chat ? ', vermerke' : ' und vermerke'} anhand der hier angezeigten Namen, wer was gesagt hat` : ''}${o.chat ? `${o.names ? ', und' : ' und'} lese diesen Chat` : ''}, ` +
     `um Fragen zu beantworten, wenn man mich beim Namen nennt, und danach schicke ich ${owner} eine Zusammenfassung zum Aufbewahren. Ich behalte keine Aufzeichnung des ` +
-    `Meetings, und ich lösche meine Transkripte und Zusammenfassungen nach ${days} Tagen. Wenn ich gehen soll, sagen${o.chat ? ' oder schreiben' : ''} Sie "${de.leavePhrase(name)}" oder entfernen Sie mich.`,
+    `Meetings, und ich lösche meine Transkripte und Zusammenfassungen nach ${days} Tagen. Wenn ich still sein soll, sagen Sie "${de.quietPhrase(name)}". Wenn ich gehen soll, sagen${o.chat ? ' oder schreiben' : ''} Sie "${de.leavePhrase(name)}" oder entfernen Sie mich.`,
   timeLimit: minutes => `Ich habe die Höchstdauer für ein Meeting erreicht (${minutes} Minuten), deshalb verlasse ich jetzt den Anruf.`,
   samples: { question: name => `${name}, wie sieht der Zeitplan aus?`, mention: name => `Ich habe ${name} gestern gefragt.` },
   page: page({
     role: 'KI-Assistent von {{owner}}', live: 'Transkribiert, um Fragen zu beantworten', connecting: 'Verbinden…', listening: 'Hört zu.', say: 'Sagen Sie "NAME", um zu fragen.',
     thinking: 'Denkt nach…', ahead: 'Ja, bitte?', speaking: 'Spricht…', reconnecting: 'Neu verbinden…', gone: 'Getrennt',
+    quiet: 'Bleibt still. Sagen Sie "NAME, du darfst wieder sprechen".', chat: 'Antwortet im Chat.',
   }),
   words: {
     hey: ['he', 'hey', 'du', 'sag mal', 'sagen sie mal', 'entschuldigung'],
@@ -262,6 +296,9 @@ const de: LanguagePack = {
     and: ['und', 'oder'],
     backchannels: ['ja', 'jo', 'jawohl', 'genau', 'klar', 'gut', 'sehr gut', 'okay', 'ok', 'stimmt', 'richtig', 'verstehe', 'ich verstehe', 'alles klar', 'super', 'prima', 'natirlich', 'naturlich', 'ach so', 'achso', 'mach weiter', 'weiter', 'aha', 'na klar', 'in ordnung', 'entschuldigung', 'das stimmt'],
     cancels: ['vergiss es', 'vergessen sie es', 'vergiss das', 'egal', 'schon gut', 'stopp', 'stop', 'halt', 'hor auf', 'horen sie auf', 'abbrechen', 'brich ab', 'das reicht', 'reicht', 'genug', 'nicht notig', 'nicht mehr notig', 'lass es', 'lass gut sein', 'sei still', 'ruhe', 'passt schon', 'nein danke', 'macht nichts', 'hat sich erledigt', 'nichts'],
+    quiet: ['bleib still', 'bleiben sie still', 'bleib ruhig', 'bleiben sie ruhig', 'bleib stumm', 'bleiben sie stumm', 'bleib leise', 'sei bis auf weiteres still', 'sag nichts mehr', 'sagen sie nichts mehr', 'sprich nicht mehr', 'sprechen sie nicht mehr', 'schalte dich stumm', 'schalten sie sich stumm', 'kannst du still bleiben', 'konnen sie still bleiben'],
+    inChat: ['antworte im chat', 'antworten sie im chat', 'antworte nur im chat', 'antworten sie nur im chat', 'antworte bitte im chat', 'antworten sie bitte im chat', 'schreib deine antworten in den chat', 'schreiben sie ihre antworten in den chat', 'nutze den chat', 'nutzen sie den chat', 'kannst du im chat antworten', 'konnen sie im chat antworten', 'du kannst im chat antworten', 'sie konnen im chat antworten'],
+    aloud: ['du darfst wieder sprechen', 'sie durfen wieder sprechen', 'du kannst wieder sprechen', 'sie konnen wieder sprechen', 'du darfst wieder reden', 'sie durfen wieder reden', 'du kannst wieder reden', 'sie konnen wieder reden', 'du darfst sprechen', 'sie durfen sprechen', 'du kannst sprechen', 'sie konnen sprechen', 'sprich wieder', 'sprechen sie wieder', 'rede wieder', 'antworte wieder laut', 'antworten sie wieder laut', 'antworte laut', 'antworten sie laut'],
     tails: ['jetzt', 'sofort', 'bitte', 'danke'],
     meeting: '(?:(?:das|dieses) (?:meeting|gesprach|treffen)|(?:die|diese) (?:besprechung|sitzung|konferenz|videokonferenz)|(?:den|diesen) (?:anruf|call))',
     leave: [
@@ -277,6 +314,8 @@ const pt: LanguagePack = {
   code: 'pt',
   english: 'Portuguese',
   leavePhrase: name => `${name}, saia da reunião`,
+  quietPhrase: name => `${name}, fique em silêncio`,
+  aloudPhrase: name => `${name}, pode voltar a falar`,
   lines: ({ name, owner }) => ({
     join:
       `Olá, eu sou ${name}, assistente de IA de ${owner}. Estou transcrevendo esta reunião para poder responder a perguntas ` +
@@ -289,16 +328,20 @@ const pt: LanguagePack = {
     refusal: `Desculpem, não posso ajudar com isso. Vou deixar para ${owner}.`,
     slow: 'Um momento.',
     failed: 'Desculpem, algo deu errado. Podem me perguntar de novo.',
+    back: 'Certo. Volto a responder em voz alta.',
+    quiet: `Vou ficar em silêncio. Para que eu volte a responder, digam "${pt.aloudPhrase(name)}".`,
+    inChat: `A partir de agora respondo neste chat. Para que eu volte a responder em voz alta, digam "${pt.aloudPhrase(name)}".`,
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} entrou: é um assistente de IA. Eu transcrevo esta reunião${o.names ? ', anotando quem disse o quê pelos nomes mostrados aqui,' : ''}${o.chat ? ' e leio este chat' : ''} ` +
     `para responder a perguntas quando me chamam pelo nome, e depois envio a ${owner} um resumo para guardar. Não guardo nenhuma gravação da ` +
-    `reunião, e apago minhas transcrições e resumos após ${days} dias. Para que eu saia, digam${o.chat ? ' ou escrevam' : ''} "${pt.leavePhrase(name)}" ou me removam.`,
+    `reunião, e apago minhas transcrições e resumos após ${days} dias. Para que eu fique em silêncio, digam "${pt.quietPhrase(name)}". Para que eu saia, digam${o.chat ? ' ou escrevam' : ''} "${pt.leavePhrase(name)}" ou me removam.`,
   timeLimit: minutes => `Cheguei ao limite de tempo de uma reunião (${minutes} minutos), então vou sair da chamada agora.`,
   samples: { question: name => `${name}, qual é o cronograma?`, mention: name => `Perguntei ao ${name} ontem.` },
   page: page({
     role: 'Assistente de IA de {{owner}}', live: 'Transcreve para responder a perguntas', connecting: 'Conectando…', listening: 'Ouvindo.', say: 'Diga "NAME" para perguntar.',
     thinking: 'Pensando…', ahead: 'Pode falar, estou ouvindo.', speaking: 'Falando…', reconnecting: 'Reconectando…', gone: 'Desconectado',
+    quiet: 'Em silêncio. Diga "NAME, pode voltar a falar".', chat: 'Responde no chat.',
   }),
   words: {
     hey: ['ei', 'olha', 'olhe', 'escuta', 'desculpa', 'desculpe', 'com licenca'],
@@ -318,6 +361,9 @@ const pt: LanguagePack = {
     and: ['e', 'ou'],
     backchannels: ['sim', 'e', 'isso', 'claro', 'certo', 'exato', 'exatamente', 'exacto', 'ok', 'ta', 'ta bom', 'bom', 'muito bem', 'perfeito', 'otimo', 'entendi', 'percebi', 'entendo', 'com certeza', 'legal', 'beleza', 'pode continuar', 'continue', 'pois', 'pois e', 'aham', 'verdade', 'desculpa', 'desculpe'],
     cancels: ['esquece', 'esqueca', 'esquece isso', 'esqueca isso', 'deixa pra la', 'deixa para la', 'deixe pra la', 'deixe para la', 'deixa', 'nao importa', 'para', 'pare', 'chega', 'cancela', 'cancele', 'nao precisa', 'nao e preciso', 'silencio', 'nada', 'ja chega', 'e suficiente'],
+    quiet: ['fique em silencio', 'fica em silencio', 'fique quieto', 'fica quieto', 'fique quieta', 'fica quieta', 'fique calado', 'fica calado', 'permaneca em silencio', 'mantenha silencio', 'nao fale mais', 'nao fales mais', 'nao fale por enquanto', 'silencia te'],
+    inChat: ['responda no chat', 'responde no chat', 'responda pelo chat', 'responde pelo chat', 'responda so no chat', 'responde so no chat', 'responda apenas no chat', 'escreva as respostas no chat', 'use o chat', 'usa o chat', 'pode responder no chat', 'podes responder no chat', 'voce pode responder no chat'],
+    aloud: ['pode voltar a falar', 'podes voltar a falar', 'voce pode voltar a falar', 'pode falar', 'podes falar', 'voce pode falar', 'pode falar de novo', 'podes falar de novo', 'pode falar novamente', 'volte a falar', 'volta a falar', 'ja pode falar', 'ja podes falar', 'responda em voz alta', 'responde em voz alta'],
     tails: ['agora', 'ja', 'por favor', 'se faz favor', 'obrigado', 'obrigada'],
     meeting: '(?:reuniao|chamada|ligacao|call|videochamada|videoconferencia)',
     leave: [
@@ -337,6 +383,8 @@ const it: LanguagePack = {
   code: 'it',
   english: 'Italian',
   leavePhrase: name => `${name}, esci dalla riunione`,
+  quietPhrase: name => `${name}, resta in silenzio`,
+  aloudPhrase: name => `${name}, puoi parlare di nuovo`,
   lines: ({ name, owner }) => ({
     join:
       `Ciao, sono ${name}, l'assistente IA di ${owner}. Sto trascrivendo questa riunione per poter rispondere alle domande ` +
@@ -349,16 +397,20 @@ const it: LanguagePack = {
     refusal: `Mi dispiace, su questo non posso aiutare. Lo lascio a ${owner}.`,
     slow: 'Un momento.',
     failed: 'Mi dispiace, qualcosa è andato storto. Potete farmi di nuovo la domanda.',
+    back: 'Va bene. Torno a rispondere a voce.',
+    quiet: `Resto in silenzio. Per farmi rispondere di nuovo, dite "${it.aloudPhrase(name)}".`,
+    inChat: `Da ora rispondo in questa chat. Per farmi rispondere di nuovo a voce, dite "${it.aloudPhrase(name)}".`,
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} è entrato: è un assistente IA. Trascrivo questa riunione${o.names ? ', annotando chi ha detto cosa in base ai nomi mostrati qui,' : ''}${o.chat ? ' e leggo questa chat' : ''} ` +
     `per rispondere alle domande quando mi chiamate per nome, e poi invio a ${owner} un riassunto da conservare. Non conservo alcuna registrazione della ` +
-    `riunione, e cancello le mie trascrizioni e i miei riassunti dopo ${days} giorni. Per farmi uscire, dite${o.chat ? ' o scrivete' : ''} "${it.leavePhrase(name)}" oppure rimuovetemi.`,
+    `riunione, e cancello le mie trascrizioni e i miei riassunti dopo ${days} giorni. Per farmi restare in silenzio, dite "${it.quietPhrase(name)}". Per farmi uscire, dite${o.chat ? ' o scrivete' : ''} "${it.leavePhrase(name)}" oppure rimuovetemi.`,
   timeLimit: minutes => `Ho raggiunto il limite di tempo per una riunione (${minutes} minuti), quindi esco adesso dalla chiamata.`,
   samples: { question: name => `${name}, qual è la tempistica?`, mention: name => `Ho chiesto a ${name} ieri.` },
   page: page({
     role: 'Assistente IA di {{owner}}', live: 'Trascrive per rispondere alle domande', connecting: 'Connessione…', listening: 'In ascolto.', say: 'Di’ "NAME" per fare una domanda.',
     thinking: 'Sto pensando…', ahead: 'Prego, ascolto.', speaking: 'Sto parlando…', reconnecting: 'Riconnessione…', gone: 'Disconnesso',
+    quiet: 'In silenzio. Di’ "NAME, puoi parlare di nuovo".', chat: 'Risponde in chat.',
   }),
   words: {
     hey: ['ehi', 'hey', 'senti', 'senta', 'scusa', 'scusi'],
@@ -378,6 +430,9 @@ const it: LanguagePack = {
     and: ['e', 'ed', 'o'],
     backchannels: ['si', 'certo', 'esatto', 'esattamente', 'giusto', 'ok', 'va bene', 'bene', 'benissimo', 'perfetto', 'ottimo', 'capisco', 'ho capito', 'capito', 'chiaro', 'd accordo', 'vero', 'gia', 'ah si', 'vai', 'vai avanti', 'continua', 'assolutamente', 'scusa', 'scusi', 'ecco'],
     cancels: ['lascia stare', 'lasci stare', 'lascia perdere', 'lasci perdere', 'non importa', 'fermati', 'si fermi', 'basta', 'basta cosi', 'stop', 'annulla', 'annulli', 'non serve', 'fa niente', 'non fa niente', 'silenzio', 'niente', 'va bene cosi', 'dimentica', 'dimenticalo', 'lascia', 'no grazie'],
+    quiet: ['resta in silenzio', 'resti in silenzio', 'rimani in silenzio', 'rimanga in silenzio', 'stai in silenzio', 'stia in silenzio', 'stai zitto', 'stai zitta', 'resta zitto', 'resta zitta', 'non parlare piu', 'non parli piu', 'non parlare per ora', 'silenziati'],
+    inChat: ['rispondi in chat', 'risponda in chat', 'rispondi nella chat', 'risponda nella chat', 'rispondi solo in chat', 'risponda solo in chat', 'rispondi solo nella chat', 'scrivi le risposte in chat', 'scrivi le risposte nella chat', 'usa la chat', 'usi la chat', 'puoi rispondere in chat', 'puo rispondere in chat', 'puoi rispondere nella chat'],
+    aloud: ['puoi parlare di nuovo', 'puo parlare di nuovo', 'puoi parlare', 'puo parlare', 'puoi tornare a parlare', 'puo tornare a parlare', 'torna a parlare', 'torni a parlare', 'parla di nuovo', 'ora puoi parlare', 'adesso puoi parlare', 'rispondi a voce', 'risponda a voce', 'rispondi ad alta voce', 'risponda ad alta voce'],
     tails: ['ora', 'adesso', 'subito', 'per favore', 'per piacere', 'grazie'],
     meeting: '(?:riunione|chiamata|videochiamata|call|conferenza|meeting)',
     leave: [

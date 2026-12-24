@@ -28,6 +28,27 @@ Each of these ends the meeting as usual: Alex keeps the transcript, and Claude w
 
 To stop Alex without making it leave, say "Alex, never mind" (or "Alex, stop", "Alex, cancel that", "Alex, don't worry about it", "Alex, leave it", "Never mind, Alex"; "um", "uh", "er", "hmm" or "ah" after the name doesn't matter: "Alex, uh, never mind"). It stops talking at once, even the end of an answer the page is still playing, drops a question it is still checking with your session (the answer is still kept, so asking again gets it at once), and says nothing. A question that only contains such a word, such as "Alex, can you stop the recording?", is answered like any other. It doesn't stop the consent line, which is always said in full.
 
+## Quiet, or in the chat
+
+Anyone can say how Alex answers from then on, and it holds for everyone until someone says otherwise:
+
+| Say | What happens |
+| --- | --- |
+| "Alex, stay quiet" (or "keep quiet", "mute yourself", "don't talk for now", "be quiet for the rest of the meeting") | It stops what it is doing, and answers nothing it is asked aloud. The slides pause too. |
+| "Alex, answer in the chat" (or "reply in the chat", "put your answers in the chat", "chat only") | It answers questions asked aloud in the meeting chat, and says nothing. An answer it was in the middle of goes there too. |
+| "Alex, you can talk again" (or "start talking again", "unmute", "answer out loud") | It answers aloud again, and says so. |
+
+- **It has to be the whole request, said by name**, as "never mind" does. More may follow after a comma or a full stop ("Alex, stay quiet, this part is private."). "Alex, be quiet" with no length still only stops what it is saying, once. "Alex, stay quiet until we ask you something" changes nothing, since that is what Alex does anyway.
+- **One answer in the chat:** "Alex, can you answer that in the chat?" or "Alex, answer in the chat, what's the timeline?" is a question, and changes nothing for the next one.
+- **What people see:** Alex confirms the first two in the chat, with the words that undo them, and its camera shows "Staying quiet. Say "Alex, you can talk again"." or "Answering in the chat.". The chat notice says how to keep it quiet.
+- **While it is quiet** it goes on transcribing. Questions it is asked are kept for the minutes, and `why_not_answered` says why it didn't answer them. Questions typed in the chat are still answered there, if you have turned those on. It still says goodbye when asked to leave. "Alex, carry on" or "Alex, start the presentation" makes it talk again.
+- **When the chat takes no messages** (the host has turned it off, say), Alex says an answer meant for the chat aloud.
+- With `CHAT_QUESTIONS` on, all three can be typed in the chat too.
+
+This has not been tried in a real meeting yet.
+
+## Being removed
+
 Removing Alex from the meeting (from the participant list, or from the waiting room) counts the same as "Alex, please leave": once Recall says the host removed the bot, the transcript and any minutes of the meeting are deleted and no minutes are written. See "How it ended" under [Minutes](minutes-and-data.md#minutes).
 
 ## When the meeting has moved on
@@ -45,7 +66,7 @@ Off unless you turn it on: `CHAT_QUESTIONS=1` in `.env`, then restart the servic
 
 - **What it answers:** a message that would count as a question for Alex said aloud, or two words or more after "@Alex" (or its full name in the participant list). Just "Alex?" gets nothing. Alex drops every other message at once: it isn't in the transcript, the minutes or the log.
 - **Where it goes:** the question and the answer are in the transcript and the minutes, marked "(in chat)". A question Alex can't answer itself goes to your coding session, as one said aloud does; the chat gets "Let me check that with Sam's notes." (with your name) if that takes more than 3 seconds.
-- **"Alex, please leave"** typed in the chat does what it does said aloud, also when it was sent to Alex alone, and "Alex, never mind" stops the answer it is writing to the person who typed that, and drops their other questions, nobody else's. It also stops what Alex is saying aloud.
+- **"Alex, please leave"** typed in the chat does what it does said aloud, also when it was sent to Alex alone, and "Alex, never mind" stops the answer it is writing to the person who typed that, and drops their other questions, nobody else's. It also stops what Alex is saying aloud. "Alex, stay quiet" and the like ([Quiet, or in the chat](#quiet-or-in-the-chat)) work typed as well.
 - **What it doesn't do:** it doesn't answer a private message, since it could only answer in front of everyone. It answers one question at a time, and with five waiting it leaves out more. One person gets up to 6 answers a minute and 60 in a meeting, and everyone together 12 a minute and 200 in a meeting, stopped ones included; up to 40 of those go to your coding session. Alex says nothing to a question past that, and the log says that some were left out. Slide commands work only said aloud, and `why_not_answered` lists only what was said.
 - **On Teams,** the bot gets chat messages only when the meeting chat is open to anonymous participants, and never in a channel meeting ([Recall's page](https://docs.recall.ai/docs/receiving-chat-messages)). An edited message arrives as a new one, so it can be answered again.
 - **What people are told:** the chat notice says "I transcribe this meeting, and read this chat, to answer questions when asked by name", and that the leave request can be typed. The spoken line doesn't change.
