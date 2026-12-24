@@ -34,6 +34,16 @@ English still works in every meeting. In the meeting's language, these do too:
 | Portuguese | "Alex, qual é o orçamento?" | "Alex, saia da reunião" | "Alex, esquece" |
 | Italian | "Alex, qual è il budget?" | "Alex, esci dalla riunione" | "Alex, lascia stare" |
 
+And how it answers from then on ([Quiet, or in the chat](in-a-meeting.md#quiet-or-in-the-chat)), said with a pause after the name:
+
+| | Stay quiet | Answer in the chat | Talk again |
+|---|---|---|---|
+| Spanish | "Alex, quédate en silencio" | "Alex, responde en el chat" | "Alex, puedes volver a hablar" |
+| French | "Alex, restez silencieux" | "Alex, réponds dans le chat" | "Alex, vous pouvez reparler" |
+| German | "Alex, bitte bleib still" | "Alex, antworte im Chat" | "Alex, du darfst wieder sprechen" |
+| Portuguese | "Alex, fique em silêncio" | "Alex, responda no chat" | "Alex, pode voltar a falar" |
+| Italian | "Alex, resta in silenzio" | "Alex, rispondi in chat" | "Alex, puoi parlare di nuovo" |
+
 The rules for English know its grammar. The rules for the others know where the name stands and a list of words that start a question or a request, so they miss more:
 
 - **Say the name first, or last after a pause:** "Alex, ¿...?" or "¿Qué opinas, Alex?". With no pause after the name, a line that doesn't start with a word they know is taken as talk about Alex, and gets no answer.

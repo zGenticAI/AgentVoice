@@ -35,7 +35,7 @@ test('a meeting without slides is created with exactly the body it always had, f
   assert.equal(JSON.stringify(body), JSON.stringify(TODAY), 'the same bytes, keys in the same order')
   assert.equal(
     (body.chat as any).on_bot_join.message,
-    `Alex (Sam's AI assistant) has joined. I transcribe this meeting to answer questions when asked by name, and afterwards I send Sam a summary to keep. I keep no recording of the meeting, and I delete my own transcripts and summaries after ${config.retentionDays} days. To stop me, say "Alex, please leave" or remove me.`,
+    `Alex (Sam's AI assistant) has joined. I transcribe this meeting to answer questions when asked by name, and afterwards I send Sam a summary to keep. I keep no recording of the meeting, and I delete my own transcripts and summaries after ${config.retentionDays} days. To keep me quiet, say "Alex, stay quiet". To stop me, say "Alex, please leave" or remove me.`,
   )
   // An undefined slides is no slides.
   assert.equal(JSON.stringify(botRequest({ ...PLAN, slides: undefined })), JSON.stringify(TODAY))
@@ -144,7 +144,7 @@ test('the line cache keeps the slides lines only once presenting is on for a pla
   assert.deepEqual(config.slidesPlatforms, [], 'npm test pins SLIDES_PLATFORMS empty')
   assert.equal(cachedLines(), FIXED_LINES)
   assert.equal(cachedLines([]), FIXED_LINES)
-  assert.equal(FIXED_LINES.length, 10)
+  assert.equal(FIXED_LINES.length, 12)
   assert.deepEqual(cachedLines(['zoom']), [...FIXED_LINES, ...SLIDES_FIXED_LINES])
 })
 

@@ -393,8 +393,8 @@ test('Claude is told that a question was typed and its answer is read, and what 
   assert.doesNotMatch(bodies[0].messages[0].content, /typed in the meeting chat/)
   assert.match(bodies[1].messages[0].content, /<\/latest>\n\nIt was typed in the meeting chat, and your reply is posted there .* not spoken\..*\n\nReply now\.$/)
   const id = { name: 'Alex', owner: 'Sam', ownerFull: 'Sam', company: '' }
-  assert.doesNotMatch(systemPrompt(id), /in chat/)
-  assert.match(systemPrompt(id, undefined, { chat: true }), /A line marked "\(in chat\)" was typed in the meeting chat/)
+  // Always: an answer can go to the chat with CHAT_QUESTIONS off too (test/step-back.test.ts).
+  assert.match(systemPrompt(id), /A line marked "\(in chat\)" is from the meeting chat/)
   assert.doesNotMatch(minutesSystem(id), /in chat/)
   assert.match(minutesSystem(id, { chat: true }), /A label followed by "\(in chat\)" is a message typed in the meeting chat/)
 })

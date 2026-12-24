@@ -83,7 +83,7 @@ test('the zoom-meeting channel relays a question in and the reply out', { timeou
   assert.match(notifications[0].params.content, /Is the pilot on track\?/)
 
   const replied = (await client.callTool({ name: 'reply', arguments: { question_id: 'q1', spoken: 'Yes, on track for March.' } })) as { content: { text: string }[] }
-  assert.equal(replied.content[0].text, 'Alex will say it now.')
+  assert.equal(replied.content[0].text, 'Alex has it and says it next, unless the meeting has moved on: then Alex posts it in the chat, or says nothing if someone has answered already.')
   const { request_id, ...reply } = fromChannel.find(m => m.type === 'reply')
   assert.deepEqual(reply, { type: 'reply', id: 'q1', spoken: 'Yes, on track for March.' })
   assert.equal(typeof request_id, 'string', 'so the voice service can say whether Alex was still waiting for it')
@@ -461,7 +461,7 @@ test('the reply tool says whether Alex will say the answer, and what happens to 
   const { call, client } = await startChannel(t, service.socketPath)
   await service.hello()
 
-  assert.equal(await call('reply', { question_id: 'q-ok', spoken: 'In March.' }), 'Alex will say it now.')
+  assert.equal(await call('reply', { question_id: 'q-ok', spoken: 'In March.' }), 'Alex has it and says it next, unless the meeting has moved on: then Alex posts it in the chat, or says nothing if someone has answered already.')
   const late = await call('reply', { question_id: 'q-late', spoken: 'In March.' })
   assert.match(late, /^Too late: Alex had already told the meeting it couldn't reach Sam's notes, so it will not say it\./)
   assert.match(late, /It is kept with the meeting's additions, so Alex answers from it if it comes up again\./)

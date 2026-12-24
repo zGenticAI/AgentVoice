@@ -28,7 +28,52 @@ Each of these ends the meeting as usual: Alex keeps the transcript, and Claude w
 
 To stop Alex without making it leave, say "Alex, never mind" (or "Alex, stop", "Alex, cancel that", "Alex, don't worry about it", "Alex, leave it", "Never mind, Alex"; "um", "uh", "er", "hmm" or "ah" after the name doesn't matter: "Alex, uh, never mind"). It stops talking at once, even the end of an answer the page is still playing, drops a question it is still checking with your session (the answer is still kept, so asking again gets it at once), and says nothing. A question that only contains such a word, such as "Alex, can you stop the recording?", is answered like any other. It doesn't stop the consent line, which is always said in full.
 
+## Quiet, or in the chat
+
+Anyone can say how Alex answers from then on, and it holds for everyone until someone says otherwise:
+
+| Say | What happens |
+| --- | --- |
+| "Alex, stay quiet" (or "keep quiet", "mute yourself", "don't talk for now", "be quiet for the rest of the meeting") | It stops what it is doing, and answers nothing it is asked aloud. The slides pause too, or wait if they are still loading. |
+| "Alex, answer in the chat" (or "reply in the chat", "put your answers in the chat", "chat only") | It answers questions asked aloud in the meeting chat, and says nothing. An answer it was in the middle of goes there too. |
+| "Alex, you can talk again" (or "start talking again", "unmute", "answer out loud") | It answers aloud again, and says so. |
+
+- **It has to be the whole request, said by name**, as "never mind" does. More may follow after a comma or a full stop ("Alex, stay quiet, this part is private."), and so may how long ("until the end of the call"). Alex keeps no clock: "for ten minutes" also holds until someone says it can talk again. "Alex, be quiet" with no length still only stops what it is saying, once. "Alex, stay quiet until we ask you something" changes nothing, since that is what Alex does anyway.
+- **One answer in the chat:** "Alex, can you answer that in the chat?" or "Alex, answer in the chat, what's the timeline?" is a question, and changes nothing for the next one.
+- **What people see:** Alex confirms the first two in the chat, with the words that undo them (without that line for someone who has typed too much in a minute), and its camera shows "Staying quiet. Say "Alex, you can talk again"." or "Answering in the chat.". The chat notice says how to keep it quiet.
+- **While it is quiet** it goes on transcribing. Questions it is asked are kept for the minutes, and `why_not_answered` says why it didn't answer them. Questions typed in the chat are still answered there, if you have turned those on. It still says goodbye when asked to leave. "Alex, carry on", "Alex, next slide" or "Alex, start the presentation" makes it talk again.
+- **"Alex, you can talk again" with a question** ("... What's the timeline?") gets the answer aloud. While Alex is still writing an answer for the chat, that one goes there, and so does the line that says it talks again.
+- **Links:** what Claude writes for the chat follows the rule under [Details in the chat](#details-in-the-chat).
+- **When the chat takes no messages** (the host has turned it off, say), Alex says an answer meant for the chat aloud.
+- With `CHAT_QUESTIONS` on, all three can be typed in the chat too.
+
+This has not been tried in a real meeting yet.
+
+## Being removed
+
 Removing Alex from the meeting (from the participant list, or from the waiting room) counts the same as "Alex, please leave": once Recall says the host removed the bot, the transcript and any minutes of the meeting are deleted and no minutes are written. See "How it ended" under [Minutes](minutes-and-data.md#minutes).
+
+## Details in the chat
+
+Alex says a short answer, and posts what is better read than heard in the meeting chat: exact figures, dates, a link, a list. It also does when someone asks ("Alex, can you put that in the chat?"). Most answers need no post.
+
+- **Where it came from** is the last line of the post: "From Sam's brief for this meeting.", "From Sam's notes." (what your session added), "From Sam's slides.", "From what was said in this meeting." or "General knowledge, not from Sam's notes.". Claude picks one of these five and can pick wrongly. The post is a help, not a proof.
+- **Links:** only one that is in your brief, in what your session added, or in the slides. Any other link or email address is taken out before it is posted, so that nobody in the meeting can have Alex post one of theirs. This goes for every answer Claude writes for the chat. A bare name such as "ASP.net" stays, with a space before the dot, so that the chat makes no link of it. The log says how many links were left out, never which.
+- **What you never share** is never posted either: the rules are the same as for what it says.
+- **When:** once the meeting has heard the answer. Told "never mind" or talked over first, it posts nothing. If all of the answer goes to the chat, Alex says "I've put that in the chat.".
+- **In the record:** the post is in the transcript and the minutes, marked "(in chat)".
+- An answer from your coding session brings its own detail for the chat, as before, with no line added.
+
+`CHAT_DETAILS=0` in `.env` turns it off (restart the service). This has not been tried in a real meeting yet.
+
+## When the meeting has moved on
+
+A question handed to your coding session can take half a minute, and people go on talking. When the answer comes, Alex waits until nobody is talking. If people have said more than "okay, thanks" meanwhile, Claude reads what they said before Alex speaks:
+- **still wanted**, or what they said was a guess, wrong or incomplete: Alex says it;
+- **on to something else**, or someone has answered it and yours adds something: Alex posts it in the meeting chat, with the question, instead of talking over them;
+- **someone gave the same answer**, or it is no longer needed: Alex says nothing.
+
+When it isn't clear, or Claude takes more than 2.5 seconds to say, Alex says the answer. The answer is kept in every case, so asking again gets it at once. A room that has waited in silence gets the answer straight away, as before. "Still checking. One moment." is left out too once people have talked on. An answer in the chat is in the transcript and the minutes, marked "(in chat)", and `why_not_answered` says when Alex posted an answer or kept it to itself. This has not been tried in a real meeting yet.
 
 ## Questions typed in the chat
 
@@ -36,7 +81,7 @@ Off unless you turn it on: `CHAT_QUESTIONS=1` in `.env`, then restart the servic
 
 - **What it answers:** a message that would count as a question for Alex said aloud, or two words or more after "@Alex" (or its full name in the participant list). Just "Alex?" gets nothing. Alex drops every other message at once: it isn't in the transcript, the minutes or the log.
 - **Where it goes:** the question and the answer are in the transcript and the minutes, marked "(in chat)". A question Alex can't answer itself goes to your coding session, as one said aloud does; the chat gets "Let me check that with Sam's notes." (with your name) if that takes more than 3 seconds.
-- **"Alex, please leave"** typed in the chat does what it does said aloud, also when it was sent to Alex alone, and "Alex, never mind" stops the answer it is writing to the person who typed that, and drops their other questions, nobody else's. It also stops what Alex is saying aloud.
+- **"Alex, please leave"** typed in the chat does what it does said aloud, also when it was sent to Alex alone, and "Alex, never mind" stops the answer it is writing to the person who typed that, and drops their other questions, nobody else's. It also stops what Alex is saying aloud. "Alex, stay quiet" and the like ([Quiet, or in the chat](#quiet-or-in-the-chat)) work typed as well.
 - **What it doesn't do:** it doesn't answer a private message, since it could only answer in front of everyone. It answers one question at a time, and with five waiting it leaves out more. One person gets up to 6 answers a minute and 60 in a meeting, and everyone together 12 a minute and 200 in a meeting, stopped ones included; up to 40 of those go to your coding session. Alex says nothing to a question past that, and the log says that some were left out. Slide commands work only said aloud, and `why_not_answered` lists only what was said.
 - **On Teams,** the bot gets chat messages only when the meeting chat is open to anonymous participants, and never in a channel meeting ([Recall's page](https://docs.recall.ai/docs/receiving-chat-messages)). An edited message arrives as a new one, so it can be answered again.
 - **What people are told:** the chat notice says "I transcribe this meeting, and read this chat, to answer questions when asked by name", and that the leave request can be typed. The spoken line doesn't change.
@@ -106,7 +151,7 @@ The service's log has one line for each question, once Alex has dealt with it:
 - **the turn ended ... after its last word** is how long Deepgram took to decide that. "turn ended by timeout" means it never became sure, and waited out its limit (5 seconds of silence).
 - **Claude** is the time to the first whole sentence, which is when Alex can start to speak. **voice** is ElevenLabs's time for the first of it.
 - **waited for someone talking** and **waited for the consent line** are Alex holding back on purpose.
-- **the owner's session answered at ...** is on a question handed to your coding session, usually the slowest kind. What the brief already says never goes there, so a fuller brief is the best cure.
+- **the owner's session answered at ...** is on a question handed to your coding session, usually the slowest kind. "whether it was still wanted took ..." after it means that people had talked on meanwhile, so Claude read what they said first ([When the meeting has moved on](#when-the-meeting-has-moved-on)). What the brief already says never goes there, so a fuller brief is the best cure.
 - **prompt cache miss** means Claude read the rules, the brief and any slides afresh. That is normal for the first question of a meeting, after an hour with none, and after the brief changes. On most lines, it means something is wrong.
 - A `[tts]` line ending in "trying once more" just before it means ElevenLabs failed or was too slow, and the voice was asked for again. That time is counted in **voice**.
 

@@ -17,6 +17,8 @@ export type Stage =
   | 'sound'
   /** The owner's session answered. */
   | 'session'
+  /** People had talked on meanwhile, and Claude has read whether the meeting still wants the answer. */
+  | 'looked'
   /** The first of the session's answer went out to the page. */
   | 'session_sound'
 
@@ -73,7 +75,9 @@ export class AnswerTimer {
     const session = at.get('session')
     if (session !== undefined) {
       const heard = at.get('session_sound')
-      parts.push(`the owner's session answered at ${seconds(session)}${heard === undefined ? '' : `, heard from ${seconds(heard)}`}`)
+      const looked = at.get('looked')
+      const look = looked === undefined ? '' : `, whether it was still wanted took ${seconds(looked - session)}`
+      parts.push(`the owner's session answered at ${seconds(session)}${look}${heard === undefined ? '' : `, heard from ${seconds(heard)}`}`)
     }
     const { afterWordsMs, trigger } = this.turnEnd
     if (afterWordsMs !== undefined) parts.push(`the turn ended ${seconds(afterWordsMs)} after its last word`)

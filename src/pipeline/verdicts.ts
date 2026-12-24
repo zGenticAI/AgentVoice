@@ -23,9 +23,9 @@ export const CLOSED_WINDOW_SHOWN_MS = 60_000
  * session decided before asking them. reply and after_call: taken without the name, in the window an answer that
  * ended on a question, or a call ("Alex?"), opened. follow_on: read as one with the line just before it, a question to
  * Alex said in two goes. filler: only "um" or "uh". cancel: "Alex, never mind".
- * page_away: heard while the bot page was reconnecting. slides: a slide command, in a meeting with slides to present.
+ * mode: "Alex, stay quiet", "Alex, answer in the chat" or "Alex, you can talk again". page_away: heard while the bot page was reconnecting. slides: a slide command, in a meeting with slides to present.
  */
-export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides'
+export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides' | 'mode'
 
 /** What Alex did with a line. Those taken change as the answer goes on (waiting, answering, handed, then the end). */
 export type Outcome =
@@ -37,6 +37,13 @@ export type Outcome =
   | 'refused'
   | 'handed'
   | 'session_answered'
+  | 'stepped_back'
+  | 'in_chat'
+  | 'answered_in_chat'
+  | 'kept_quiet'
+  | 'now_quiet'
+  | 'now_in_chat'
+  | 'now_aloud'
   | 'no_session_answer'
   | 'no_taker'
   | 'cut_off'
@@ -92,6 +99,7 @@ const READINGS: Record<Reading, (v: Verdict) => string> = {
   no_name: v => `${NAME}'s name was not in it, as speech recognition wrote it${v.window ? '.' : `, and ${NAME} was not waiting for a reply.`}`,
   filler: () => `Only "um", "uh" or the like: someone thinking. It changes nothing, and leaves a reply window open.`,
   cancel: () => `Told never mind, or to stop.`,
+  mode: () => `Read as how the meeting wants ${NAME}'s answers from then on ("${NAME}, stay quiet", "${NAME}, answer in the chat", "${NAME}, you can talk again").`,
   page_away: () => `Heard while ${NAME}'s bot page was reconnecting: kept in the transcript, but not answered, since ${NAME} could not have said the answer.`,
   slides: v =>
     `Read as a command for the slides ${NAME} is presenting (${v.command ?? 'a slide command'}): said to ${NAME} by name, or in a window it had opened, ` +
@@ -108,6 +116,15 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
   refused: () => `${NAME} declined it, and left it for ${OWNER}.`,
   handed: () => `${HANDED}, and is waiting for its answer.`,
   session_answered: () => `${HANDED}, and said its answer.`,
+  stepped_back: () =>
+    `${HANDED}. By the time the answer came, someone in the meeting had answered it, or it was no longer wanted, so ${NAME} said nothing. ` +
+    `The answer is kept, so asking again gets it at once.`,
+  in_chat: () => `${HANDED}. The meeting had moved on by the time the answer came, so ${NAME} posted it in the meeting chat instead of saying it.`,
+  answered_in_chat: v => `${v.handed ? `${HANDED}, and posted its answer` : `${NAME} answered it`} in the meeting chat: someone had asked it to answer there.`,
+  kept_quiet: () => `${NAME} did not answer it: someone had asked it to stay quiet. "${NAME}, you can talk again" lets it answer.`,
+  now_quiet: () => `${NAME} stays quiet until someone says "${NAME}, you can talk again".`,
+  now_in_chat: () => `${NAME} answers in the meeting chat until someone says "${NAME}, you can talk again".`,
+  now_aloud: () => `${NAME} answers aloud again.`,
   no_session_answer: () => `${HANDED}, but no answer came in time (or no session was linked), so ${NAME} said it couldn't reach ${OWNER}'s notes.`,
   no_taker: () =>
     `${HANDED}, but no session could take it: ${OWNER}'s session can't be sent questions without its meeting-assistant running, and none was ` +

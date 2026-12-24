@@ -5,6 +5,7 @@
 // the people they meet are: review it against the recording and consent rules that apply there before use.
 import { config } from './config.ts'
 import { type Names, defaultBotName, identity } from './identity.ts'
+import type { Source } from './brain/details.ts'
 import { type LanguagePack, PACK } from './languages.ts'
 
 /** Everything the assistant says word for word, for one assistant and owner. */
@@ -25,6 +26,15 @@ export interface ConsentLines {
   slow: string
   /** Said when an answer failed (Claude or ElevenLabs), before or partway through it. */
   failed: string
+  /** Said when the meeting lets it answer aloud again (src/brain/mode.ts). */
+  back: string
+  /** Posted in the chat, not said: it stays quiet, or answers there, from now on, and how to undo that. */
+  quiet: string
+  inChat: string
+  /** Said when all of an answer went to the chat. */
+  posted: string
+  /** Under an answer's details in the chat: where it came from (src/brain/details.ts). */
+  sources: Record<Source, string>
 }
 
 /** The fixed lines for this assistant and owner. They name the owner, never with a pronoun, so none needs setting. */
@@ -49,6 +59,17 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     refusal: `Sorry, I can't help with that one. I'll leave it for ${owner}.`,
     slow: 'One moment.',
     failed: 'Sorry, something went wrong there. You can ask me again.',
+    back: "Sure. I'll answer aloud again.",
+    quiet: `I'll stay quiet. To have me answer again, say "${name}, you can talk again".`,
+    inChat: `I'll answer in this chat from now on. To have me answer aloud again, say "${name}, you can talk again".`,
+    posted: "I've put that in the chat.",
+    sources: {
+      brief: `From ${owner}'s brief for this meeting.`,
+      session: `From ${owner}'s notes.`,
+      slides: `From ${owner}'s slides.`,
+      meeting: 'From what was said in this meeting.',
+      general: `General knowledge, not from ${owner}'s notes.`,
+    },
   }
 }
 
@@ -81,7 +102,7 @@ export function joinChatMessage(
   return (
     `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
     `and afterwards I send ${owner} a summary to keep. I keep no recording of the meeting, and I delete my own ` +
-    `transcripts and summaries after ${retentionDays} days. To stop me, ${say} "${name}, please leave" or remove me.`
+    `transcripts and summaries after ${retentionDays} days. To keep me quiet, say "${name}, stay quiet". To stop me, ${say} "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).
   )
 }
@@ -185,7 +206,7 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal, lines.slow, lines.failed]
+  return [lines.join, lines.leave, ...lines.checking, lines.progress, lines.offline, lines.refusal, lines.slow, lines.failed, lines.back, lines.posted]
 }
 
 // The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
@@ -200,6 +221,11 @@ export const SESSION_OFFLINE_LINE = LINES.offline
 export const REFUSAL_LINE = LINES.refusal
 export const SLOW_LINE = LINES.slow
 export const FAILED_LINE = LINES.failed
+export const BACK_LINE = LINES.back
+export const QUIET_POST = LINES.quiet
+export const IN_CHAT_POST = LINES.inChat
+export const POSTED_LINE = LINES.posted
+export const SOURCE_LINES = LINES.sources
 export const FIXED_LINES: readonly string[] = fixedLines(LINES)
 
 // The lines of a meeting with slides, for the assistant this process is.
