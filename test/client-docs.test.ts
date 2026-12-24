@@ -98,7 +98,7 @@ test('the pages quote what Alex says and what the reports end with as the code h
 test("docs/opencode.md's example message is what the channel posts", () => {
   const block = /A question, as the model saw it in the check \(made-up text[^\n]*\):\n```\n([\s\S]*?)\n```/.exec(OPENCODE)?.[1]
   assert.ok(block)
-  const first = /^(.*)\n(?:[^<].*\n|\n)*<meeting_event>\n([\s\S]*)\n<\/meeting_event>$/.exec(block)
+  const first = /^(.*)\n(?:[^<\n].*\n|\n)*<meeting_event>\n([\s\S]*)\n<\/meeting_event>$/.exec(block)
   assert.ok(first, block)
   const ids = /kind=question question_id=(\S+) meeting=(\S+)/.exec(first[1])
   assert.ok(ids)
