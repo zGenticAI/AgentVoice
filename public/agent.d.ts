@@ -65,18 +65,18 @@ export const FINAL_CODES: ReadonlySet<number>
 
 /** Streams the meeting's audio to the service and plays the assistant's voice. Resolves with a function that stops both. */
 export function startAgent(options: {
-  onState?: (state: string) => void
+  onState?: (state: string, topic?: string) => void
   onOutput?: (output: AnalyserNode) => void
 }): Promise<() => void>
 
 /**
  * Joins the link to the player, and tells onState what the page is doing: 'speaking', 'reconnecting', 'disconnected',
- * 'error: <the service's fixed words>', 'thinking', 'go ahead', 'staying quiet', 'answering in the
- * chat' or 'listening', in that order of precedence.
+ * 'error: <the service's fixed words>', 'thinking', 'go ahead', 'raised hand', 'staying quiet', 'answering in the
+ * chat' or 'listening', in that order of precedence. topic: with 'raised hand', what it is about, or ''.
  */
 export function connectVoice(
   url: string,
-  options: { ctx: BaseAudioContext; output: AudioNode; onState?: (state: string) => void },
+  options: { ctx: BaseAudioContext; output: AudioNode; onState?: (state: string, topic?: string) => void },
   env?: LinkEnv,
 ): { send(frame: Int16Array): boolean; close(): void }
 

@@ -17,6 +17,7 @@
     --voice: #5eb8ff;       /* the assistant's voice: the wave and the dot while it speaks */
     --voice-mid: #9ad7ff;   /* the middle of the wave while it speaks */
     --live: #ff6b81;        /* transcribing */
+    --hand: #ffc24b;        /* the raised hand */
   }
   html, body { margin: 0; height: 100%; background: var(--page); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
   main { box-sizing: border-box; height: 100%; padding: 48px 64px 44px; display: grid; grid-template-rows: auto 1fr auto; gap: 24px; }
@@ -38,6 +39,16 @@
   footer::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--rest); flex: none; }
   .speaking footer, .attending footer { color: var(--ink); }
   .speaking footer::before { background: var(--voice); }
+
+  /* Its hand is raised: a border that shows on a small tile, and the hand and what it is about in place of the wave. */
+  .hand { display: none; align-items: center; gap: 36px; height: 180px; color: var(--hand); }
+  .hand canvas { width: 165px; height: 180px; flex: none; }
+  .hand p { margin: 0; font-size: 54px; font-weight: 700; line-height: 1.1; color: var(--ink); overflow-wrap: anywhere; text-wrap: balance; }
+  .raised main { box-shadow: inset 0 0 0 14px var(--hand); }
+  .raised .hand { display: flex; }
+  .raised #wave { display: none; }
+  .raised footer { font-size: 38px; color: var(--ink); }
+  .raised footer::before { background: var(--hand); }
 </style>
 </head>
 <body data-agent-name="{{name}}">
@@ -52,6 +63,7 @@
       <h1 data-fallback="Assistant">{{name}}</h1>
       <p class="role" data-fallback="AI assistant">{{owner}}'s AI assistant</p>
     </div>
+    <div class="hand"><canvas id="hand" width="330" height="360" aria-hidden="true"></canvas><p id="topic"></p></div>
     <canvas id="wave" aria-hidden="true"></canvas>
   </section>
 
@@ -80,14 +92,32 @@
     disconnected: 'Disconnected',
     'staying quiet': name ? 'Staying quiet. Say "' + name + ', you can talk again".' : 'Staying quiet.',
     'answering in the chat': 'Answering in the chat.',
+    // Only in a meeting in English (RAISE_HAND).
+    'raised hand': name ? 'Say "Go ahead, ' + name + '" to hear it.' : 'Say "Go ahead" and its name to hear it.',
   }
   const stateLine = document.getElementById('state')
   let speaking = false
-  function show(s) {
+  const topicLine = document.getElementById('topic')
+  function show(s, topic) {
     speaking = s === 'speaking'
     document.body.classList.toggle('speaking', speaking)
     document.body.classList.toggle('attending', s === 'thinking' || s === 'go ahead')
+    document.body.classList.toggle('raised', s === 'raised hand')
+    topicLine.textContent = s === 'raised hand' ? 'I have ' + (topic ? 'something on ' + topic : 'an answer to that question') : ''
     stateLine.textContent = label[s] || s
+  }
+
+  // The raised hand: four fingers and a thumb, in thick strokes.
+  {
+    const h = document.getElementById('hand').getContext('2d')
+    h.scale(3.3, 3.27)
+    h.strokeStyle = h.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--hand').trim()
+    h.lineWidth = 12
+    h.lineCap = h.lineJoin = 'round'
+    const palm = new Path2D('M31 58V76Q34 98 54 98Q76 96 76 72V60Z')
+    h.fill(palm)
+    h.stroke(palm)
+    h.stroke(new Path2D('M31 60V26M46 56V14M61 56V18M76 62V32M33 82L15 62'))
   }
 
   // The wave: bars mirrored about a centre line, the low voice frequencies in the middle.
@@ -105,6 +135,7 @@
 
   function size() {
     const r = canvas.getBoundingClientRect()
+    if (!r.width) return // hidden, behind the raised hand
     canvas.width = Math.round(r.width * devicePixelRatio)
     canvas.height = Math.round(r.height * devicePixelRatio)
   }

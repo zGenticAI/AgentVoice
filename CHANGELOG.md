@@ -9,10 +9,11 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - Alex steps back when the moment has passed. When your session's answer comes and people have talked on meanwhile, Claude reads what they said first. Alex then says the answer, posts it in the meeting chat with its question if they are on to something else, or lets it go if someone has given the same answer ([When the meeting has moved on](docs/in-a-meeting.md#when-the-meeting-has-moved-on)). "Still checking" is no longer said to a room that has moved on.
 - A short answer aloud, with the details in the chat. Alex posts figures, dates, links and lists instead of reading them out, with where they came from, such as "From Sam's brief for this meeting.". A link or email address is posted only if your brief, your session or your slides hold it; that now goes for answers to typed questions too. `CHAT_DETAILS=0` turns it off ([Details in the chat](docs/in-a-meeting.md#details-in-the-chat)).
 - "Alex, stay quiet" and "Alex, answer in the chat": anyone can say either, and "Alex, you can talk again" undoes it. Alex confirms in the chat, and its camera shows which one holds. They work in all six languages, and typed in the chat with `CHAT_QUESTIONS` on ([Quiet, or in the chat](docs/in-a-meeting.md#quiet-or-in-the-chat)). The chat notice now also says how to keep Alex quiet.
+- Alex can raise its hand. With `RAISE_HAND=1`, when someone asks the whole room something, nobody answers, and your brief, your session's additions or your slides hold the answer, Alex raises its hand on its camera and in one line in the chat. It says nothing until someone says "Go ahead, Alex" ([A raised hand](docs/in-a-meeting.md#a-raised-hand)). Off unless you turn it on, in English meetings only, and not tried in a real meeting yet. Claude then reads the recent conversation at times when nobody has asked Alex anything, so the chat notice says so.
 
 ### What you need to do
 
-- **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'` and `'answering in the chat'`, or the page shows those words as they are.
+- **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'` and `'answering in the chat'`, and for `'raised hand'` if you turn that on, or the page shows those words as they are.
 - **Meetings in another language:** the chat notice, two chat messages, two spoken lines and the five source lines are new. Have someone who speaks the language read them: `npm run check` prints them.
 
 ### Fixed

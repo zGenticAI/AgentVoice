@@ -75,6 +75,31 @@ A question handed to your coding session can take half a minute, and people go o
 
 When it isn't clear, or Claude takes more than 2.5 seconds to say, Alex says the answer. The answer is kept in every case, so asking again gets it at once. A room that has waited in silence gets the answer straight away, as before. "Still checking. One moment." is left out too once people have talked on. An answer in the chat is in the transcript and the minutes, marked "(in chat)", and `why_not_answered` says when Alex posted an answer or kept it to itself. This has not been tried in a real meeting yet.
 
+## A raised hand
+
+Off unless you turn it on: `RAISE_HAND=1` in `.env`, then restart the service. When someone asks the whole room a question that nobody answers, and Alex has the answer from you, it raises its hand and waits to be invited. It has not been tried in a real meeting yet, so try it in one you host first.
+
+No meeting platform lets a bot use its raise-hand button, so Alex shows it in two places, without a sound:
+- **its camera:** an amber border, a hand and "I have something on the launch date";
+- **the chat**, since the camera may be off screen: "✋ I have something on the launch date. Say "Go ahead, Alex" to hear it."
+
+| Say | What happens |
+| --- | --- |
+| "Go ahead, Alex" (or "Yes, Alex?", "Alex, what do you have?", "Let's hear from Alex", just "Alex?") | It answers the question, as if you had asked it by name. |
+| "Not now, Alex" (or "Alex, later", "Alex, put your hand down", "Alex, never mind") | It lowers its hand and says nothing. |
+| The answer, or something else once the room has moved on | Claude reads what was said, and Alex lowers its hand. |
+| Nothing for 60 seconds | It lowers its hand and says nothing. |
+
+With `CHAT_QUESTIONS` on, the first two can be typed in the chat too.
+
+- **When it goes up,** all three have to be true: the question is for the room, not for Alex, someone named or "you"; nobody has answered for 4 seconds, or someone has said "I'm not sure"; and Claude finds the answer in the brief, in what your session added or in the slides. General knowledge doesn't count. Speech recognition doesn't say who a question was for, so Alex can get this wrong.
+- **"Not now" with something else in it:** "No, Alex, tell me the budget" and "Alex, no, stay quiet" do what they ask.
+- **How often:** at most once every 5 minutes. After two raised hands that got "not now" or no reply, it raises no more in that meeting. Never while it presents slides or answers questions about them, nor while it was asked to stay quiet.
+- **What it gives away:** the subject is made only of words from the question; when Claude's words aren't, Alex says "I have an answer to that question". What you never share is not to raise a hand either. Still, a raised hand tells people that your notes have something on the subject.
+- **What Claude reads:** for each such question, the recent transcript with the brief, though nobody asked Alex anything. The chat notice says so: "If nobody answers a question, I may check whether I have the answer, and raise my hand on my camera and in this chat." Each check costs about a cent, with at most 60 in a meeting. While the hand is up, up to six smaller ones see whether someone has answered.
+- **In the record:** the line in the chat is in the transcript. A question Alex answers this way is among the questions in the minutes, and `why_not_answered` says when it raised its hand.
+- **In English only:** with `MEETING_LANGUAGE` set to another language it stays off, and the log says so.
+
 ## Questions typed in the chat
 
 Off unless you turn it on: `CHAT_QUESTIONS=1` in `.env`, then restart the service. Someone can then ask without interrupting: "Alex, what's the timeline?" or "@Alex timeline please" in the meeting chat, and Alex answers in the chat, not aloud. It has not been tried in a real meeting yet, so try it in one you host first.

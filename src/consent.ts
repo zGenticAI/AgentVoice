@@ -74,15 +74,24 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
 }
 
 /**
+ * What the assistant posts in the chat as it raises its hand (RAISE_HAND, in English only): the subject, in the question's own
+ * words, or none (topicOf, src/brain/hand.ts), and how to hear it.
+ */
+export function handPost(topic: string, name = identity.name): string {
+  return `✋ I have ${topic ? `something on ${topic}` : 'an answer to that question'}. Say "Go ahead, ${name}" to hear it.`
+}
+
+/**
  * The notice posted in the meeting chat when the assistant joins. With slides: the variant for a meeting it has slides
  * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. With chat:
- * it says the assistant reads this chat, and that a leave request may be typed. It is set when the bot is created, so it
+ * it says the assistant reads this chat, and that a leave request may be typed. With hand (English only): it says the assistant
+ * may look for an answer that nobody asked it for, and raise its hand. It is set when the bot is created, so it
  * never changes later.
  */
 export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
-  opts: { slides?: boolean; names?: boolean; chat?: boolean } = {},
+  opts: { slides?: boolean; names?: boolean; chat?: boolean; hand?: boolean } = {},
   pack: LanguagePack | null = PACK,
 ): string {
   // In a meeting that isn't in English: in its language first, then in English, for whoever doesn't read it.
@@ -91,17 +100,18 @@ export function joinChatMessage(
   const names = opts.names ? ', noting who said what by the names shown here,' : ''
   const transcribe = `I transcribe this meeting${names}${opts.chat ? `${names ? '' : ','} and read this chat,` : ''}`
   const say = opts.chat ? 'say or type' : 'say'
+  const hand = opts.hand ? ' If nobody answers a question, I may check whether I have the answer, and raise my hand on my camera and in this chat.' : ''
   if (opts.slides) {
     return (
       `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
-      `and I'll present slides ${owner} prepared when asked. Afterwards I send ${owner} a summary to keep. I keep no ` +
+      `and I'll present slides ${owner} prepared when asked.${hand} Afterwards I send ${owner} a summary to keep. I keep no ` +
       `recording of the meeting, and I delete my own transcripts and summaries after ${retentionDays} days. To pause my ` +
       `slides, say "${name}, pause". To stop me, ${say} "${name}, please leave" or remove me.`
     )
   }
   return (
     `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
-    `and afterwards I send ${owner} a summary to keep. I keep no recording of the meeting, and I delete my own ` +
+    `and afterwards I send ${owner} a summary to keep.${hand} I keep no recording of the meeting, and I delete my own ` +
     `transcripts and summaries after ${retentionDays} days. To keep me quiet, say "${name}, stay quiet". To stop me, ${say} "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).
   )

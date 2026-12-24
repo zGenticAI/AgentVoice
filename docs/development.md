@@ -33,6 +33,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/sessions.ts` | Which meeting a request from your session is for (`get_transcript`, `add_to_brief`, `post_chat`, `why_not_answered`, a late answer, and the slide controls) |
 | `src/pipeline/session.ts` | One conversation: speech to text, deciding when to answer, pausing and stopping when talked over, speaking, and carrying on while the page is away (`test/reconnect-session.test.ts`), and telling the meeting what Alex is doing (`test/doing.test.ts`), and stepping back when the meeting has moved on (`test/step-back.test.ts`) |
 | `src/pipeline/timing.ts` | How long each answer took, stage by stage, for the log's `[timing]` line (`test/timing.test.ts`): times only, never words |
+| `src/pipeline/hand.ts` | When the raised hand goes up and comes down: its waits, its limits, and the checks before it (`test/raise-hand.test.ts`) |
 | `src/pipeline/verdicts.ts` | What Alex did with the latest lines of a meeting, and why, for `why_not_answered` (`test/why-not-answered.test.ts`): in memory only, gone with the transcript |
 | `src/pipeline/playback.ts` | How much of each line the page had played when Alex was cut off, through pauses and drops (what a page that came back says it never got), so the transcript keeps only what was heard |
 | `src/pipeline/deepgram.ts`, `tts.ts` | Deepgram Flux and ElevenLabs streaming clients. The Flux stream opens again by itself when Deepgram drops it, and says when it can't hear. With `trackAudio` (the speaker probe only) it keeps when each piece of audio came in, for three minutes, so `audioTime()` can say when a word's audio arrived |
@@ -46,6 +47,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 | `src/brain/attention.ts` | Whether a line is for Alex: spoken to by name, with a question or a request, or only talked about; and which words are only backchannels |
 | `src/brain/details.ts` | What an answer puts in the meeting chat beside what is said: its length, which links may stay, and its source (`test/chat-details.test.ts`) |
 | `src/brain/mode.ts` | "Alex, stay quiet", "Alex, answer in the chat" and "Alex, you can talk again": when a line asks for one of them (`test/mode.test.ts`; in a meeting, `test/mode-session.test.ts`) |
+| `src/brain/hand.ts` | The words of the raised hand (`RAISE_HAND`): a question put to the room, "I'm not sure", "Go ahead, Alex", and the subject it may show (`test/raise-hand.test.ts`) |
 | `src/brain/text.ts` | The leave and cancel rules: when a line asks Alex to leave (strict, since leaving deletes the meeting's record) or to stop talking ("never mind") |
 | `src/brain/additions.ts` | What your session adds to the brief during a meeting (`add_to_brief`, and its answers), in memory |
 | `src/cli/slides.ts`, `src/cli/slides-args.ts`, `src/slides/actions.ts` | `npm run slides`: `prepare`, `check`, `list` and `delete`, and the arguments they take ([Presenting slides](presenting.md)). None needs a key or the network (`test/import-graph.test.ts` checks it reaches no network code) |

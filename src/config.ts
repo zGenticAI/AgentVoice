@@ -130,6 +130,17 @@ export function chatDetailsSetting(raw: string, warn: (message: string) => void 
   return true
 }
 
+/** RAISE_HAND: whether the assistant raises its hand for a question nobody answers (src/pipeline/hand.ts). Off unless it is 1 or true. */
+export function raiseHandSetting(raw: string, warn: (message: string) => void = console.warn): boolean {
+  return onSetting('RAISE_HAND', 'the assistant never raises its hand', raw, warn)
+}
+
+/** The raised hand in a meeting's language: only the English rules exist, so with another MEETING_LANGUAGE it is off, with a warning. */
+export function handInLanguage(on: boolean, language: LanguageCode, warn: (message: string) => void = console.warn): boolean {
+  if (on && language !== 'en') warn(`[config] RAISE_HAND works in English only, so with MEETING_LANGUAGE=${language} the assistant never raises its hand`)
+  return on && language === 'en'
+}
+
 function onSetting(name: string, off: string, raw: string, warn: (message: string) => void): boolean {
   const value = raw.trim()
   if (value === '1' || value.toLowerCase() === 'true') return true
@@ -291,6 +302,8 @@ export const config = {
   chatQuestions: chatQuestionsSetting(optional('CHAT_QUESTIONS')),
   // Whether an answer said aloud may put its details in the meeting chat: yes unless turned off (chatDetailsSetting).
   chatDetails: chatDetailsSetting(optional('CHAT_DETAILS')),
+  // Whether it raises its hand for a question nobody answers: not unless set, and in English only (raiseHandSetting).
+  raiseHand: handInLanguage(raiseHandSetting(optional('RAISE_HAND')), LANGUAGE),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
   speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).

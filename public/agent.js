@@ -84,12 +84,13 @@ export function connectVoice(url, { ctx, output, onState }, env) {
   let down = ''
   let error = ''
   let doing = ''
+  let topic = ''
   let shown = ''
   function render() {
     const state = speaking ? 'speaking' : down || (error ? 'error: ' + error : doing || 'listening')
     if (state === shown) return
     shown = state
-    onState?.(state)
+    onState?.(state, state === doing ? topic : '')
   }
 
   const player = createPlayer(ctx, output, playing => {
@@ -107,6 +108,7 @@ export function connectVoice(url, { ctx, output, onState }, env) {
         if (msg.type === 'ready') down = doing = '' // it says again what it is doing
         else if (msg.type === 'doing') {
           doing = String(msg.state ?? '')
+          topic = String(msg.topic ?? '')
           // An answer that failed is behind the page once the assistant takes the next question.
           if (doing && error !== HEARING_LOST) error = ''
         }
