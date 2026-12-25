@@ -12,6 +12,7 @@ import { ROOT, recallRegionProblem, required, retiredSettings } from '../src/con
 import { controlSocketProblem, howToStop, prepareControlSocket } from '../src/control-socket.ts'
 import { readIdentity } from '../src/identity.ts'
 import { readLocalToken } from '../src/local-token.ts'
+import { LANGUAGE_PACKS } from '../src/languages.ts'
 import { checkName, checkOwner } from '../src/name-check.ts'
 import { USAGE as FLUX_USAGE } from '../src/probe/flux-probe.ts'
 import { readProfile } from '../src/profile.ts'
@@ -127,6 +128,15 @@ test("a clone's npm run check says what it said: .env, npm run, docs/ and the pr
   const named = command(clone, 'src/cli/check.ts', [], envFor({ HOME: home, PROFILE_FILE: '~/notes/profile.md', ...keysEmpty }), tmp)
   assert.match(named.stdout, new RegExp(`^✓ Profile: ${path.join(home, 'notes/profile.md').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}: About; `, 'm'), named.stdout)
   assert.deepEqual(snapshot(clone), before, 'check writes nothing')
+})
+
+test('in another meeting language, npm run check prints the short lines the assistant says there, for someone who speaks it to read', { timeout: 60_000 }, t => {
+  const { clone, tmp } = cloneCopy(t)
+  const home = path.join(tmp, 'home')
+  fs.mkdirSync(home)
+  const { stdout } = command(clone, 'src/cli/check.ts', [], envFor({ HOME: home, MEETING_LANGUAGE: 'es', OWNER_NAME: 'Sam', AGENT_NAME: 'Alex', ...keysEmpty }), tmp)
+  const says = LANGUAGE_PACKS.es.lines({ name: 'Alex', owner: 'Sam' })
+  for (const line of [...says.slow, ...says.progress, says.notYet, says.back, says.quiet, says.inChat, says.posted, says.hello, says.goodbye, says.noJokes]) assert.ok(stdout.includes(line), `${line}\n---\n${stdout}`)
 })
 
 test("a clone's messages are word for word what 0.2.0 said", async t => {

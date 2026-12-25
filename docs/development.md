@@ -106,7 +106,7 @@ The tests use fakes for Deepgram, ElevenLabs, Claude and Recall. The slides test
 
 Releases are made by the maintainer.
 
-1. **A release pull request** sets the version in `package.json` and `package-lock.json` (both of its places) and turns CHANGELOG's `## Unreleased` into the version's section, as 0.2.0's release commit did.
+1. **A release pull request** sets the version in `package.json`, `package-lock.json` (both of its places) and the README's "This is an early release" line (as `0.6`, say), and turns CHANGELOG's `## Unreleased` into the version's section, as 0.2.0's release commit did.
 2. **The tag.** After merging it, the maintainer tags the merge commit on main `v<version>` and pushes the tag (only the maintainer can: a tag ruleset restricts `v*` tags). Then, on a fresh clone of the tag, after `npm ci`, they run `PRIVATE_TERMS_FILE=<their list> npm run check-package -- --release`: the private-terms check over every packed file, the one check the workflow can't run, since GitHub has no copy of the list.
 3. **The GitHub release.** They publish a GitHub release for that tag, marked as a pre-release only for a version with a pre-release part, such as `0.4.0-rc.1`, which goes to npm's `next` tag rather than `latest`. A mismatch either way fails the workflow.
 4. **`release.yml`** then runs, in three jobs, so that no code of the repository or its dependencies runs where an OIDC token can be had:

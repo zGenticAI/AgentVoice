@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT } from '../src/config.ts'
-import { agentvoice, cloneCopy, command, envFor, installedPackage } from './layouts.ts'
+import { agentvoice, cloneCopy, command, envFor, installedPackage, tempDir } from './layouts.ts'
 
 type Ctx = { after: (fn: () => unknown) => void }
 
@@ -127,6 +127,26 @@ test("a clone's service and channel keep compiled code in memory too: its units 
   assert.match(read('scripts/agent-voice.service'), /^Environment=TSX_DISABLE_CACHE=1$/m)
   assert.match(read('scripts/agent-voice.plist'), /<key>EnvironmentVariables<\/key>\s*<dict><key>TSX_DISABLE_CACHE<\/key><string>1<\/string><\/dict>/)
   assert.match(read('scripts/install-channel.sh'), /^claude mcp add --scope local zoom-meeting -e TSX_DISABLE_CACHE=1 -- /m)
+})
+
+test('scripts/install-channel.sh can be run again, as an upgrade does: it takes its own entry away before it adds it', t => {
+  const tmp = tempDir(t)
+  // The script itself writes nothing: it only calls claude. This one keeps one entry a scope, and refuses to add one that is there, as Claude Code does.
+  const bin = path.join(tmp, 'bin')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/usr/bin/env bash
+entry="${tmp}/entry-$4"
+case "$2" in
+  add) [ ! -e "$entry" ] || { echo "MCP server $5 already exists in $4 config" >&2; exit 1; }; touch "$entry" ;;
+  remove) rm "$entry" ;;
+esac
+`, { mode: 0o755 })
+  for (const run of ['first', 'again']) {
+    const { status, stdout, stderr } = spawnSync('bash', [path.join(ROOT, 'scripts/install-channel.sh')], { env: envFor({ PATH: `${bin}:${process.env.PATH}` }), encoding: 'utf8', timeout: 30_000 })
+    assert.equal(status, 0, `${run}: ${stderr}`)
+    assert.match(stdout, /Done\. To link a session/)
+    assert.deepEqual(fs.readdirSync(tmp).filter(f => f.startsWith('entry-')), ['entry-local'], run)
+  }
 })
 
 test('the bin needs Node 24, and says so on stderr', t => {

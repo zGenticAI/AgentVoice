@@ -8,6 +8,8 @@ cd "$DIR"
 if claude mcp remove --scope user zoom-meeting >/dev/null 2>&1; then
   echo "Removed the zoom-meeting channel an earlier install registered for all your projects."
 fi
+# claude mcp add refuses a name this folder has already: take its own away first, so the script can be run again.
+claude mcp remove --scope local zoom-meeting >/dev/null 2>&1 || true
 # TSX_DISABLE_CACHE: tsx keeps compiled code in memory, not in a folder in /tmp another user could make first.
 claude mcp add --scope local zoom-meeting -e TSX_DISABLE_CACHE=1 -- "$DIR/node_modules/.bin/tsx" "$DIR/src/channel/server.ts"
 echo

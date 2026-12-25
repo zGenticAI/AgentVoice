@@ -2,13 +2,15 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
-## Unreleased
+## 0.6.0
+
+Alex is easier to have in a meeting: it speaks more like a colleague, says when it is still looking something up, stays out of talk that has moved on, and takes questions during slides. Read "What you need to do" first when you upgrade, and check your voice before 31 December 2026. It has been tested with stand-ins for the services, not in a real meeting: try one you host first.
 
 ### New
 
 - Alex steps back when the moment has passed. When your session's answer comes and people have talked on meanwhile, Claude reads what they said first. Alex then says the answer, posts it in the meeting chat with its question if they are on to something else, or lets it go if someone has given the same answer ([When the meeting has moved on](docs/in-a-meeting.md#when-the-meeting-has-moved-on)). "Still checking" is no longer said to a room that has moved on.
 - A short answer aloud, with the details in the chat. Alex posts figures, dates, links and lists instead of reading them out, with where they came from, such as "From Sam's brief for this meeting.". A link or email address is posted only if your brief, your session or your slides hold it; that now goes for answers to typed questions too. `CHAT_DETAILS=0` turns it off ([Details in the chat](docs/in-a-meeting.md#details-in-the-chat)).
-- "Alex, stay quiet" and "Alex, answer in the chat": anyone can say either, and "Alex, you can talk again" undoes it. Alex confirms in the chat, and its camera shows which one holds. They work in all six languages, and typed in the chat with `CHAT_QUESTIONS` on ([Quiet, or in the chat](docs/in-a-meeting.md#quiet-or-in-the-chat)). The chat notice now also says how to keep Alex quiet.
+- "Alex, stay quiet" and "Alex, answer in the chat": anyone can say either, and "Alex, you can talk again" undoes it. Alex confirms in the chat, and its camera shows which one holds. They work in all six languages, and typed in the chat with `CHAT_QUESTIONS` on ([Quiet, or in the chat](docs/in-a-meeting.md#quiet-or-in-the-chat)). The chat notice now also says how to keep Alex quiet, except in a meeting with slides, where it says how to pause them.
 - Alex can raise its hand. With `RAISE_HAND=1`, when someone asks the whole room something, nobody answers, and your brief, your session's additions or your slides hold the answer, Alex raises its hand on its camera and in one line in the chat. It says nothing until someone says "Go ahead, Alex" ([A raised hand](docs/in-a-meeting.md#a-raised-hand)). Off unless you turn it on, in English meetings only, and not tried in a real meeting yet. Claude then reads the recent conversation at times when nobody has asked Alex anything, so the chat notice says so.
 - Longer answers from your coding session start sooner. The session now sends the first sentence as soon as it knows it, and Alex says it while the session writes the rest; details go to the chat last ([Answers in parts](docs/claude-code.md#answers-in-parts)). It works with Claude Code, Codex and OpenCode, and the `[timing]` log line shows when the first and the last part came. In a trial with Claude Code and a few short notes, that was about a second for an answer with details, and nothing for one sentence. The time the session takes to look things up stays the same.
 - Alex sounds more like a colleague. Its answers start with the point, in everyday words, tie in with what was just said, and don't all begin the same way; the rules on what it may say, promise or share are as strict as before. "One moment." and "Still checking" each have two more ways of being said, in all six languages.
@@ -20,7 +22,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - Alex says numbers and dates as people do, in shorter sentences, and no longer reads out stars, links or emoji that slip into an answer.
 - `npm run check` and the service's log warn when your voice is one of ElevenLabs' Default voices, which ElevenLabs says expire on 31 December 2026, and name the voice it suggests instead ([The voice](docs/make-it-yours.md#the-voice)).
 - When Recall.ai has no bot free, or is too busy, the join is tried again for up to 2 minutes instead of failing at once, in a way that can't put two bots in the meeting. It stops when you cancel it. When your Recall credit has run out, the message says so.
-- `VOICE_MODEL=v4-turbo` gives Alex Eleven v4 Turbo's more expressive voice instead of Flash v2.5. Off unless you set it, and not tried with ElevenLabs itself yet: [try it first](docs/make-it-yours.md#the-voice). `npm run check` now says how long the first sound took.
+- `VOICE_MODEL=v4-turbo` gives Alex Eleven v4 Turbo's more expressive voice instead of Flash v2.5. It has no speed setting, and each sentence starts afresh. Off unless you set it, and not tried with ElevenLabs itself yet: [try it first](docs/make-it-yours.md#the-voice). `npm run check` now says how long the first sound took.
 - With v4 Turbo, Alex's voice can chuckle, laugh or sound surprised, curious, thoughtful, excited, sympathetic or reassuring, at most once in an answer. It laughs only where jokes are allowed. `VOICE_EXPRESSIONS=0` turns this off ([The voice](docs/make-it-yours.md#the-voice)).
 - In a presentation, Alex waits for a follow-up after it answers a question. For 7 seconds anyone can ask on without saying its name; then it asks once "Anything else on that, or shall I carry on?" before the slides go on. "Alex, carry on" goes on at once. `SLIDES_FOLLOW_UP_SECONDS` sets the time, and 0 turns it off ([After an answer](docs/presenting.md#after-an-answer)).
 - Alex can stop for questions every few slides. `questions-every: 4` at the top of a script has it ask "Any questions so far?" after every four slides, and `questions: yes` or `no` under a slide decides for that one. New scripts start with it on; yours are presented as before until you add it ([Taking questions along the way](docs/presenting.md#taking-questions-along-the-way)).
@@ -32,8 +34,8 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - **Check your voice** before 31 December 2026: `npm run check` warns if it is one that ElevenLabs is withdrawing.
 - **Read the new consent line** before a meeting hears it: `npm run check` prints it. You are responsible for it being right under the recording and consent rules where you and the people you meet are.
 - **For customer meetings:** put the line `Humour: off` in the brief if you want no jokes there.
-- **For answers in parts:** restart the service and your coding session. Installed from npm, run `agentvoice setup <client>` again in each session folder first, and from a clone, `scripts/install-opencode.sh` if you use OpenCode. Until then, answers come whole, as before.
-- **Restart the service and your coding session** after updating. A service still running from before refuses a script with `questions-every`, and can't tell whether questions reach your session.
+- **Follow [Upgrading](README.md#upgrading) to its end**, between meetings: update, run the service's and your client's setup again, then restart your coding session. Service and session need to be the same version: with a session left open from before, the meeting may hear only the first sentence of an answer, and a service left running refuses a script with `questions-every`.
+- **OpenCode:** closing it leaves the old channel running. Restart its background service: `opencode service stop`, then `opencode service start`.
 - **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'`, `'answering in the chat'` and `'taking questions'`, and for `'raised hand'` if you turn that on, or the page shows those words as they are.
 - **Meetings in another language:** the chat notice, two chat messages, ten spoken lines and the five source lines are new, and the consent line is shorter. Have someone who speaks the language read them: `npm run check` prints them.
 
@@ -44,6 +46,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - A Claude Code session started without its channel flag never got the meeting's questions, and nothing said so. Now `join_meeting`, the log and `/health` do, with what to do about it, and Alex says at once that it can't reach your notes ([Whether questions reach the session](docs/claude-code.md#whether-questions-reach-the-session)).
 - "Alex, that's okay. Carry on." and "Alex, never mind, carry on." now drop the question and carry on with the slides.
 - A slide with no narration, only a `hold`, was skipped. It is now shown for its time.
+- Running `scripts/install-channel.sh` again, as the upgrade steps say, stopped with an error. It now replaces its own entry.
 - Talking over "Shall I carry on?" could leave the slides stopped. What is said over it is now taken as the answer.
 
 ## 0.5.0
