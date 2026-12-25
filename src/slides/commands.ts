@@ -258,12 +258,22 @@ function startsElsewhere(next: string): boolean {
 }
 
 // A request about the slides in words none of the phrases have ("Alex, I want to go to slide four.", "Alex, move on.").
-// What it asks for has to come first, and the slides after it, so "Alex, the slides look great." is not one.
+// What it asks for has to come first, and the slides after it, so "Alex, the slides look great." is not one. For what may
+// as well be said of the deck as a file ("finish", "share"), they come last: "Alex, get the slides to Sarah." is not one.
+const SLIDES_WORD = String.raw`\b(?:slides?|pages?|deck|presentation|slideshow)\b`
 const ABOUT_SLIDES = new RegExp(
-  String.raw`${LEAD}(?:(?:i|we)(?:['’]d|\s+would)?\s+(?:want|like|need)\s+(?:you\s+)?to\s+)?` +
-    String.raw`(?:(?:go|move|jump|skip|turn|switch|flip|scroll|advance|proceed|take|bring|get|show|stop|end|finish|close|leave|start|begin|restart|repeat|resume|continue|pause|share|present|put)\b[^.!?]*\b(?:slides?|pages?|deck|presentation|slideshow)\b|(?:next|previous)\s+(?:slide|page)[,\s]+(?:next|previous)\b|(?:move|moving)\s+on\s*(?:[.!,]|$))`,
+  String.raw`${LEAD}(?:(?:(?:i|we)(?:['’]d|\s+would)?\s+(?:want|like|need)\s+(?:you\s+)?to\s+)?` +
+    String.raw`(?:go|move|jump|skip|turn|switch|flip|scroll|advance|proceed|take|bring|show)\b[^.!?]*${SLIDES_WORD}|` +
+    String.raw`(?:i(?:['’]d|\s+would)?\s+(?:want|like|need)\s+(?:you\s+)?to\s+)?` +
+    String.raw`(?:get|stop|end|finish|close|leave|start|begin|restart|repeat|resume|continue|pause|share|present|put)\b[^.!?]*${SLIDES_WORD}` +
+    String.raw`(?:\s+(?:up|back|down|on|off|over|here|again|now|please|from\s+the\s+(?:top|start|beginning)))*[,\s]*(?:please|thanks|thank\s+you)?\s*(?:[.!]|$)|` +
+    String.raw`(?:next|previous)\s+(?:slide|page)[,\s]+(?:next|previous)\b)`,
   'i',
 )
+/** Work on the slides for another day, not something to do with them now. */
+const ANOTHER_DAY = /\b(?:by|tomorrow|tonight|yesterday|later|afterwards|next\s+(?:week|month|time)|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i
+// "Alex, move on.": only that, and not what someone says to the room ("Thanks, Alex. Moving on.", "Alex, let's move on.").
+const MOVE_ON = /^[\s,.:;!?\-–—]*(?:please\s+)?move\s+on(?:[,\s]+(?:please|now))*[\s.!]*$/i
 
 // After a command that is a sentence of its own, the next one is read too, in case it is a second command.
 const readOnToSecond: ReadOn = (said, first) => readOn(said, first) || readCommand(said) !== null
@@ -276,7 +286,7 @@ const YES = [
 ]
 const NO = [
   'no', 'nope', 'not yet', 'wait', 'hold on', "we can't", "we cannot", "i can't", 'i cannot', "i can't see it", "we can't see it",
-  "i can't see them", "we can't see them", "i can't see anything", "we can't see anything", 'nothing', 'not really',
+  "i can't see them", "we can't see them", "i can't see anything", "we can't see anything", 'nothing', 'not really', 'not now', 'not right now',
 ]
 // The answers to "Any questions so far?" and "Anything else on that, or shall I carry on?" (offerReply). NO_MORE: nothing
 // more to ask, so it carries on. Thanks alone says so too, once it has asked. A moment asked for keeps the slides held.
@@ -287,19 +297,22 @@ const NO_MORE = [
   "that's all", "that's it", "that's everything", "that's fine", "that's ok", "that's okay", "that's good", "that's all good",
   'all good', 'all clear', 'all fine', "we're good", "i'm good", "we're fine", "i'm fine", "we're ok", "we're okay", "i'm ok", "i'm okay", "we're all good",
   "it's fine", "it's ok", "it's okay", "it's clear", "that's clear", 'no worries',
-  'carry on', 'go on', 'go ahead', 'keep going', 'continue', 'move on', 'please do', 'you can carry on', 'you can go on', 'you can continue',
+  'carry on', 'go on', 'go ahead', 'keep going', 'continue', 'move on', 'moving on', 'please do', 'you can carry on', 'you can go on', 'you can continue',
   "let's carry on", "let's continue", "let's go on", "let's move on", 'shall we carry on', 'you can move on',
 ]
 /** Of those, the ones that say to carry on, and not only that there is nothing to ask. */
-const CARRY_ON = NO_MORE.filter(p => /\b(?:carry on|go on|go ahead|keep going|continue|move on|please do)$/.test(p) && p !== 'shall we carry on')
-/** Once a question is invited, more likely said to whoever has one. */
+const CARRY_ON = NO_MORE.filter(p => /\b(?:carry on|go on|go ahead|keep going|continue|mov(?:e|ing) on|please do)$/.test(p) && p !== 'shall we carry on')
+/** While there is time for questions, more likely said to whoever has one. */
 const GO_AHEAD = ['go ahead', 'go on', 'please do']
+/** What people also say to each other: once some of them have talked in the window, no answer to the assistant. */
+const TO_EACH_OTHER = [...GO_AHEAD, 'no', 'nope', 'nah', 'none', 'nothing', 'not really', 'not from me', 'not for me']
 const AGREED = ['yes', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'alright', 'mm-hm', 'mm-hmm', 'mm hm', 'mhm', 'uh-huh', 'uh huh', 'right']
 const THANKED = ['thanks', 'thank you', 'great', 'perfect', 'got it', 'cool', 'lovely', 'excellent', 'makes sense', 'that makes sense', 'understood', 'clear', 'very clear', 'very good', 'good', 'nice', 'i see']
 const A_MOMENT = new RegExp(
   String.raw`^(?:(?:yes|yeah|no|oh|um|uh|er|sorry|actually|please)[,.\s]+)*(?:not\s+yet|(?:wait|hold\s+on|hang\s+on)(?:\s+(?:for\s+)?(?:just\s+)?(?:a|one)\s+${MOMENT})?|(?:just\s+)?(?:one|a)\s+${MOMENT}|give\s+(?:me|us)\s+a\s+${MOMENT}|` +
     // "Yes, I have one.", "Yes, a quick one.": the question comes next.
     String.raw`(?:(?:i|we)(?:\s+do)?\s+have|(?:i|we)['’]ve\s+got|i['’]d\s+have)\s+(?:one|another(?:\s+one)?|a\s+(?:quick|small|short)\s+one)|(?:just\s+)?a\s+(?:quick|small|short)\s+one|` +
+    String.raw`there\s+is(?:\s+one)?|(?:i|we)\s+do|(?:just\s+)?one\s+(?:more|(?:more\s+)?thing)|` +
     String.raw`let\s+me\s+(?:think|see)(?:\s+(?:for\s+)?a\s+${MOMENT}|\s+about\s+(?:it|that))?)(?:[,\s]+(?:please|thanks))*[.!\s]*$`,
   'i',
 )
@@ -388,6 +401,11 @@ export interface SlideCommands {
    */
   offerReply(text: string, kind: OfferKind): OfferReply
   /**
+   * Whether such a line may as well be said to someone else there ("Go ahead.", "No."), once people have talked to each
+   * other in the window. Not by name, nor with more in it that only the assistant's question has as an answer.
+   */
+  offerToSomeone(text: string): boolean
+  /**
    * Whether such a line also says to carry on ("Thanks, carry on."), and not only that there is nothing more to ask: slides
    * that wait for that go on.
    */
@@ -446,6 +464,7 @@ export function makeSlideCommands(agent: AgentName): SlideCommands {
   // The names, and the words that may be around a phrase: what is left of a clause says what it says.
   const around = new RegExp(`(?<![\\p{L}\\p{N}'’-])(?:${filler}|${anyName.source})(?![\\p{L}\\p{N}'’-])`, 'giu')
   const namedFirst = new RegExp(`^[\\s,]*(?:${anyName.source})[\\s,.!:]*`, 'iu')
+  const namedLast = new RegExp(`[\\s,]*(?:${anyName.source})[\\s,.!]*$`, 'iu')
   const plainOf = (text: string) => fold(text).trim()
   const seeLine = (plain: string) => plain.replace(/[‘’]/g, "'").replace(lead, '')
   const commands: SlideCommands['commands'] = (text, opts = {}) => {
@@ -467,6 +486,27 @@ export function makeSlideCommands(agent: AgentName): SlideCommands {
     }
     return opts.inWindow ? sequence(text) : null
   }
+  const offerReply: SlideCommands['offerReply'] = (text, kind) => {
+    const plain = plainOf(text)
+    if (!plain || plain.includes('?')) return null
+    const named = anyName.test(plain)
+    // "Alex, hold on." is a pause, which waits for "carry on"; "Hold on, Alex." is no command, and asks for a moment. "Not
+    // yet." to "Any questions so far?" is that there are none.
+    const said = named ? plain.replace(namedFirst, '').replace(namedLast, '') : plain
+    if (A_MOMENT.test(said) && !(named && commands(text))) return kind === 'questions' && NOT_YET.test(said) ? 'done' : 'wait'
+    if (!offered(plain)) return null
+    if (kind !== 'anything_else' && !named && has(GO_AHEAD, plain) && !has(NO_MORE.filter(p => !GO_AHEAD.includes(p)), plain)) return 'wait'
+    if (has(NO_MORE, plain)) return 'done'
+    // "Actually, yes." to "Anything else on that, or shall I carry on?": there is something else.
+    if (kind === 'anything_else' && has(['actually'], plain) && has(['yes', 'yeah', 'yep', 'yup'], plain)) return 'wait'
+    // "Alex, never mind." holds the slides, here as anywhere.
+    if (has(['never mind'], plain)) return named ? null : 'done'
+    if (kind === 'follow_up') return 'nothing'
+    if (kind === 'invited') return 'wait'
+    if (kind === 'questions' && !has(THANKED, plain)) return has(['yes', 'yeah', 'yep', 'yup'], plain) ? 'wait' : 'nothing'
+    return 'done'
+  }
+  const carriesOn = (text: string) => has(CARRY_ON, plainOf(text))
   return {
     command(text, opts = {}) {
       const read = commands(text, opts)
@@ -480,28 +520,22 @@ export function makeSlideCommands(agent: AgentName): SlideCommands {
       // Only one or the other: "No, not yet." is a no, and "Yes, but wait." neither (it is answered as a line).
       if (no.test(plain)) return 'no'
       if (yes.test(plain)) return 'yes'
-      return null
+      // In more words: "Yes, you can carry on.", "No, give us a moment."
+      const more = offerReply(text, 'anything_else')
+      return more === 'wait' ? 'no' : more === 'done' && carriesOn(text) ? 'yes' : null
     },
-    offerReply(text, kind) {
+    offerReply,
+    offerToSomeone(text) {
       const plain = plainOf(text)
-      if (!plain || plain.includes('?')) return null
-      const named = anyName.test(plain)
-      // "Alex, hold on." is a pause, which waits for "carry on". "Not yet." to "Any questions so far?" is that there are none.
-      if (!named && A_MOMENT.test(plain)) return kind === 'questions' && NOT_YET.test(plain) ? 'done' : 'wait'
-      if (!offered(plain)) return null
-      if (kind === 'invited' && !named && has(GO_AHEAD, plain) && !has(NO_MORE.filter(p => !GO_AHEAD.includes(p)), plain)) return 'wait'
-      if (has(NO_MORE, plain)) return 'done'
-      // "Alex, never mind." holds the slides, here as anywhere.
-      if (has(['never mind'], plain)) return named ? null : 'done'
-      if (kind === 'follow_up') return 'nothing'
-      if (kind === 'invited') return 'wait'
-      if (kind === 'questions' && !has(THANKED, plain)) return has(['yes', 'yeah', 'yep', 'yup'], plain) ? 'wait' : 'nothing'
-      return 'done'
+      return !anyName.test(plain) && has(TO_EACH_OTHER, plain) && !has(NO_MORE.filter(p => !TO_EACH_OTHER.includes(p)), plain)
     },
-    offerCarriesOn: text => has(CARRY_ON, plainOf(text)),
+    offerCarriesOn: carriesOn,
     slideRequest(text) {
       if (text.includes('?') || /\b(?:not|never|don['’]?t|didn['’]?t|won['’]?t|can['’]?t|cannot)\b/i.test(text)) return false
-      return saidAfterName(text, readOn).some(said => ABOUT_SLIDES.test(commandWords(said).slice(0, TWO_COMMANDS_CHARS)))
+      return saidAfterName(text, readOn).some(said => {
+        const plain = commandWords(said).slice(0, TWO_COMMANDS_CHARS)
+        return (ABOUT_SLIDES.test(plain) && !ANOTHER_DAY.test(plain)) || MOVE_ON.test(plain)
+      })
     },
     neverMindCarryOn(text) {
       const plain = commandWords(text)
@@ -573,6 +607,11 @@ export function windowReply(text: string, kind?: WindowKind): WindowAnswer {
 /** What a line after an answer, or at "Any questions so far?", says when it asks nothing (see SlideCommands.offerReply). */
 export function offerReply(text: string, kind: OfferKind): OfferReply {
   return COMMANDS.offerReply(text, kind)
+}
+
+/** Whether such a line may be said to someone else (see SlideCommands.offerToSomeone). */
+export function offerToSomeone(text: string): boolean {
+  return COMMANDS.offerToSomeone(text)
 }
 
 /** Whether such a line also says to carry on (see SlideCommands.offerCarriesOn). */

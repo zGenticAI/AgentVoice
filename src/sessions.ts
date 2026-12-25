@@ -21,7 +21,7 @@ export interface LiveSession {
   addToBrief(text: string): { ok: boolean; note?: string }
   postChat(message: string): Promise<boolean>
   /** Posts an answer that came too late to be said, with its question, unless Alex is to stay out of the chat. Whether it does. */
-  postLate(question: string, answer: SessionAnswer): Promise<boolean> | null
+  postLate(question: string, answer: SessionAnswer, typed?: boolean): Promise<boolean> | null
   /** What Alex did with the latest lines, and why. Refused, with a note, once Alex was asked to leave or removed, or the session has ended. */
   whyNotAnswered(lines: number): { ok: boolean; lines?: LineVerdict[]; note?: string }
   /** A meeting joined with slides presents them: the owner's controls. Null or absent in any other meeting. */
@@ -117,7 +117,7 @@ export function sessionHandlers(sessions: Iterable<LiveSession>): SessionHandler
       if (!session) return { ok: false, note: `${NAME} is no longer in that meeting` }
       return session.addToBrief(lateAnswerText(question, answer))
     },
-    postLate: (meeting, question, answer) => findSession(sessions, meeting)?.postLate(question, answer) ?? null,
+    postLate: (meeting, question, answer, typed) => findSession(sessions, meeting)?.postLate(question, answer, typed) ?? null,
   }
 }
 

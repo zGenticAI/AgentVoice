@@ -23,7 +23,7 @@ import { attention, endsOnQuestion } from '../brain/attention.ts'
 import { type HintPlatform, SLIDES_LINES, type SlidesLines } from '../consent.ts'
 import { identity } from '../identity.ts'
 import { cutText, stripBlockTags } from '../untrusted.ts'
-import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, slideCommands, windowReply } from './commands.ts'
+import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, offerToSomeone, slideCommands, windowReply } from './commands.ts'
 import { MAX_PAGE_TEXT, MAX_TITLE, type Manifest } from './manifest.ts'
 import { type Script, questionPlaces } from './script.ts'
 import type { SlideSurface, StartOutcome } from './surface.ts'
@@ -396,7 +396,7 @@ export class Presenter {
    * A window the presenter opened with a question of its own, and until when; or after an answer (an offer), which lasts
    * until the room has been quiet for ms.
    */
-  private window: { kind: WindowKind | OfferKind; until: number; opened: number; ms: number; over?: boolean } | null = null
+  private window: { kind: WindowKind | OfferKind; until: number; opened: number; ms: number; over?: 'talk' | 'late'; passed?: boolean } | null = null
   /** The question that opens a window, as it goes out: talk over it is the answer to it. */
   private offering: 'carry_on' | OfferKind | null = null
   /**
@@ -583,7 +583,10 @@ export class Presenter {
       const mine = this.window && Date.now() < this.window.until ? this.window.kind : null
       if (this.offerOpen()) {
         const commands = slideCommands(text, { inWindow: true })
-        if (!commands && ctx.passes) return null
+        if (!commands && ctx.passes) {
+          this.window!.passed = true
+          return null
+        }
         this.shut()
         return commands && this.carryOut(commands)
       }
@@ -618,8 +621,8 @@ export class Presenter {
           return `${reply} to "shall I carry on"`
         }
         // Talk that went on over the question, or past its time, and is neither an answer nor said to it: the talk goes on,
-        // and the question is asked again after it.
-        if (mine === 'carry_on' && window?.over && this.state === 'held' && !/\?\s*$/.test(text) && attention(text) === 'no_name' && !slideCommands(text, { inWindow: true })) {
+        // and the question is asked again after it. A question in it is one of theirs once its time was up.
+        if (mine === 'carry_on' && window?.over && this.state === 'held' && (window.over === 'late' || !/\?\s*$/.test(text)) && attention(text) === 'no_name' && !slideCommands(text, { inWindow: true })) {
           if (this.holding) this.holding.asked = false
           return 'talk over "shall I carry on"'
         }
@@ -650,12 +653,14 @@ export class Presenter {
       const kind = window.kind as OfferKind
       const reply = offerReply(text, kind)
       if (!reply) return null
+      // "Priya, is that what we pay now?" "No.": the window goes on.
+      if (window.passed && reply === 'done' && offerToSomeone(text)) return 'nothing, as people talk to each other'
       const waits = this.holding?.cause === 'question' || this.holding?.cause === 'questions'
       this.shut()
       if (reply === 'nothing') {
         // "Thanks.": it asks nothing more, but gives them the time all the same.
         if (this.after) this.after.asked = true
-        this.openOffer(kind)
+        this.openOffer(kind, window.passed)
         return 'nothing asked, after an answer'
       }
       if (reply === 'wait') {
@@ -710,7 +715,7 @@ export class Presenter {
     if (cause === 'talk' && this.state === 'held' && this.offering) {
       const kind = this.offering
       this.offering = null
-      if (kind === 'carry_on') this.openCarryOn(true)
+      if (kind === 'carry_on') this.openCarryOn('talk')
       else this.openOffer(kind)
       return
     }
@@ -852,6 +857,11 @@ export class Presenter {
     return this.state === 'ready' || this.state === 'stopped' || this.state === 'ended'
   }
 
+  /** Whether there are slides to move: loading, narrated, held or in questions. */
+  underWay(): boolean {
+    return !this.idle() && this.state !== 'disposed'
+  }
+
   /** Whether a share is up and narration is under way, held or in questions. */
   private presenting(): boolean {
     return this.state === 'narrating' || this.state === 'held' || this.state === 'qa'
@@ -886,7 +896,8 @@ export class Presenter {
 
   /** Carries out what one line asked for: a command, or two said together. Null when none of it is one in this state. */
   private carryOut(commands: readonly SlideCommand[]): string | null {
-    if (commands.length === 2 && this.presenting()) {
+    const loading = this.state === 'starting' || this.state === 'checking'
+    if (commands.length === 2 && (this.presenting() || loading)) {
       const move = commands.find(c => MOVES.has(c.kind))!
       const other = commands.find(c => c.kind === 'pause' || c.kind === 'resume')
       if (other) {
@@ -894,7 +905,13 @@ export class Presenter {
         if (i === -1) return this.noSlide((move as { slide: number }).slide)
         // No slide that way: only the pause, or the carry on.
         if (i === null) return this.command(other, 'room')
-        if (other.kind === 'pause') this.pauseAt(i)
+        if (loading) {
+          // Nothing is narrated yet: it is to begin there, now or once someone says carry on.
+          this.beginAt(i)
+          if (other.kind === 'resume') this.command(other, 'room')
+          else if (this.state === 'starting') this.holdOnceShown = true
+          else this.holdAs('asked')
+        } else if (other.kind === 'pause') this.pauseAt(i)
         else this.goOnFrom(i)
         return `${other.kind === 'pause' ? 'pause' : 'carry on'} at slide ${this.slides[i].page}`
       }
@@ -1679,7 +1696,7 @@ export class Presenter {
         if (host.playing()) return
         if (host.quietMs() === 0) {
           // What they are saying is still read as the answer to "Shall I carry on?" when it ends, however long it takes.
-          if (this.window.kind === 'carry_on' && this.state === 'held') this.openCarryOn(true)
+          if (this.window.kind === 'carry_on' && this.state === 'held') this.openCarryOn('late')
           return
         }
         const kind = this.window.kind
@@ -1763,8 +1780,8 @@ export class Presenter {
     else this.openOffer(kind)
   }
 
-  /** The window of "Shall I carry on?". over: someone talks over the question, or was still talking when its time was up. */
-  private openCarryOn(over = false): void {
+  /** The window of "Shall I carry on?". over: someone talks over the question ('talk'), or was still talking when its time was up ('late'). */
+  private openCarryOn(over?: 'talk' | 'late'): void {
     const now = Date.now()
     this.window = { kind: 'carry_on', until: now + this.timing.carryOnWindowMs, opened: now, ms: this.timing.carryOnWindowMs, over }
     this.opts.host.openWindow(this.timing.carryOnWindowMs)
@@ -1776,10 +1793,10 @@ export class Presenter {
   }
 
   /** Opens one, for as long as the room is not quiet: the session's window with it. */
-  private openOffer(kind: OfferKind): void {
+  private openOffer(kind: OfferKind, passed = false): void {
     const { timing } = this
     const ms = { follow_up: timing.followUpMs, invited: timing.inviteMs, questions: timing.questionsMs, anything_else: timing.offerMs }[kind]
-    this.window = { kind, until: Infinity, opened: Date.now(), ms }
+    this.window = { kind, until: Infinity, opened: Date.now(), ms, passed }
     this.opts.host.openWindow(OFFER_AT_MOST_MS, kind)
   }
 

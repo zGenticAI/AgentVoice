@@ -137,3 +137,56 @@ test('a line that asks for the slides to be moved in words Alex does not act on 
   await until(() => s.answered.length === 1, 'it reaches Claude')
   done(s)
 })
+
+test('"Alex, pause and go to slide 5" at "Can everyone see my slides?" shows it and waits; with "carry on" the slides begin there', async () => {
+  for (const [line, begins] of [['Alex, pause and go to slide 5.', false], ['Alex, go to slide 5 and carry on.', true]] as const) {
+    const s = start({ timing: { canSeeQuietMs: 60_000, canSeeWindowMs: 60_000 } })
+    await until(() => s.session.consentDone)
+    s.said('Alex, start the presentation.')
+    await until(() => s.spoken.includes(SLIDES_LINES.canSee))
+    await wait(50)
+    s.said(line)
+    await until(() => shownBy(s).length === 2)
+    if (!begins) {
+      await wait(200)
+      assert.ok(!s.spoken.includes('We ship in March.'), 'it waits')
+      assert.equal(s.presenter.status().held, 'asked')
+      s.said('Alex, carry on.')
+    }
+    await until(() => s.presenter.current === 'qa', line)
+    assert.deepEqual(shownBy(s), ['start 0', 'show 3'], line)
+    assert.ok(s.spoken.includes('We ship in March.') && !s.spoken.includes('Team is twelve dollars.'), line)
+    done(s)
+  }
+})
+
+test('"Alex, pause and go to slide 5" while the slides load: they come up there, and wait', async () => {
+  const s = start({ voice: { [SLIDES_LINES.sharing]: 100 }, latency: 30 })
+  await until(() => s.session.consentDone)
+  s.said('Alex, start the presentation.')
+  await until(() => s.presenter.current === 'starting')
+  s.said('Alex, pause and go to slide 5.')
+  await until(() => s.presenter.status().held === 'asked')
+  await wait(200)
+  assert.ok(!s.spoken.includes('We ship in March.'))
+  s.said('Alex, carry on.')
+  await until(() => s.spoken.includes('We ship in March.'))
+  assert.ok(!s.spoken.includes('Team is twelve dollars.'))
+  done(s)
+})
+
+test('what is said to it about slides, or on the way to the next topic, is not answered when it asks nothing of them now', async () => {
+  for (const line of ['Thanks, Alex. Moving on.', 'Alex, we need to finish the slides by Friday.']) {
+    const s = start({ voice: LONG, answers: [[{ kind: 'say', text: 'You can say "Alex, next slide".' }]] })
+    await until(() => s.session.consentDone)
+    s.said('Alex, I want to go to slide four.')
+    await wait(80)
+    assert.equal(s.answered.length, 0, 'nothing is being presented')
+    await narrating(s)
+    await until(() => s.spoken.includes('Team is twelve dollars.'))
+    s.said(line)
+    await wait(80)
+    assert.equal(s.answered.length, 0, line)
+    done(s)
+  }
+})

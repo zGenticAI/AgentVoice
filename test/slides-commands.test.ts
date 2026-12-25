@@ -6,7 +6,7 @@ import { attention, saidAfterName } from '../src/brain/attention.ts'
 import { isCancelRequest, isLeaveRequest } from '../src/brain/text.ts'
 import { SLIDES_LINES } from '../src/consent.ts'
 import type { AgentName } from '../src/identity.ts'
-import { type OfferKind, type SlideCommand, invitesQuestion, lateNo, makeSlideCommands, neverMindCarryOn, offerCarriesOn, offerReply, slideCommand, slideRequest, slideCommands, windowReply } from '../src/slides/commands.ts'
+import { type OfferKind, type SlideCommand, invitesQuestion, lateNo, makeSlideCommands, neverMindCarryOn, offerCarriesOn, offerReply, offerToSomeone, slideCommand, slideRequest, slideCommands, windowReply } from '../src/slides/commands.ts'
 
 const POSITIVES: [string, SlideCommand][] = [
   ['Alex, start the presentation.', { kind: 'start' }],
@@ -377,9 +377,12 @@ test('after an answer, or at "Any questions so far?": no more, a moment, only th
     ['Not now, thanks.', 'done done done done'], ["That's enough.", 'done done done done'], ['Not yet.', 'wait wait done wait'],
     ['Hold on a second.', 'wait wait wait wait'], ['Yes, I have one.', 'wait wait wait wait'], ['Let me think for a second.', 'wait wait wait wait'],
     // Said to whoever has the question; with more, or by name, it carries on.
-    ['Go ahead.', 'done wait done done'], ['Please do.', 'done wait done done'], ['No, go ahead.', 'done done done done'], ['Alex, go ahead.', 'done done done done'],
+    ['Go ahead.', 'wait wait wait done'], ['Please do.', 'wait wait wait done'], ['No, go ahead.', 'done done done done'], ['Alex, go ahead.', 'done done done done'],
     ['No thanks, all good, thank you.', 'done done done done'],
     ['Yes.', 'nothing wait wait done'], ['Thanks.', 'nothing wait done done'], ['Thanks, Alex.', 'nothing wait done done'], ['Okay.', 'nothing wait nothing done'],
+    ['Hold on, Alex.', 'wait wait wait wait'], ['Wait, Alex.', 'wait wait wait wait'], ['Not yet, Alex.', 'wait wait done wait'], ['Alex, not yet.', 'wait wait done wait'],
+    ['Actually, yes.', 'nothing wait wait wait'], ['Yes, actually.', 'nothing wait wait wait'], ['Yes, there is.', 'wait wait wait wait'], ['Yes, one more thing.', 'wait wait wait wait'],
+    ['Thanks, Alex. Moving on.', 'done done done done'], ["Okay Alex, let's move on.", 'done done done done'],
     ['What about support?', '- - - -'], ['Alex, hold on.', '- - - -'], ['Alex, never mind.', '- - - -'], ['No, but what about support', '- - - -'], ['Is that all?', '- - - -'], ['Go ahead, Omar.', '- - - -'],
   ]
   for (const [line, readings] of table) assert.equal(kinds.map(kind => offerReply(line, kind) ?? '-').join(' '), readings, line)
@@ -399,6 +402,14 @@ test('"never mind" with "carry on" after it carries on; alone, or with the rest 
   for (const line of ['Alex, never mind.', "Alex, that's okay.", 'Alex, carry on.', 'Alex, never mind. Sarah, carry on.', 'Alex, never mind. Go ahead.', 'Never mind, carry on.']) assert.ok(!neverMindCarryOn(line), line)
 })
 
+test('"Shall I carry on?" gets its answer in more words too; and what people may be saying to each other', () => {
+  for (const line of ['Yes, you can carry on.', 'Yes, please continue.', 'Moving on.', 'No, carry on.']) assert.equal(windowReply(line), 'yes', line)
+  for (const line of ['No, give us a moment.', 'Hold on, Alex.', 'Not yet, Alex.', 'No, not now.']) assert.equal(windowReply(line), 'no', line)
+  for (const line of ['Give Priya a moment.', 'And what did they pay?', 'That was the old plan.', 'Alex, hold on, what did they pay?']) assert.equal(windowReply(line), null, line)
+  for (const line of ['Go ahead.', 'No.', 'No, go ahead.', 'Nothing.']) assert.ok(offerToSomeone(line), line)
+  for (const line of ['No, Alex.', "No, that's all.", 'Carry on.', 'Yes.']) assert.ok(!offerToSomeone(line), line)
+})
+
 test('a line said over and over is read at once: the lists of phrases overlap, and no way to split them is tried twice', () => {
   for (const line of ['no thanks ', 'thanks ', 'thank you ', "that's all good ", 'please, ', 'next slide, ', 'never mind, ', 'carry on. '].flatMap(p => [p.repeat(400) + 'everyone', `Alex, ${p.repeat(400)}`])) {
     const from = performance.now()
@@ -415,9 +426,12 @@ test('a line said over and over is read at once: the lists of phrases overlap, a
 test('"carry on" with thanks, and requests about the slides in other words', () => {
   for (const line of ['Thanks, carry on.', "No, that's all, carry on.", 'No, please continue.', 'Yes, go on.']) assert.ok(offerCarriesOn(line), line)
   for (const line of ['No.', "That's all, thanks.", 'All good.']) assert.ok(!offerCarriesOn(line), line)
-  for (const line of ['Alex, I want to go to slide four.', 'Alex, move on.', 'Alex, finish the presentation.', 'Alex, next slide, next slide, next slide.', 'Alex, scroll down the page.']) {
+  for (const line of ['Alex, I want to go to slide four.', 'Alex, move on.', 'Alex, finish the presentation.', 'Alex, next slide, next slide, next slide.', 'Alex, scroll down the page.', 'Alex, start the deck over.', 'Alex, put the slides back up.']) {
     assert.equal(slideCommands(line), null, line)
     assert.ok(slideRequest(line), line)
   }
-  for (const line of ['Alex, the slides look great.', "Alex, don't go to the next slide yet.", 'Alex, thanks for the slides.', 'Alex, nice slide.', 'I want to go to slide four.', 'Alex, can you show the numbers on this slide?']) assert.ok(!slideRequest(line), line)
+  for (const line of [
+    'Thanks, Alex. Moving on.', "Okay Alex, let's move on.", 'Alex, we need to move on.', 'Alex, we need to finish the slides by Friday.', 'Alex, get the slides to Sarah later.', 'Alex, get the slides to Sarah.', 'Alex, share the slides with the team.', 'Alex, bring the slides to the meeting tomorrow.',
+    'Alex, the slides look great.', "Alex, don't go to the next slide yet.", 'Alex, thanks for the slides.', 'Alex, nice slide.', 'I want to go to slide four.', 'Alex, can you show the numbers on this slide?',
+  ]) assert.ok(!slideRequest(line), line)
 })

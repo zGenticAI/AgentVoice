@@ -432,3 +432,77 @@ test('stopped at "Any questions so far?" and started again, the page does not sa
   assert.equal(s.surface.calls.slice(s.surface.calls.indexOf('stop')).includes('questions on'), false)
   done(s)
 })
+
+test('after an answer, what people say to each other neither carries the slides on nor asks Alex', async () => {
+  const s = start({ voice: LONG, timing: { followUpMs: 60_000 }, answers: [[{ kind: 'say', text: 'It is per month.' }], [{ kind: 'say', text: 'No, only this year.' }], [{ kind: 'say', text: 'For everyone.' }]] })
+  await answeredOnce(s, 'Alex, is that per month?', 'It is per month.')
+  await wait(100)
+  for (const line of ['Is that what we pay now, Priya?', 'No.', 'Priya, what did we pay last year?', 'Nothing.', 'Thanks.']) {
+    s.said(line)
+    await wait(80)
+  }
+  assert.equal(s.presenter.status().held, 'question')
+  assert.equal(s.after('It is per month.').length, 0, 'still waiting')
+  // They have been at it for a while: the talk is theirs, until someone says the name.
+  const live = s.session as any
+  assert.notEqual(live.offerAside, null)
+  live.offerAside -= 20_000
+  s.said('And how many seats was that?')
+  await wait(80)
+  assert.equal(s.answered.length, 1)
+  s.said('Alex, is that every year?')
+  await until(() => s.spoken.includes('No, only this year.'))
+  await wait(80)
+  s.said('And for new customers too?')
+  await until(() => s.spoken.includes('For everyone.'), 'a new answer, a new wait')
+  done(s)
+})
+
+test('"Go ahead." after an answer or at "Any questions so far?" is for whoever has a question: the slides wait for it', async () => {
+  const s = start({ deck: seven('', { 1: 'questions: yes\n' }), timing: { questionsMs: 60_000, inviteMs: 60_000 }, answers: [[{ kind: 'say', text: 'It is per month.' }]] })
+  await narrating(s)
+  await until(() => s.spoken.includes(CHECKS[0]))
+  await wait(40)
+  s.said('Go ahead.')
+  await wait(150)
+  assert.equal(s.after(CHECKS[0]).length, 0)
+  s.said('The twelve dollars, per month or per year')
+  await until(() => s.spoken.includes('It is per month.'))
+  done(s)
+})
+
+test('"Hold on, Alex." after an answer holds the slides, as "Hold on." does', async () => {
+  for (const line of ['Hold on, Alex.', 'Not yet, Alex.', 'Actually, yes.']) {
+    const s = start({ voice: LONG, timing: { followUpMs: 60, offerMs: 150, inviteMs: 60_000 }, answers: [[{ kind: 'say', text: 'It is per month.' }]] })
+    await answeredOnce(s, 'Alex, is that per month?', 'It is per month.')
+    await until(() => s.spoken.includes(ASKED))
+    await wait(50)
+    s.said(line)
+    await wait(350)
+    assert.equal(s.presenter.status().held, 'asked', line)
+    assert.equal(s.after(ASKED).length, 0, line)
+    done(s)
+  }
+})
+
+test('side talk that goes on past the time of "Shall I carry on?" is not answered, though it ends on a question', async () => {
+  const ASK = SLIDES_LINES.shallCarryOn
+  const s = start({ voice: { ...LONG, [ASK]: 100 }, paced: new Set([ASK]) })
+  await narrating(s)
+  await until(() => s.spoken.includes('Team is twelve dollars.'))
+  await wait(50)
+  s.said('Is that the price from last year or the new one')
+  await until(() => s.spoken.includes(ASK))
+  await wait(170)
+  const before = s.spoken.length
+  s.flux.turn('StartOfTurn', '')
+  s.flux.turn('Update', 'We sent them the offer')
+  await wait(400) // the window is 150 ms here
+  s.flux.turn('EndOfTurn', 'We sent them the offer in May, and what did the customer say about it?')
+  await until(() => s.spoken.length > before)
+  assert.equal(s.spoken[before], ASK, 'asked again')
+  assert.equal(s.answered.length, 0)
+  s.said('Yes, you can carry on.')
+  await until(() => s.after(ASK).includes('Team is twelve dollars.'))
+  done(s)
+})

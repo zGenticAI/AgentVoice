@@ -1089,7 +1089,9 @@ test('a session that may not get events is asked to check while a meeting is on 
   assert.equal(idle.got.some(m => m.type === 'meeting_started'), false, 'that went to the active session')
   assert.deepEqual([checks(codex), checks(idle)], [[], ['k1']])
   const joined = await linkSaying(port, false, true)
+  await settle(150)
   assert.deepEqual(checks(joined), ['k1'], 'linked during the meeting')
+  assert.deepEqual(checks(idle), ['k1'], 'once is enough')
   idle.send({ type: 'hello', can_push: true })
   await settle()
   const later = await linkSaying(port, false, true)
@@ -1118,4 +1120,69 @@ test('a question nobody can take goes to a session that may not get it as well, 
   assert.equal(out.why, 'no_taker')
   await settle()
   assert.deepEqual(maybe.questions().map(m => m.question), ['status?'])
+})
+
+test('a late answer in the chat is one session\'s: what another sends of its own is kept, and never mixed in', async t => {
+  const posted: string[] = []
+  const kept: string[] = []
+  const bridge = new SessionBridge(
+    { ...quiet(), lateAnswer: (_m, _q, answer) => (kept.push(answer.spoken), { ok: true }), postLate: async (_m, _q, answer) => (posted.push(answer.spoken), true) },
+    { partWaitMs: 5000 },
+  )
+  const { wss, port } = serve(bridge)
+  const a = await linkSaying(port, false)
+  const b = await linkSaying(port, false)
+  t.after(() => ([a, b].forEach(s => s.ws.terminate()), wss.close()))
+  await bridge.ask(pilot, 40) // nobody has claimed the questions: both get it
+  await settle()
+  const id = a.questions()[0].id
+  assert.equal(b.questions()[0].id, id)
+  const say = async (s: typeof a, spoken: string, more: boolean) => {
+    s.send({ type: 'reply', id, spoken, more, request_id: spoken })
+    return acked(s, spoken)
+  }
+  await say(a, 'It is two million.', true)
+  await say(b, 'I found it in the plan.', true)
+  assert.deepEqual([(await say(b, 'It is 1.8 million.', false)).posted, posted.length], [undefined, 0])
+  assert.equal((await say(a, 'Half is spent.', false)).posted, true)
+  assert.deepEqual(posted, ['It is two million. Half is spent.'])
+  assert.deepEqual(kept, ['It is two million.', 'I found it in the plan.', 'It is 1.8 million.', 'Half is spent.'])
+})
+
+test('two parts of a stopped answer that come together: nobody waits for the last one again', async t => {
+  const turn = new AbortController()
+  const s = await inParts(t, undefined, turn.signal)
+  await s.part('On 3 March.', true)
+  const { next } = (await s.answer)!
+  turn.abort()
+  const link = [...(s.bridge as any).links][0]
+  const id = s.a.questions()[0].id
+  const send = (spoken: string, more: boolean) => link.ws.emit('message', Buffer.from(JSON.stringify({ type: 'reply', id, spoken, more })))
+  send('It takes two weeks.', true)
+  send('It ends on the 17th.', false)
+  const second = (await next)!
+  assert.equal((await Promise.race([second.next, settle(200)]) as SessionAnswer | undefined)?.spoken, 'It ends on the 17th.')
+  assert.equal(waitsForMore(s.bridge), 0)
+})
+
+test('a session that links during a meeting and takes its questions is not asked to check; and a meeting that is over warns of nothing', async t => {
+  const warned: string[] = []
+  t.mock.method(console, 'warn', (line: string) => void warned.push(line))
+  const bridge = new SessionBridge(quiet(), { unconfirmedAfterMs: 350 })
+  const { wss, port } = serve(bridge)
+  t.after(() => wss.close())
+  bridge.notify({ type: 'meeting_started', meeting: 'k1' })
+  const s = await link(port)
+  t.after(() => s.ws.terminate())
+  s.send({ type: 'hello', can_push: false, unconfirmed: true })
+  await settle(20)
+  s.send({ type: 'claim', hold_until: Date.now() + 60_000 })
+  await settle(200)
+  assert.deepEqual(s.got.filter(m => m.type === 'check_events'), [])
+  s.send({ type: 'claim', hold_until: 0 })
+  bridge.notify({ type: 'meeting_ended', meeting: 'k1', transcript_file: '/t.md', questions: [], minutes_file: '' })
+  bridge.notify({ type: 'meeting_started', meeting: 'k2' })
+  bridge.notify({ type: 'meeting_ended', meeting: 'k2', transcript_file: '/t.md', questions: [], minutes_file: '' })
+  await settle(400)
+  assert.deepEqual(warned, [])
 })

@@ -265,9 +265,10 @@ Slide commands are never questions: they are not in the minutes' "Asked of Alex"
 
 ### After an answer
 
-Once Alex has answered a question, the slides wait 7 seconds for a follow-up, from the end of its voice, and a follow-up then needs no name: "And is that per user?" is answered. Talk that isn't for Alex is left alone, and the time starts again after it. If nothing comes, Alex asks once "Anything else on that, or shall I carry on?". "No", or silence, carries on; a question is answered; "hold on" waits until someone says "Alex, carry on".
+Once Alex has answered a question, the slides wait 7 seconds for a follow-up, from the end of its voice, and a follow-up then needs no name: "And is that per user?" is answered. Talk that isn't for Alex is left alone, and the time starts again after it. Once someone has asked a colleague something and they have talked on for 15 seconds, a question for Alex needs its name again (at once for anyone but the person who asked Alex, with [names turned on](speaker-names.md#what-alex-does-with-it)). If nothing comes, Alex asks once "Anything else on that, or shall I carry on?". "No", or silence, carries on; a question is answered; "hold on" waits until someone says "Alex, carry on".
 - **"Alex, carry on"** goes on at once, at any moment.
 - **"Alex, can I ask a question?"** gets longer: after "Of course, go ahead." the slides wait 15 seconds for the question.
+- **"Go ahead."**, without the name, is taken as said to someone who has a question: Alex waits for it.
 - **"Thanks, Alex."** needs no "Anything else": the slides go on when the time is up.
 
 `SLIDES_FOLLOW_UP_SECONDS` in `.env` sets the 7 seconds, from 0 to 60 (restart the service). With 0, the slides go on straight after an answer, and nothing is asked.
