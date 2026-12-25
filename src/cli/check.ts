@@ -16,7 +16,7 @@ import { agentvoiceCommand } from '../setup/node-path.ts'
 import { cloneFileWarnings } from '../local-token.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
-import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
+import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, NOT_YET_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
@@ -224,7 +224,7 @@ console.log(
 console.log(`  Meeting language: ${PACK ? `${PACK.english}, and English` : 'English'} (MEETING_LANGUAGE)`)
 if (PACK) {
   console.log(`  Asked to stay quiet, to answer in the chat, and to talk again: ${[QUIET_POST, IN_CHAT_POST, BACK_LINE].join(' | ')}`)
-  console.log(`  While it takes a moment, and while your session looks something up: ${[...SLOW_LINES, ...PROGRESS_LINES].join(' | ')}`)
+  console.log(`  While it takes a moment, and while your session looks something up: ${[...SLOW_LINES, ...PROGRESS_LINES, NOT_YET_LINE].join(' | ')}`)
   console.log(`  Said back to a hello, a goodbye and "no jokes": ${[HELLO_LINE, GOODBYE_LINE, NO_JOKES_LINE].join(' | ')}`)
   console.log(`  Under details in the chat, and said when all of an answer went there: ${[...Object.values(SOURCE_LINES), POSTED_LINE].join(' | ')}`)
   console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line, the chat notice and these lines before you use them.`)

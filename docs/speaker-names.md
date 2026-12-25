@@ -39,6 +39,6 @@ Anyone can show any name in a meeting, and a match can be wrong. Alex and the mi
 
 ## What it changes for the people in the meeting
 
-- The chat notice says it: "I transcribe this meeting, noting who said what by the names shown here, to answer questions when asked by name". The spoken line doesn't change. Whether that is enough where you are is yours to judge: see [Responsible use](../README.md#responsible-use).
+- The chat notice says it: "I transcribe this meeting, noting who said what by the names shown here, to answer questions when asked by name". The spoken line doesn't change. Whether that is enough where you are is yours to judge: see [Responsible use](../README.md#responsible-use-consent-and-the-law).
 - The participants' display names, platform ids and speaking reach the service from Recall through your tunnel. The names then go wherever the transcript goes: to Anthropic with each answer and for the minutes, and to your coding session.
 - The service keeps the names in memory while the meeting lasts, and the ids and emails not at all. The log never has a name. "Alex, please leave", or removing Alex, drops them with the transcript.

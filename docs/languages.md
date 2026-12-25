@@ -9,7 +9,7 @@ It has not been tried in a real meeting in any of them, and no native speaker ha
 In a clone, commands are `npm run <command> -- …`, settings are in `.env` and data is in `data/`. Installed from npm, they are `agentvoice <command> …`, `~/.agentvoice/.env` and `~/.agentvoice/data/`.
 
 1. Put `MEETING_LANGUAGE=es` (or `fr`, `de`, `pt`, `it`) in `.env`.
-2. Run `npm run check`. It prints the consent line and the chat notice in that language. Have someone who speaks it read them, against the recording and consent rules where you and the people you meet are. The wording is in `src/languages.ts`.
+2. Run `npm run check`. It prints the consent line, the chat notice and the other lines to check in that language. Have someone who speaks it read them, against the recording and consent rules where you and the people you meet are. The wording is in `src/languages.ts`.
 3. Choose an ElevenLabs voice that sounds right in that language (`ELEVENLABS_VOICE_ID`): most voices speak all five, some with an accent.
 4. Restart the service, and the zoom-meeting channel, which reads the name's rules when it starts. The fixed lines are made again in the new language, which costs about what they cost the first time.
 
