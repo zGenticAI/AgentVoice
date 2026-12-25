@@ -54,7 +54,7 @@ Setup rewrites `opencode.json` when you run it again, after upgrading AgentVoice
 | | Claude Code | OpenCode |
 | --- | --- | --- |
 | A question the brief can't answer | the meeting-assistant takes it; with none running, it arrives in the session | the same, once the channel knows which session is yours and has found the service; until then, Alex says at once "I can't reach Sam's notes right now, so I'll pass that question on to Sam." |
-| A question the meeting-assistant hasn't collected after 45 seconds | goes to the session | the same, or Alex says it can't reach your notes, then |
+| A question the meeting-assistant hasn't collected after 20 seconds | goes to the session | the same, or Alex says it can't reach your notes, then |
 | A meeting started with `npm run join` | its questions arrive in the session | the same, if you used one of the five tools above in the session since the channel started (writing the shared brief with `set_brief` counts) |
 | `meeting_started`, `presentation` and `meeting_ended` events | `<channel>` events in the session | messages in your session, each starting `[AgentVoice zoom-meeting event]` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | the same |

@@ -17,6 +17,7 @@
 // owner: they are stripped first, and the canonical text (what npm run join and the channel will send) never has one.
 // Here: the parser, its errors and warnings, the check against the prepared deck, the time estimate, the canonical
 // text, the skeleton prepare writes, and the update merge, which never changes a written paragraph.
+import { endsOnQuestion } from '../brain/attention.ts'
 import { SentenceSplitter } from '../brain/text.ts'
 import { WORDS } from '../commands.ts'
 import { MS_PER_CHAR, spokenLength } from '../pipeline/playback.ts'
@@ -34,6 +35,10 @@ export const MAX_HOLD_S = 30
 export const MAX_PAUSE_S = 60
 export const MAX_MINUTES = 240
 const MAX_HEADING = 120
+/** questions-every: how many slides may pass between two "Any questions so far?". */
+export const MAX_QUESTIONS_EVERY = 50
+/** What one takes when nobody has a question: the line, and the wait after it (questionsMs in presenter.ts). For the estimate. */
+export const QUESTIONS_MS = 9_500
 
 // The pacing the presenter will add around each slide: the lead after a slide appears before it is talked about, and
 // the room's quiet before the next one. Only for the estimate; real timing is known only in a meeting.
@@ -55,6 +60,8 @@ export interface Section {
   onRequest: boolean
   exclude: boolean
   check: 'yes' | 'changed' | null
+  /** After the slide, whether to ask for questions: true or false as the owner wrote it, null for as questions-every says. */
+  questions: boolean | null
   /** The spoken text: each paragraph on one line, emphasis and links taken out. */
   paragraphs: string[]
   /** The paragraphs' sentences, as the service will say them, one at a time. */
@@ -67,6 +74,8 @@ export interface Script {
   deck: string
   title: string | null
   minutes: number | null
+  /** Ask "Any questions so far?" after every so many slides; 0 or null: only after a slide with "questions: yes". */
+  questionsEvery: number | null
   sections: Section[]
 }
 
@@ -138,7 +147,8 @@ function keyValue(text: string): { key: string; value: string; written: string }
 }
 
 const HEADING = /^##[ \t]+(\d{1,4})(?:[ \t]*[·:–-][ \t]*(.*?))?[ \t]*$/
-const KEYS = ['hold', 'pause', 'on-request', 'exclude', 'check'] as const
+const KEYS = ['hold', 'pause', 'questions', 'on-request', 'exclude', 'check'] as const
+const FRONT_KEYS = ['deck', 'title', 'minutes', 'questions-every']
 
 /** Seconds, as "3s", "3 s" or "3", from 0 to max. */
 function seconds(value: string, max: number): number | null {
@@ -160,7 +170,9 @@ function notSpeech(text: string): string {
   if (t.startsWith('#')) return 'a heading must be "## <page> · <title>", with the PDF page number'
   if (/^([-*_])(\s*\1){2,}$/.test(t)) return 'a rule (---) is not speech'
   const key = keyValue(t)
-  if (key && (KEYS as readonly string[]).includes(key.key)) return `"${key.key}:" looks like a key, but it is in the spoken text: keys go directly under the heading`
+  // "Questions: just say my name." is speech, and in scripts written before the key was one.
+  const speech = key?.key === 'questions' && yesNo(key.value) === null
+  if (key && !speech && (KEYS as readonly string[]).includes(key.key)) return `"${key.key}:" looks like a key, but it is in the spoken text: keys go directly under the heading`
   return ''
 }
 
@@ -233,8 +245,8 @@ function outline(source: string, errors: Problem[]): Outline | null {
     const { text, n } = lines[i]
     if (!text.trim() || text.trim().startsWith('#')) continue
     const kv = keyValue(text)
-    if (!kv || !['deck', 'title', 'minutes'].includes(kv.key)) {
-      if (!unknown) errors.push({ line: n, message: 'this is not a front matter key: they are deck, title and minutes' })
+    if (!kv || !FRONT_KEYS.includes(kv.key)) {
+      if (!unknown) errors.push({ line: n, message: 'this is not a front matter key: they are deck, title, minutes and questions-every' })
       unknown = true
       continue
     }
@@ -302,6 +314,7 @@ export function parseScript(source: string): Parsed {
   const front = stripComments(normalise(source), [])
   let title: string | null = null
   let minutes: number | null = null
+  let questionsEvery: number | null = null
   let deckLine = 1
   for (const { text, n } of front) {
     if (n - 1 >= shape.frontEnd) break
@@ -320,6 +333,11 @@ export function parseScript(source: string): Parsed {
       if (!(m >= 1 && m <= MAX_MINUTES)) errors.push({ line: n, message: `minutes: must be a whole number of minutes, 1 to ${MAX_MINUTES}` })
       else minutes = m
     }
+    if (kv.key === 'questions-every') {
+      const every = /^\d+$/.test(kv.value) ? Number(kv.value) : /^(?:no|off)$/i.test(kv.value) ? 0 : NaN
+      if (!(every >= 0 && every <= MAX_QUESTIONS_EVERY)) errors.push({ line: n, message: `questions-every: takes a number of slides, 1 to ${MAX_QUESTIONS_EVERY}, or "no" to not ask` })
+      else questionsEvery = every
+    }
   }
   const deck = shape.deck ?? ''
   if (shape.deck !== null && !DECK_ID.test(deck)) {
@@ -331,7 +349,7 @@ export function parseScript(source: string): Parsed {
     const at = { line: raw.headingLine + 1, page: raw.page }
     const section: Section = {
       page: raw.page, heading: raw.heading, line: raw.headingLine + 1,
-      hold: null, pause: null, onRequest: false, exclude: false, check: null, paragraphs: [], sentences: [], todo: false,
+      hold: null, pause: null, onRequest: false, exclude: false, check: null, questions: null, paragraphs: [], sentences: [], todo: false,
     }
     if (raw.heading.length > MAX_HEADING || /[\p{Cc}\p{Cf}]/u.test(raw.heading)) errors.push({ ...at, message: raw.heading.length > MAX_HEADING ? `the heading's title is over ${MAX_HEADING} characters` : "the heading's title has a control or invisible character in it" })
     else if (/<!--|--!?>/.test(raw.heading)) errors.push({ ...at, message: "the heading's title has a broken comment: a comment must be whole, <!-- like this -->" })
@@ -349,10 +367,11 @@ export function parseScript(source: string): Parsed {
         const s = seconds(value, max)
         if (s === null) errors.push({ ...where, message: `${key}: takes seconds from 0 to ${max}, such as "${key}: 3s"` })
         else section[key] = s
-      } else if (key === 'on-request' || key === 'exclude') {
+      } else if (key === 'on-request' || key === 'exclude' || key === 'questions') {
         const yes = yesNo(value)
         if (yes === null) errors.push({ ...where, message: `${key}: takes yes or no` })
         else if (key === 'exclude') section.exclude = yes
+        else if (key === 'questions') section.questions = yes
         else section.onRequest = yes
       } else if (key === 'check') {
         if (value === 'yes' || value === 'changed') section.check = value
@@ -419,7 +438,7 @@ export function parseScript(source: string): Parsed {
     }
     sections.push(section)
   }
-  const script: Script = { deck, title, minutes, sections }
+  const script: Script = { deck, title, minutes, questionsEvery, sections }
   if (sections.length && !sections.some(s => !s.exclude && !s.onRequest)) errors.push({ message: 'nothing to present: every section is excluded or on request' })
   const length = canonicalText(script).length
   if (length > MAX_SCRIPT_CHARS) errors.push({ message: `the script is ${length} characters without its comments: at most ${MAX_SCRIPT_CHARS} (about 45 minutes)` })
@@ -461,6 +480,27 @@ export function sectionMs(section: Section): number {
   return speech + LEAD_MS + (section.hold ?? 0) * 1000 + (section.pause ?? 0) * 1000 + QUIET_MS
 }
 
+/**
+ * The slides after which the assistant asks "Any questions so far?", by page, in order: every questions-every slides, and
+ * after each slide with "questions: yes". Counted over the narrated slides, and again from each place, and from a slide that
+ * ends on a question of its own with a pause, which asks already. Not after one with "questions: no" (then after the
+ * next), nor by count just before the last slide, which is when questions come anyway, and never after the last one.
+ */
+export function questionPlaces(script: Script): number[] {
+  const narrated = script.sections.filter(s => !s.exclude && !s.onRequest && !s.todo).sort((a, b) => a.page - b.page)
+  const every = script.questionsEvery ?? 0
+  const places: number[] = []
+  let since = 0
+  narrated.slice(0, -1).forEach((section, i) => {
+    since++
+    const asks = (section.pause ?? 0) > 0 && endsOnQuestion(section.sentences.at(-1) ?? '')
+    const due = every > 0 && since >= every && i < narrated.length - 2 && !asks
+    if (section.questions ?? due) places.push(section.page)
+    if (asks || places.at(-1) === section.page) since = 0
+  })
+  return places
+}
+
 export interface Checked extends Parsed {
   /** The narrated sections (in order, not on request, not excluded, written), and their estimate. */
   narrated: number
@@ -468,6 +508,8 @@ export interface Checked extends Parsed {
   excluded: number
   /** Sections still TODO: not written yet, so neither narrated nor estimated. */
   todo: number
+  /** Where it asks "Any questions so far?", by page (questionPlaces). Their waits are in totalMs. */
+  questionsAfter: number[]
   totalMs: number
   /** Each section's estimate, by page. */
   estimates: Map<number, number>
@@ -482,7 +524,7 @@ export interface Checked extends Parsed {
 export function checkScript(parsed: Parsed, manifest: Manifest | null, opts: { figures?: boolean } = {}): Checked {
   const errors = [...parsed.errors]
   const warnings = [...parsed.warnings]
-  const result: Checked = { script: parsed.script, errors, warnings, narrated: 0, onRequest: 0, excluded: 0, todo: 0, totalMs: 0, estimates: new Map() }
+  const result: Checked = { script: parsed.script, errors, warnings, narrated: 0, onRequest: 0, excluded: 0, todo: 0, questionsAfter: [], totalMs: 0, estimates: new Map() }
   const script = parsed.script
   if (!script) return result
   const slides = new Map(manifest?.slides.map(s => [s.n, s]) ?? [])
@@ -527,6 +569,14 @@ export function checkScript(parsed: Parsed, manifest: Manifest | null, opts: { f
     }
     for (const code of slide.warnings) warnings.push({ page: section.page, message: `the slide ${WARNINGS[code]}`, fromDeck: true })
   }
+  result.questionsAfter = questionPlaces(script)
+  result.totalMs += result.questionsAfter.length * QUESTIONS_MS
+  const last = script.sections.filter(s => !s.exclude && !s.onRequest).sort((a, b) => a.page - b.page).at(-1)
+  for (const s of script.sections) {
+    if (!s.questions || s.exclude) continue
+    if (s === last) warnings.push({ line: s.line, page: s.page, message: '"questions: yes" does nothing on the last slide: questions come after it anyway' })
+    else if (s.onRequest) warnings.push({ line: s.line, page: s.page, message: '"questions: yes" does nothing on a slide shown only on request' })
+  }
   if (manifest) {
     for (const slide of manifest.slides) {
       if (!sectioned.has(slide.n)) warnings.push({ page: slide.n, message: "no section, so it won't be shown" })
@@ -546,6 +596,7 @@ export function canonicalText(script: Script): string {
   const out = ['---', `deck: ${script.deck}`]
   if (script.title) out.push(`title: ${script.title}`)
   if (script.minutes) out.push(`minutes: ${script.minutes}`)
+  if (script.questionsEvery) out.push(`questions-every: ${script.questionsEvery}`)
   out.push('---')
   for (const s of script.sections) {
     out.push('')
@@ -556,6 +607,7 @@ export function canonicalText(script: Script): string {
     out.push(s.heading ? `## ${s.page} · ${s.heading}` : `## ${s.page}`)
     if (s.hold !== null) out.push(`hold: ${s.hold}s`)
     if (s.pause !== null) out.push(`pause: ${s.pause}s`)
+    if (s.questions !== null) out.push(`questions: ${s.questions ? 'yes' : 'no'}`)
     if (s.onRequest) out.push('on-request: yes')
     if (s.check) out.push(`check: ${s.check}`)
     for (const p of s.paragraphs) out.push('', p)
@@ -599,6 +651,8 @@ export function scriptHelp(name: string, scriptPath: string): string {
      Keys go directly under a heading, then a blank line before the spoken text:
        hold: 3s          extra seconds on the slide before speaking, for reading (0 to 30)
        pause: 5s         silence after the last sentence (0 to 60); a question there can be answered without the name
+       questions: yes    ask "Any questions so far?" after this slide ("no": never after it). At the top of the
+                         script, "questions-every: 4" asks after every four slides, and "no" turns that off
        on-request: yes   a backup slide: shown only when someone asks for it
        exclude: yes      never shown, and never sent to the meeting
        check: yes        drafted, not yet read by you: delete the line once you have
@@ -618,6 +672,7 @@ export function skeleton(manifest: Manifest, opts: { name: string; scriptPath: s
     `deck: ${manifest.id}      # written by prepare: don't change it`,
     ...(title ? [`title: ${title}`] : []),
     '# minutes: 15       # how long you have: check compares its estimate with it',
+    'questions-every: 4  # asks "Any questions so far?" after every 4 slides: another number, or "no"',
     '---',
     '',
     scriptHelp(opts.name, opts.scriptPath),

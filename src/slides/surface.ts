@@ -21,6 +21,8 @@ export interface SlideSurface {
   show(i: number, also?: readonly number[]): Promise<'shown' | 'timeout'>
   /** Shows a frame instead of the slides: no slide content, only the AI disclosure. */
   frame(kind: 'paused' | 'ended'): void
+  /** Says on the page, over the slide, that the assistant is taking questions now, or takes that away. */
+  questions(on: boolean): void
   /**
    * Blanks the page and revokes its link at once, and asks Recall to stop the share (only the share) until it does, in
    * the background: resolves once Recall has, or once its first try has not. Never rejects.

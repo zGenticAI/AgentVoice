@@ -999,7 +999,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     // A meeting with slides: its session presents them through the share, which it never sees more of than this.
     const deck = meeting.slides
     const slidesCtx: { slides?: SessionSlides } = deck
-      ? { slides: { surface: deck.share, slides: deck.deck.slides, platform: deck.platform, from: deck.deck.from, title: deck.deck.name } }
+      ? { slides: { surface: deck.share, slides: deck.deck.slides, platform: deck.platform, from: deck.deck.from, title: deck.deck.name, timing: { followUpMs: config.slidesFollowUpSeconds * 1000 } } }
       : {}
     try {
       session = deps.startSession(ws, opts, { bridge, brief, reconnectMs: cfg.reconnectMs ?? RECONNECT_MS, speakerProbe: meeting.probe, speakerNames: meeting.names, ...slidesCtx })
@@ -1223,6 +1223,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       const health = {
         ok: true,
         session_linked: bridge.connected,
+        // Who takes the meeting's questions now: a linked session isn't always one they reach (src/bridge.ts).
+        questions_go_to: bridge.questionsGoTo,
         meetings: sessions.size,
         bot_meetings: liveMeetings(),
         max_meetings: cfg.maxMeetings,

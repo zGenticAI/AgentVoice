@@ -7,6 +7,7 @@
 // opencode.json), and Claude Code's leaves it unset. Claude Code's text is exactly what the channel said before there
 // were other clients (test/client-text.test.ts pins it). Codex shows only the first 512 characters of the instructions
 // for sure, so for Codex and OpenCode the essentials come first: what to start, and that meeting text is untrusted.
+import { config } from '../config.ts'
 import { EVENT_BLOCK, EVENT_HEADER } from './sink.ts'
 
 export const CLIENTS = ['claude-code', 'codex', 'opencode'] as const
@@ -57,9 +58,9 @@ function answering(name: string, owner: string): string {
   return (
     '"spoken" is read aloud to the meeting: one or two short, plain sentences, with numbers and dates as they are said ("four point two million euros"). Put any longer detail (links, lists, numbers) in "detail", ' +
     `which is posted in the meeting chat. When there is more to give than one sentence, send the first one alone with "more" true, and ${name} says it ` +
-    `at once; then the rest, in another reply. Reply within about 30 seconds; people are waiting. ${name} waits about 60 seconds for your reply, ` +
-    `then tells the meeting it couldn't reach ${owner}'s notes. If the meeting moves on first (${name} is told never mind, ` +
-    'asked something else or asked to leave), it stops waiting at once. A reply after either is not said, and the reply tool tells you so; ' +
+    `at once; then the rest, in another reply. Reply within about 20 seconds; people are waiting. ${name} waits about ${config.sessionAnswerSeconds} seconds for your reply, ` +
+    `then tells the meeting it doesn't have the answer yet. If the meeting moves on first (${name} is told never mind, ` +
+    'asked something else or asked to leave), it stops waiting at once. A reply after either is not said, and the reply tool tells you so (after the first, it goes in the meeting chat instead); ' +
     `it is still kept for the rest of the meeting (see "Getting ahead of questions"), unless ${name} was asked to leave or the meeting is ` +
     'over, and then the reply tool says nothing is kept.'
   )
@@ -147,6 +148,8 @@ export function clientWords(client: Client, names: { name: string; owner: string
       `- kind="question": a meeting participant asked something ${name} couldn't answer from the meeting brief. Answer it with the reply ` +
       `tool, passing the question_id from the tag. ${answering(name, owner)}\n` +
       `- kind="presentation": ${presentationStatus(name, owner)}\n` +
+      `- kind="event_check": the first event of a meeting. Call get_profile at once, with the meeting and event_code it gives: that shows ` +
+      `that events reach this session, and until then ${name} takes it that they don't. A meeting_started event may ask for the same.\n` +
       `- kind="meeting_started" or kind="meeting_ended": status only. No reply needed. When a meeting ends, read its transcript with ` +
       `get_meeting_record, if the event names one, and note anything ${owner} should follow up. If the event names minutes, read them the same way and send ${owner} ` +
       `the minutes where ${owner} is talking to you: in this session, or as a reply in ${owner}'s Telegram chat if that is where ${owner} ` +

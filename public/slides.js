@@ -105,6 +105,7 @@ export function createSlides(url, view, env = {}) {
       if (!linked) return
       if (msg.type === 'show') return show(msg)
       if (msg.type === 'frame') return frame(msg)
+      if (msg.type === 'questions') return view.questions(msg.on === true)
     }
     sock.onclose = ({ code }) => {
       if (sock === ws) lost(code)
@@ -158,6 +159,7 @@ export function createSlides(url, view, env = {}) {
   function showFrame(kind) {
     frameNow = kind
     want = null
+    view.questions(false)
     view.frame(kind)
   }
 
@@ -178,6 +180,8 @@ export function createSlides(url, view, env = {}) {
     cancel(giveUpTimer)
     blankTimer = giveUpTimer = undefined
     if (rev !== null && msg.rev !== rev) dropAll()
+    // The service says it again if it still is.
+    view.questions(false)
     rev = msg.rev
     count = n
     send({ type: 'hello', v: 1, rev, have: haveHex() })
@@ -308,6 +312,9 @@ export function domView(doc) {
     frame(kind) {
       for (const [k, el] of Object.entries(frames)) el.classList.toggle('on', k === kind)
       for (const img of imgs) img.classList.remove('on')
+    },
+    questions(on) {
+      doc.getElementById('questions').classList.toggle('on', on)
     },
     clear() {
       for (const img of imgs) {

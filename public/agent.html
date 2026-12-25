@@ -87,6 +87,7 @@
     listening: name ? 'Listening. Say "' + name + '" to ask a question.' : 'Listening.',
     thinking: 'Thinking…',
     'go ahead': 'Go ahead, I\'m listening.',
+    'taking questions': 'Any questions? Just ask.',
     speaking: 'Speaking…',
     reconnecting: 'Reconnecting…',
     disconnected: 'Disconnected',
@@ -101,7 +102,7 @@
   function show(s, topic) {
     speaking = s === 'speaking'
     document.body.classList.toggle('speaking', speaking)
-    document.body.classList.toggle('attending', s === 'thinking' || s === 'go ahead')
+    document.body.classList.toggle('attending', s === 'thinking' || s === 'go ahead' || s === 'taking questions')
     document.body.classList.toggle('raised', s === 'raised hand')
     topicLine.textContent = s === 'raised hand' ? 'I have ' + (topic ? 'something on ' + topic : 'an answer to that question') : ''
     stateLine.textContent = label[s] || s

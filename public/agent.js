@@ -74,7 +74,8 @@ const HEARING_LOST = "can't hear the meeting"
  * Joins the link to the service (createLink) to the player (createPlayer), and tells onState what the page is doing,
  * by what matters most: 'speaking' while the voice plays, then 'reconnecting' or 'disconnected' while the link is down,
  * then the last error the service sent ('error: ' and its fixed words), then what the service says the assistant is doing
- * ('thinking' while it answers a question, 'go ahead' while the next thing said goes to it without its name), then
+ * ('thinking' while it answers a question, 'go ahead' while the next thing said goes to it without its name, 'taking
+ * questions' while it asks for them between two slides), then
  * 'listening'. Nothing until the service first says 'ready', or the link first fails. send(frame) sends a frame of the meeting's audio, or drops it (false)
  * while the link is not ready. env goes to createLink.
  */

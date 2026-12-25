@@ -1,7 +1,7 @@
 [
   {
     "name": "reply",
-    "description": "Answer a meeting question. \"spoken\" is read aloud by Alex; \"detail\" is posted in the meeting chat. Neither may hold anything get_profile's never_share covers. Says whether Alex will say it: after about 60 seconds it has told the meeting it couldn't reach Sam's notes, and once the meeting has moved on it has stopped waiting; a later answer is only kept for the rest of the meeting. People hear nothing until the first reply, so when there is more than one sentence to give, send the first sentence alone with \"more\" true, then the rest.",
+    "description": "Answer a meeting question. \"spoken\" is read aloud by Alex; \"detail\" is posted in the meeting chat. Neither may hold anything get_profile's never_share covers. Says whether Alex will say it: after about 30 seconds it has told the meeting it doesn't have the answer yet, and a later one goes in the chat; once the meeting has moved on it has stopped waiting, and a later answer is only kept for the rest of the meeting. People hear nothing until the first reply, so when there is more than one sentence to give, send the first sentence alone with \"more\" true, then the rest.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -269,6 +269,10 @@
         "meeting": {
           "type": "string",
           "description": "The meeting key from join_meeting, or the \"meeting\" of your questions: gives the brief that meeting uses (its own, or the shared one). Without it, the shared brief."
+        },
+        "event_code": {
+          "type": "string",
+          "description": "The event_code of an event_check or meeting_started event: shows that events reach this session."
         }
       }
     },

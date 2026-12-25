@@ -240,7 +240,7 @@ function sendToService(msg: FromSession): boolean {
 let toldCanPush: boolean | null = null
 function sayHello(): void {
   toldCanPush = SINK.canPush()
-  sendToService({ type: 'hello', can_push: toldCanPush })
+  sendToService({ type: 'hello', can_push: toldCanPush, ...(unconfirmed() ? { unconfirmed: true } : {}) })
 }
 /** Tells the voice service if whether this session can be sent questions has changed. */
 function canPushChanged(): void {
@@ -279,13 +279,17 @@ function sinkFor(client: Client): PushSink {
   return NO_PUSH
 }
 const SINK = sinkFor(CLIENT)
+/** Nothing has shown yet that events reach this session: they are sent, and may go nowhere (EventCheck). */
+const unconfirmed = () => SINK.check?.confirmed === false
+// How Claude Code is started so that they do.
+const CHANNEL_FLAG = 'claude --dangerously-load-development-channels server:zoom-meeting'
 
 /**
  * Pushes an event into the owner's session. One it can't push is dropped, with one log line saying only its kind and
  * meeting: the session hears of the meeting through its meeting-assistant instead.
  */
 async function push(event: ChannelEvent): Promise<boolean> {
-  const sent = SINK.canPush() && (await SINK.push(event))
+  const sent = (SINK.canPush() || unconfirmed()) && (await SINK.push(event))
   if (!sent && event.kind !== 'question') {
     console.error(`[zoom-meeting] Dropped a ${event.kind} event for meeting ${event.meeting}: this ${CLIENT_NAMES[CLIENT]} session can't be sent events.`)
   }
@@ -307,7 +311,7 @@ async function pushQuestion(q: Question): Promise<void> {
 /**
  * Tells the voice service that nobody here can take the question (no meeting-assistant is taking them, and this session
  * can't be sent it), so it asks another session at once, or tells the meeting it couldn't reach the owner's notes,
- * rather than wait out its minute.
+ * rather than wait out its time.
  */
 function noTaker(q: Question): void {
   sendToService({ type: 'no_taker', id: q.question_id })
@@ -316,7 +320,15 @@ function noTaker(q: Question): void {
 
 // Questions go to the meeting-assistant agent while one is taking them (next_question), otherwise into the session
 // where the client can take them, otherwise back to the voice service.
-const desk = new QuestionDesk(q => void pushQuestion(q), ATTACH_GRACE_MS, { canPush: () => SINK.canPush(), noTaker })
+// While it isn't known that it reaches the session, it goes back as one nobody took, so the meeting doesn't wait for nothing,
+// and into the session as well: an answer goes to the meeting's chat, and shows that questions do reach it.
+const desk = new QuestionDesk(q => void pushQuestion(q), ATTACH_GRACE_MS, {
+  canPush: () => SINK.canPush(),
+  noTaker: q => {
+    noTaker(q)
+    if (unconfirmed()) void pushQuestion(q)
+  },
+})
 
 /** The block people's questions go in, in meeting_ended. */
 const QUESTIONS_BLOCK = 'meeting_questions'
@@ -336,7 +348,9 @@ async function onServiceMessage(msg: ToSession): Promise<void> {
     await push({ kind: 'presentation', meeting: msg.meeting, content: presentationText(msg) })
   } else if (msg.type === 'meeting_started') {
     desk.meetingStarted(msg.meeting)
-    await push({ kind: 'meeting_started', meeting: msg.meeting, content: `${NAME} has joined a meeting.` })
+    await push({ kind: 'meeting_started', meeting: msg.meeting, content: `${NAME} has joined a meeting.${unconfirmed() ? ` ${SINK.check!.request(msg.meeting)}` : ''}` })
+  } else if (msg.type === 'check_events') {
+    if (unconfirmed()) await push({ kind: 'event_check', meeting: msg.meeting, content: SINK.check!.request(msg.meeting) })
   } else if (msg.type === 'meeting_ended') {
     // The assistant hears it through next_question, and the session is told as before.
     const { meeting, transcript_file, questions, no_minutes, minutes_error } = msg
@@ -393,8 +407,8 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: 'reply',
       description:
         `Answer a meeting question. "spoken" is read aloud by ${NAME}; "detail" is posted in the meeting chat. Neither may hold anything get_profile's never_share covers. ` +
-        `Says whether ${NAME} will say it: after about 60 seconds it has told the meeting it couldn't reach ${OWNER}'s notes, ` +
-        'and once the meeting has moved on it has stopped waiting; a later answer is only kept for the rest of the meeting. ' +
+        `Says whether ${NAME} will say it: after about ${config.sessionAnswerSeconds} seconds it has told the meeting it doesn't have the answer yet, and a later one goes in the chat; ` +
+        'once the meeting has moved on it has stopped waiting, and a later answer is only kept for the rest of the meeting. ' +
         `People hear nothing until the first reply, so when there is more than one sentence to give, send the first sentence alone with "more" true, then the rest.`,
       inputSchema: {
         type: 'object',
@@ -589,6 +603,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
               'The meeting key from join_meeting, or the "meeting" of your questions: gives the brief that meeting uses (its own, or the shared one). ' +
               'Without it, the shared brief.',
           },
+          ...(SINK.check ? { event_code: { type: 'string', description: 'The event_code of an event_check or meeting_started event: shows that events reach this session.' } } : {}),
         },
       },
       annotations: { readOnlyHint: true },
@@ -603,6 +618,8 @@ function text(t: string) {
 // The voice service acknowledges a reply at once. One from before replies were acknowledged never does,
 // so the reply tool waits only this long (ms) before saying it was sent.
 const REPLY_ACK_MS = 3000
+// How long after a join events may take to be confirmed, before the log says that they don't arrive (ms).
+const EVENT_CHECK_MS = 60_000
 
 /**
  * What the reply tool says, from the voice service's acknowledgement (null: none came in time). The session
@@ -616,7 +633,7 @@ function replyText(r: ToSession | null, more: boolean): string {
     return `${NAME} has it and says it next, unless the meeting has moved on: then ${NAME} posts it in the chat, or says nothing if someone has answered already.${next}`
   }
   if (!r.late) return `${NAME} will not say it: ${r.note ?? 'it is not waiting for that answer'}. If it may come up again, add it with add_to_brief.`
-  // Only after a timeout did the meeting hear that Alex couldn't reach the owner's notes. A voice service older
+  // Only once Alex had given up by itself did the meeting hear anything about it. A voice service older
   // than the reason sends none, and only timed out.
   const late =
     r.why === 'stopped'
@@ -624,8 +641,11 @@ function replyText(r: ToSession | null, more: boolean): string {
         `or asked to leave, or its page went), so ${NAME} will not say it.`
       : r.why === 'rest'
       ? `Too late: ${NAME} had stopped waiting for the rest of this answer, so it will not say this part.`
+      : r.why === 'timeout'
+      ? `Too late: ${NAME} had already told the meeting it doesn't have the answer yet, so it will not say it.`
       : `Too late: ${NAME} had already told the meeting it couldn't reach ${OWNER}'s notes, so it will not say it.`
-  if (r.kept) return `${late} It is kept with the meeting's additions, so ${NAME} answers from it if it comes up again.${more ? ' Send the rest too, so that all of it is kept.' : ''}${r.note ? ` ${r.note}` : ''}`
+  const posted = r.posted ? ' It goes in the meeting chat instead, with the question: do not post it again.' : ''
+  if (r.kept) return `${late}${posted} It is kept with the meeting's additions, so ${NAME} answers from it if it comes up again.${more ? ` Send the rest too, so that all of it is kept${r.why === 'stopped' || r.why === 'rest' ? '' : ': the meeting chat gets the whole of it then'}.` : ''}${r.note ? ` ${r.note}` : ''}`
   // Refused because Alex was asked to leave or the meeting is over: add_to_brief would be refused too.
   return `${late} Nothing is kept: ${r.note ?? 'the voice service gave no reason'}.`
 }
@@ -667,11 +687,29 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
   }
 })
 
+/**
+ * Sends the event that shows whether events reach this session, and returns what join_meeting says of it. Nothing once
+ * that is known. The session hears the event only once this call is over, so the answer can't wait for it.
+ */
+function checkEvents(meeting: string): string {
+  if (!unconfirmed()) return ''
+  void push({ kind: 'event_check', meeting, content: SINK.check!.request(meeting) })
+  setTimeout(() => {
+    if (unconfirmed() && !desk.attachedFor(meeting)) console.error(`[zoom-meeting] Meeting questions don't reach this session: no event has been confirmed. Start Claude Code with "${CHANNEL_FLAG}", or have the meeting-assistant take them (next_question).`)
+  }, EVENT_CHECK_MS).unref()
+  return (
+    `\nNot known yet: whether meeting events reach this session. An event_check has just been sent: when it arrives, call get_profile with its event_code. ` +
+    `If none arrives, questions won't reach this session, and ${NAME} will say at once that it can't reach ${OWNER}'s notes, except while the meeting-assistant takes them (next_question): keep it running, ` +
+    `and tell ${OWNER} that Claude Code has to be started with "${CHANNEL_FLAG}" for events to arrive.`
+  )
+}
+
 async function callTool(tool: string, args: Record<string, unknown>, signal: AbortSignal) {
   const str = (k: string) => (typeof args[k] === 'string' ? (args[k] as string) : '')
   switch (tool) {
     case 'reply': {
       lastUsedAt = Date.now()
+      SINK.check?.answered(str('question_id'))
       if (!isLinked()) return text(`The answer could not be delivered. ${unavailable()}`)
       const more = args.more === true
       // An older service would take the first part for all of the answer.
@@ -760,7 +798,7 @@ async function callTool(tool: string, args: Record<string, unknown>, signal: Abo
       // A new meeting: the last one's end no longer applies to the assistant started for this one.
       desk.joining(r.meeting)
       const key = r.meeting ? ` Meeting key: ${r.meeting} (give it to the meeting-assistant).` : ''
-      return text(`${r.note ?? `${NAME} is joining.`}${key}`)
+      return text(`${r.note ?? `${NAME} is joining.`}${key}${r.meeting ? checkEvents(r.meeting) : ''}`)
     }
     case 'slides_status': {
       // Not a claim (lastUsedAt stays), like get_transcript.
@@ -797,6 +835,7 @@ async function callTool(tool: string, args: Record<string, unknown>, signal: Abo
       // The profile and the shared brief are files this process reads itself; a meeting's own brief, only the voice
       // service has.
       const meeting = str('meeting')
+      SINK.check?.confirm(str('event_code'))
       return text(profileText(identity, loadProfile(), meeting ? await meetingBrief(meeting) : { for: 'shared', file: SHARED_BRIEF }))
     }
     case 'next_question': {

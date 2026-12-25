@@ -92,7 +92,7 @@ function summary(checked: Checked): string {
   // The unit always, so seconds of narration never sit beside a bare number of minutes.
   const of = checked.script?.minutes ? ` of your ${checked.script.minutes} min` : ''
   const estimate = checked.totalMs || !checked.todo ? `, about ${minutes(checked.totalMs)}${of}` : ''
-  return `${plural(checked.narrated, 'slide')} to present${aside.length ? ` (${aside.join(', ')})` : ''}${estimate}`
+  return `${plural(checked.narrated, 'slide')} to present${aside.length ? ` (${aside.join(', ')})` : ''}${estimate}${checked.questionsAfter.length ? `, with a stop for questions after ${ranges(checked.questionsAfter)}` : ''}`
 }
 
 /**
@@ -130,7 +130,7 @@ export function sheetSlides(checked: Checked, manifest: Manifest): Map<number, S
     if (section?.exclude) status = 'Excluded in the script: never shown.'
     else if (section?.todo) status = 'To write (TODO): not narrated yet.'
     else if (section?.onRequest) status = `On request: shown only when someone asks for it${seconds ? `, about ${Math.round(seconds / 1000)} s` : ''}.`
-    else if (section) status = `Narrated${seconds ? `, about ${Math.round(seconds / 1000)} s` : ''}${section.hold ? `, after ${section.hold} s to read it` : ''}${section.pause ? `, then ${section.pause} s of silence` : ''}.`
+    else if (section) status = `Narrated${seconds ? `, about ${Math.round(seconds / 1000)} s` : ''}${section.hold ? `, after ${section.hold} s to read it` : ''}${section.pause ? `, then ${section.pause} s of silence` : ''}${checked.questionsAfter.includes(slide.n) ? ', then it asks for questions' : ''}.`
     out.set(slide.n, { status, narration: section && !section.exclude && !section.todo ? section.paragraphs : [], problems })
   }
   return out

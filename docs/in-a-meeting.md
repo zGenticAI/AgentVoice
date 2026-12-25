@@ -77,9 +77,15 @@ Alex says a short answer, and posts what is better read than heard in the meetin
 
 `CHAT_DETAILS=0` in `.env` turns it off (restart the service). This has not been tried in a real meeting yet.
 
+## While your session looks something up
+
+When a question goes to your coding session, Alex says it is checking, and every ten seconds or so that it is still looking. After 30 seconds without an answer it says "I don't have that answer yet. I'll post it in the chat if it comes.", adds what your brief does say about it, if anything, and is ready for the next question. In a presentation, the slides go on. If the answer still comes, Alex posts it in the chat with its question (not after "Alex, stay quiet", nor once someone has said "Alex, never mind" to that), and keeps it for when the question comes up again. `SESSION_ANSWER_SECONDS` in `.env` sets the 30 seconds, up to 120 (restart the service).
+
+When no session can take the question, Alex says at once that it can't reach your notes. With Claude Code that includes a session that hasn't shown that questions reach it ([Whether questions reach the session](claude-code.md#whether-questions-reach-the-session)).
+
 ## When the meeting has moved on
 
-A question handed to your coding session can take half a minute, and people go on talking. When the answer comes, Alex waits until nobody is talking. If people have said more than "okay, thanks" meanwhile, Claude reads what they said before Alex speaks:
+A question handed to your coding session can take a while, and people go on talking. When the answer comes, Alex waits until nobody is talking. If people have said more than "okay, thanks" meanwhile, Claude reads what they said before Alex speaks:
 - **still wanted**, or what they said was a guess, wrong or incomplete: Alex says it;
 - **on to something else**, or someone has answered it and yours adds something: Alex posts it in the meeting chat, with the question, instead of talking over them;
 - **someone gave the same answer**, or it is no longer needed: Alex says nothing.
@@ -127,21 +133,25 @@ Off unless you turn it on: `CHAT_QUESTIONS=1` in `.env`, then restart the servic
 In a meeting Sam sent it into with slides ([Presenting slides](presenting.md)), Alex's consent line also says it has slides to present, and how to start them. Nothing is shared until someone says "Alex, start the presentation" (or Sam starts it): Alex can't start it by answering, and when asked about it before then, it knows the presentation hasn't started and which words start it. Then Alex shares its slides as a screen, asks once whether everyone can see them, and says Sam's script, word for word, changing slides between sentences when the room is quiet. Its camera tile is unchanged.
 
 Anyone who says the name can steer it, by these phrases only, said to Alex as the whole sentence ("please", "thanks" or "now" may follow; "um", "uh", "er" or "hmm" may come anywhere, so "Alex, um, start the presentation" and "Alex, um. Start the presentation." work too):
-- start: "Alex, start the presentation", "begin the slides", "present your slides", "start presenting";
-- move: "Alex, next slide", "skip this slide", "go back", "previous slide", "go to slide 5" (or "show slide five", "go to the last slide"), "go through that slide again";
+- start: "Alex, start the presentation", "begin the slides", "present your slides", "start presenting", "start from slide 4";
+- move: "Alex, next slide" (or "next page"), "skip this slide", "go back", "previous slide", "one page back", "go to slide 5" (or "show slide five", "go to the last slide"), "go through that slide again";
 - pause: "Alex, pause", "wait", "hold on", "hang on", "one moment", "give me a second";
 - carry on: "Alex, carry on", "continue", "go on", "keep going", "resume", "go ahead", "back to the slides";
-- stop: "Alex, stop presenting", "stop sharing", "stop the presentation", "that's enough slides".
+- stop: "Alex, stop presenting", "stop sharing", "stop the presentation", "that's enough slides";
+- two of them in one line: "Alex, pause and go back one slide", "Alex, start the presentation and go to slide 4".
+
+Asked to move the slides in other words, Alex says the nearest phrase.
 
 How it stops, and carries on:
-- A question by name stops it at that sentence. It answers in a few sentences, then says "Back to <the slide's title>." and that sentence again.
+- A question by name stops it at that sentence. It answers in a few sentences, waits 7 seconds for a follow-up, which needs no name, and asks once "Anything else on that, or shall I carry on?". Then it says "Back to <the slide's title>." and that sentence again ([After an answer](presenting.md#after-an-answer)).
+- Every few slides, if the script says so, it asks "Any questions so far?" and waits. "No", or silence, carries on ([Taking questions along the way](presenting.md#taking-questions-along-the-way)).
 - Talking over it, not to it, stops it at that sentence too. Once the room is quiet it asks "Shall I carry on?": "yes", or silence, carries on; "no" or "wait" holds it until someone says "Alex, carry on". It asks once each time.
 - "Alex, pause" holds it until someone says "Alex, carry on". When Sam paused it, only Sam can resume it: "Alex, carry on" gets "I'll wait for Sam on that." The room can still change slides and stop sharing, but after a stop, "Alex, start the presentation" gets the same answer until Sam starts it.
 - "Alex, go back" or "go to" an earlier slide shows it ("Here's slide 4.") and waits; "Alex, carry on" goes back to where it was.
 - If its page reconnects, it carries on a moment after it is back. If it can't hear the meeting, it stops at the end of the sentence and says so, and says nothing more until it hears again, even if Sam moves the slides meanwhile: it never talks on when it couldn't hear "please leave".
 - After the last slide it takes questions with that slide up. Two minutes in questions with nothing said to Alex by name: then, once the room is quiet, it says how to bring the slides back ("Alex, start the presentation") and stops sharing. Anything said to Alex by name, "Thanks, Alex." too, starts the two minutes again, even said over that line. It stops sharing only once the room has heard that line to its end: talked over, or if its voice fails, it keeps the slides up and says it again two minutes later. While it can't hear the meeting or its page is away, it doesn't stop for this, and the two minutes start again once it can.
 
-"Alex, please leave" works at any moment, as always: the slides are blanked at once, before the goodbye. "Alex, never mind" (or "Alex, stop") stops what it is saying and holds the slides until someone says carry on. Only Sam can end the presentation for good. Anyone can say "Alex, go to the last slide". Alex doesn't notice when someone else starts sharing their screen: say "Alex, pause" or "Alex, stop presenting".
+"Alex, please leave" works at any moment, as always: the slides are blanked at once, before the goodbye. "Alex, never mind" (or "Alex, stop") stops what it is saying and holds the slides until someone says carry on; "Alex, never mind, carry on" (or "Alex, that's okay. Carry on.") does both at once. Only Sam can end the presentation for good. Anyone can say "Alex, go to the last slide". Alex doesn't notice when someone else starts sharing their screen: say "Alex, pause" or "Alex, stop presenting".
 
 A slide command is never a question for Alex: `why_not_answered` shows it as a slide command, and a line that talked over the slides says it held them.
 

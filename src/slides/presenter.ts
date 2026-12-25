@@ -8,6 +8,7 @@
 //   checking ─question, pause, page away, deaf─▶ held(cause) ─its resume rule─▶ checking (the question, if unheard)
 //   narrating ─talk, question, command, page away, deaf, voice─▶ held(cause) ─its resume rule─▶ narrating
 //   narrating|held ─"go back", "go to slide M" (behind, or on request)─▶ a detour ─"carry on"─▶ narrating(bookmark)
+//   narrating ─"Any questions so far?", where the script asks for it─▶ held(questions) ─"no" or quiet─▶ narrating
 //   narrating(last) ─done─▶ qa ─2 min with nothing said to it, then its line; "stop presenting"─▶ stopped ─"start the presentation"─▶ starting
 //   any ─the owner's end─▶ ended (the room can't restart it)      any ─leave, time-up, end─▶ disposed
 //
@@ -18,13 +19,13 @@
 // Nothing here may take the service down: its timers and promises catch their own errors, and a fault degrades to a
 // hold, with an event for the owner. The log has states, counts and the events' notes, which are fixed text: never a
 // title, a sentence or a slide's text, nor anything said in the meeting.
-import { endsOnQuestion } from '../brain/attention.ts'
+import { attention, endsOnQuestion } from '../brain/attention.ts'
 import { type HintPlatform, SLIDES_LINES, type SlidesLines } from '../consent.ts'
 import { identity } from '../identity.ts'
 import { cutText, stripBlockTags } from '../untrusted.ts'
-import { type SlideCommand, lateNo, slideCommand, windowReply } from './commands.ts'
+import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, slideCommands, windowReply } from './commands.ts'
 import { MAX_PAGE_TEXT, MAX_TITLE, type Manifest } from './manifest.ts'
-import type { Script } from './script.ts'
+import { type Script, questionPlaces } from './script.ts'
 import type { SlideSurface, StartOutcome } from './surface.ts'
 
 /** One slide of the meeting: a page of the deck the script shows, with its sentences, in page order. */
@@ -47,6 +48,8 @@ export interface PresenterSlide {
   pause: number
   /** A backup slide: shown only when asked for, as a detour. */
   onRequest: boolean
+  /** After it, "Any questions so far?" (questionPlaces in src/slides/script.ts). */
+  asksAfter?: boolean
 }
 
 /**
@@ -55,6 +58,7 @@ export interface PresenterSlide {
  */
 export function presenterSlides(script: Script, manifest: Manifest): PresenterSlide[] {
   const pages = new Map(manifest.slides.map(s => [s.n, s]))
+  const places = new Set(questionPlaces(script))
   return script.sections
     .filter(s => !s.exclude && !s.todo && pages.has(s.page))
     .sort((a, b) => a.page - b.page)
@@ -68,6 +72,7 @@ export function presenterSlides(script: Script, manifest: Manifest): PresenterSl
       hold: s.hold ?? 0,
       pause: s.pause ?? 0,
       onRequest: s.onRequest,
+      asksAfter: places.has(s.page),
     }))
 }
 
@@ -92,12 +97,13 @@ const span = (ms: number): string => {
 export type PresenterState = 'ready' | 'starting' | 'checking' | 'narrating' | 'held' | 'qa' | 'stopped' | 'ended' | 'disposed'
 
 /**
- * Why narration is held. question: an answer runs, then "Back to <title>.". talk: someone talked over it, then "Shall
+ * Why narration is held. question: an answer runs, and then a while for the next question, then "Back to <title>.".
+ * questions: "Any questions so far?" was asked, between two slides. talk: someone talked over it, then "Shall
  * I carry on?". asked: "<name>, pause" or "never mind": only "carry on" resumes. owner: the owner's pause: only the
  * owner resumes. page_away: the camera page dropped, until it is back. deaf: speech recognition was lost. voice:
  * ElevenLabs failed. detour: a slide behind the bookmark, or a backup slide, is on screen.
  */
-export type HoldCause = 'question' | 'talk' | 'asked' | 'owner' | 'page_away' | 'deaf' | 'voice' | 'detour'
+export type HoldCause = 'question' | 'questions' | 'talk' | 'asked' | 'owner' | 'page_away' | 'deaf' | 'voice' | 'detour'
 
 /** The states and the causes of a hold in words, for the owner: notes, events and the status line. */
 export const STATE_WORDS: Record<PresenterState, string> = {
@@ -112,7 +118,8 @@ export const STATE_WORDS: Record<PresenterState, string> = {
   disposed: 'over: the meeting has ended',
 }
 export const HOLD_WORDS: Record<HoldCause, string> = {
-  question: 'answering a question',
+  question: 'answering a question, or waiting for the next one',
+  questions: 'asking whether there are questions',
   talk: 'someone talked over it',
   asked: 'someone said pause, or never mind',
   owner: 'you paused it: only you can resume it',
@@ -123,7 +130,7 @@ export const HOLD_WORDS: Record<HoldCause, string> = {
 }
 
 // A new cause replaces the one held only when it says more: an owner's pause is never lifted by a question.
-const PRIORITY: Record<HoldCause, number> = { talk: 0, question: 1, voice: 2, page_away: 3, deaf: 4, detour: 5, asked: 6, owner: 7 }
+const PRIORITY: Record<HoldCause, number> = { talk: 0, questions: 0, question: 1, voice: 2, page_away: 3, deaf: 4, detour: 5, asked: 6, owner: 7 }
 
 /** What the owner's session hears: on changes and problems only, never on every slide. */
 export type PresentationEventKind =
@@ -241,8 +248,13 @@ export interface PresenterHost {
   clear(): void
   /** The session could speak now: the consent line over, the page there, hearing, and no turn running. */
   free(): boolean
-  /** Opens the session's reply window: the next line is taken without the name. */
-  openWindow(ms: number): void
+  /**
+   * Opens the session's reply window: the next line is taken without the name. offer: one after an answer, or at "Any
+   * questions so far?", which only a question for the assistant uses up, or a line that answers it.
+   */
+  openWindow(ms: number, offer?: OfferKind): void
+  /** The last thing the assistant said. */
+  lastSaid(): string
   /** Closes the window the presenter opened: narration took over from its question. */
   closeWindow(): void
   windowOpen(): boolean
@@ -260,8 +272,20 @@ export const PRESENTER_TIMING = Object.freeze({
   leadMs: 700,
   /** The room's quiet before the next slide (ms). */
   slideQuietMs: 1200,
-  /** After an answer, the quiet before "Back to <title>." (ms). */
+  /** After an answer, and the wait below, the quiet before "Back to <title>." (ms). */
   questionQuietMs: 2000,
+  /**
+   * After an answer, the quiet in which a follow-up needs no name (ms: SLIDES_FOLLOW_UP_SECONDS). Then "Anything else on
+   * that, or shall I carry on?", and quiet for offerMs is a yes. 0: neither, only questionQuietMs.
+   */
+  followUpMs: 7000,
+  offerMs: 6000,
+  /** After "Of course, go ahead.", how long the question may take to come (ms). */
+  inviteMs: 15_000,
+  /** After "Any questions so far?", the quiet that says there are none (ms). */
+  questionsMs: 8000,
+  /** A second command this soon after one said by name needs no name: "Alex, start the presentation." "Go to page four." (ms). */
+  secondCommandMs: 4000,
   /** After side talk, the quiet before "Shall I carry on?" (ms), and how long its window stays open. */
   talkQuietMs: 2500,
   carryOnWindowMs: 6000,
@@ -284,6 +308,11 @@ export const PRESENTER_TIMING = Object.freeze({
   qaIdleMs: 120_000,
 })
 export type PresenterTiming = { -readonly [K in keyof typeof PRESENTER_TIMING]: number }
+
+/** The most a window after an answer stays open in a room that is never quiet (ms). */
+const OFFER_AT_MOST_MS = 10 * 60_000
+
+const MOVES: ReadonlySet<SlideCommand['kind']> = new Set(['goto', 'next', 'back', 'restart'])
 
 export interface PresenterOptions {
   surface: SlideSurface
@@ -363,8 +392,27 @@ export class Presenter {
   /** When 'checking' began, and whether the owner was told it lasts. */
   private checkingSince = 0
   private checkingTold = false
-  /** A window the presenter opened with a question of its own, and until when. */
-  private window: { kind: 'carry_on' | 'can_see'; until: number } | null = null
+  /**
+   * A window the presenter opened with a question of its own, and until when; or after an answer (an offer), which lasts
+   * until the room has been quiet for ms.
+   */
+  private window: { kind: WindowKind | OfferKind; until: number; opened: number; ms: number; over?: boolean } | null = null
+  /** The question that opens a window, as it goes out: talk over it is the answer to it. */
+  private offering: 'carry_on' | OfferKind | null = null
+  /**
+   * What comes after an answer: whether its window has opened, whether the room was asked if there is anything else (or need
+   * not be), and what was asked of the assistant. Null when no answer was given in this hold.
+   */
+  private after: { said: string; offered: boolean; asked: boolean } | null = null
+  /** Slides narrated since the last question was answered; and those "Any questions so far?" was asked after, and how often. */
+  private sinceAnswer = Infinity
+  private readonly askedAfter = new Set<number>()
+  private timesAsked = 0
+  /** "Any questions so far?" was asked, and narration has not carried on; and whether the slides page says so. */
+  private taking = false
+  private takingShown = false
+  /** When a command was last said by name. */
+  private commandAt = 0
   private everStarted = false
   /** Narration has begun since the last start: 'started' is told once per start, whatever began it. */
   private begun = false
@@ -497,9 +545,14 @@ export class Presenter {
 
   /** The slide narration carries on from: the next one when the bookmark's was heard in full. */
   private bookmark(): number {
-    const slide = this.slides[this.resume.i]
-    if (!slide || this.resume.k < slide.sentences.length) return this.resume.i
+    if (!this.heard()) return this.resume.i
     return this.nextNarrated(this.resume.i) ?? this.resume.i
+  }
+
+  /** The bookmark's slide was heard in full. A silent slide (hold only) has one part: its silence. */
+  private heard(): boolean {
+    const slide = this.slides[this.resume.i]
+    return slide !== undefined && this.resume.k >= Math.max(1, slide.sentences.length)
   }
 
   summary(): PresentationSummary {
@@ -521,12 +574,19 @@ export class Presenter {
   /**
    * A line someone said, after the leave, cancel and page-away checks and before the attention rules. Returns the
    * command it carried out (for why_not_answered), or null for a line that is not one here: the session then reads it
-   * as any other. awaiting: a window the session had open, in which a line needs no name.
+   * as any other. awaiting: a window the session had open, in which a line needs no name. passes: the line is not for the
+   * assistant, so the window an answer left stays open.
    */
-  hear(text: string, ctx: { awaiting: boolean }): string | null {
+  hear(text: string, ctx: { awaiting: boolean; passes?: boolean }): string | null {
     try {
       if (this.state === 'disposed') return null
       const mine = this.window && Date.now() < this.window.until ? this.window.kind : null
+      if (this.offerOpen()) {
+        const commands = slideCommands(text, { inWindow: true })
+        if (!commands && ctx.passes) return null
+        this.shut()
+        return commands && this.carryOut(commands)
+      }
       // Narration took over from "Can everyone see my slides?" while its window was open: the first line after it may
       // still be its answer, and a plain "no" stops the slides. A question, or a line said to it, goes on to the
       // attention rules: "Alex, why can't I see the prices?" is about a slide.
@@ -538,6 +598,7 @@ export class Presenter {
       }
       if (mine) {
         // Any line closes the window, as the session's does.
+        const { window } = this
         this.window = null
         const seen = mine === 'can_see' && this.state === 'checking' ? windowReply(text, 'can_see') : null
         if (seen === 'wait') {
@@ -556,10 +617,22 @@ export class Presenter {
           else this.holdAs('asked')
           return `${reply} to "shall I carry on"`
         }
+        // Talk that went on over the question, or past its time, and is neither an answer nor said to it: the talk goes on,
+        // and the question is asked again after it.
+        if (mine === 'carry_on' && window?.over && this.state === 'held' && !/\?\s*$/.test(text) && attention(text) === 'no_name' && !slideCommands(text, { inWindow: true })) {
+          if (this.holding) this.holding.asked = false
+          return 'talk over "shall I carry on"'
+        }
       }
-      const command = slideCommand(text, { inWindow: ctx.awaiting || mine !== null })
-      if (!command) return null
-      return this.command(command, 'room')
+      const named = slideCommands(text)
+      const commands = named ?? slideCommands(text, { inWindow: true })
+      if (!commands) return null
+      // Without the name: in a window, or a move straight after a command said with it.
+      const second = Date.now() - this.commandAt < this.timing.secondCommandMs && commands.every(c => MOVES.has(c.kind))
+      if (!named && !ctx.awaiting && mine === null && !second) return null
+      const done = this.carryOut(commands)
+      if (named && done) this.commandAt = Date.now()
+      return done
     } catch (err) {
       this.fault('a line', err)
       return null
@@ -567,10 +640,56 @@ export class Presenter {
   }
 
   /**
-   * Narration must stop: set before the session stops the turn, so the place it stopped at is kept. talk: talked over;
-   * question: a line said to the assistant is answered; asked: "never mind"; page_away: the camera page dropped.
+   * A line in the window an answer left open, or in "Any questions so far?": what it said when it asks nothing ("No, that's
+   * all.", "Hold on.", "Thanks."), or null for any other line. Before "never mind" is read, which "that's fine" may be too.
    */
-  hold(cause: HoldCause): void {
+  reply(text: string): string | null {
+    try {
+      const window = this.offerOpen()
+      if (!window) return null
+      const kind = window.kind as OfferKind
+      const reply = offerReply(text, kind)
+      if (!reply) return null
+      const waits = this.holding?.cause === 'question' || this.holding?.cause === 'questions'
+      this.shut()
+      if (reply === 'nothing') {
+        // "Thanks.": it asks nothing more, but gives them the time all the same.
+        if (this.after) this.after.asked = true
+        this.openOffer(kind)
+        return 'nothing asked, after an answer'
+      }
+      if (reply === 'wait') {
+        // "Not yet." to "shall I carry on?" holds the slides, as it does after side talk. The question needs no name.
+        if (kind === 'anything_else') this.holdAs('asked')
+        this.openOffer('invited')
+        return 'wait, there may be a question'
+      }
+      // Held for another reason (a pause, a slide out of order), only "carry on" carries on, with "thanks" before it too.
+      if (!waits) return offerCarriesOn(text) ? this.command({ kind: 'resume' }, 'room') : 'no more questions'
+      this.carryOn()
+      return 'no more questions'
+    } catch (err) {
+      this.fault('a reply', err)
+      return null
+    }
+  }
+
+  /** "Alex, never mind, carry on.": what it was doing is stopped already, and the slides carry on. Null with none under way. */
+  goOn(): string | null {
+    try {
+      return this.idle() || this.state === 'disposed' ? null : this.command({ kind: 'resume' }, 'room')
+    } catch (err) {
+      this.fault('carrying on', err)
+      return null
+    }
+  }
+
+  /**
+   * Narration must stop: set before the session stops the turn, so the place it stopped at is kept. talk: talked over;
+   * question: a line said to the assistant (said) is answered; asked: "never mind"; page_away: the camera page dropped.
+   */
+  hold(cause: HoldCause, said = ''): void {
+    if (cause === 'question') this.sinceAnswer = 0
     if (this.state === 'qa') {
       // Nothing is held in questions after the last slide. A question, or "never mind", is something said to it; the
       // page going calls off an idle stop under way, since it can't speak (its clock starts again once the page is back).
@@ -588,10 +707,21 @@ export class Presenter {
       return
     }
     if (cause === 'talk' && this.window && Date.now() < this.window.until) return
+    if (cause === 'talk' && this.state === 'held' && this.offering) {
+      const kind = this.offering
+      this.offering = null
+      if (kind === 'carry_on') this.openCarryOn(true)
+      else this.openOffer(kind)
+      return
+    }
     if (cause === 'asked' && this.state === 'starting') this.holdOnceShown = true
     // A question in 'checking' is answered, and held: the check question comes after it (carryOn).
     if (this.state !== 'narrating' && this.state !== 'held' && this.state !== 'checking') return
     this.holdAs(cause)
+    if (cause !== 'question' && cause !== 'asked') return
+    // The answer is still to come; after it, the room has time for the next question (afterAnswer).
+    this.shut()
+    this.after = cause === 'question' ? { said, offered: false, asked: false } : null
   }
 
   /**
@@ -735,13 +865,76 @@ export class Presenter {
     return true
   }
 
+  /** The slide a move goes to, by index: null when there is none that way, -1 for a number the meeting doesn't have. */
+  private target(command: SlideCommand): number | null {
+    const at = this.view ?? this.resume.i
+    if (command.kind === 'next') return this.nextNarrated(this.inDetour() || this.state === 'qa' ? at : this.resume.i)
+    if (command.kind === 'back') return this.prevNarrated(at)
+    if (command.kind === 'goto' || command.kind === 'start') return this.indexOf(command.slide!)
+    return at
+  }
+
+  private indexOf(slide: number | 'last'): number {
+    return slide === 'last' ? this.lastNarrated() : this.slides.findIndex(s => s.page === slide)
+  }
+
+  /** "I don't have slide 40 to show.": what was asked is not done, any of it. */
+  private noSlide(slide: number | 'last'): string {
+    this.say(`I don't have slide ${slide} to show.`)
+    return `slide ${slide} is not in this meeting`
+  }
+
+  /** Carries out what one line asked for: a command, or two said together. Null when none of it is one in this state. */
+  private carryOut(commands: readonly SlideCommand[]): string | null {
+    if (commands.length === 2 && this.presenting()) {
+      const move = commands.find(c => MOVES.has(c.kind))!
+      const other = commands.find(c => c.kind === 'pause' || c.kind === 'resume')
+      if (other) {
+        const i = this.target(move)
+        if (i === -1) return this.noSlide((move as { slide: number }).slide)
+        // No slide that way: only the pause, or the carry on.
+        if (i === null) return this.command(other, 'room')
+        if (other.kind === 'pause') this.pauseAt(i)
+        else this.goOnFrom(i)
+        return `${other.kind === 'pause' ? 'pause' : 'carry on'} at slide ${this.slides[i].page}`
+      }
+    }
+    const done = commands.map(c => this.command(c, 'room')).filter(d => d !== null)
+    return done.length ? done.join(', then ') : null
+  }
+
+  /** "Pause and go back one slide.": slide i is shown, and narration waits for "carry on". */
+  private pauseAt(i: number): void {
+    if (this.state === 'narrating') this.opts.host.interrupt()
+    if (this.state !== 'qa') this.holdAs('asked')
+    // Behind the bookmark, or a backup slide: narration carries on from the bookmark, as it does after any slide out of order.
+    if (this.state === 'qa' || this.slides[i].onRequest || i < this.resume.i) return this.detour(i, false)
+    this.resume = { i, k: 0 }
+    void this.showSlide(i).catch(err => this.fault('showing a slide', err))
+  }
+
+  /** "Go to slide six and carry on.": narration goes on from slide i, whichever way it is. A backup slide's is only its own. */
+  private goOnFrom(i: number): void {
+    if (this.slides[i].onRequest) return this.restartSlide(i, false)
+    if (this.ownerPaused) this.say(this.lines.waitForOwner)
+    this.move(i, false)
+  }
+
+  /** Before narration begins (the slides are loading, or the check question is out), it is to begin at slide i. */
+  private beginAt(i: number): void {
+    this.resume = { i, k: 0 }
+    // The check question still waits for its answer: the room sees another slide, or still none.
+    if (this.state === 'checking' && this.canSeeSaid) this.waitToSee()
+    if (this.state === 'checking') void this.showSlide(i).catch(err => this.fault('showing a slide', err))
+  }
+
   /** Carries out a command, from the room or the owner. What it did, or null when it is no command in this state. */
   private command(command: SlideCommand, by: 'room' | 'owner'): string | null {
     const owner = by === 'owner'
     if (this.state === 'qa') this.active()
     switch (command.kind) {
       case 'start': {
-        this.holdOnceShown = false
+        const from = command.slide === undefined ? null : this.indexOf(command.slide)
         if (this.state === 'ended' && !owner) {
           this.say(this.lines.waitForOwner)
           return 'start (refused: the owner ended the presentation)'
@@ -750,6 +943,18 @@ export class Presenter {
         if ((this.state === 'stopped' || this.state === 'ready') && this.ownerPaused && !owner) {
           this.say(this.lines.waitForOwner)
           return 'start (refused: paused by the owner)'
+        }
+        if (from === -1) return `start (${this.noSlide(command.slide!)})`
+        this.holdOnceShown = false
+        if (from !== null) {
+          const page = this.slides[from].page
+          if (this.presenting()) this.goOnFrom(from)
+          else if (!this.idle()) this.beginAt(from)
+          else {
+            this.resume = { i: from, k: 0 }
+            this.startFlow()
+          }
+          return `start at slide ${page}`
         }
         // Held, a start is "carry on": what holds it may be "stay quiet", and it would say nothing otherwise.
         if (this.state === 'held' && !owner) return this.command({ kind: 'resume' }, by)
@@ -802,6 +1007,11 @@ export class Presenter {
               void this.showSlide(to).catch(err => this.fault('showing a slide', err))
               return 'next (back at the bookmark, paused by the owner)'
             }
+            // Heard to its end ("Any questions so far?"), it is the slide after the one on screen all the same: shown, not passed over.
+            if (this.heard()) {
+              this.detour(to, owner)
+              return 'next (back at the bookmark)'
+            }
             this.carryOn({ silent: true })
             return 'next (back at the bookmark)'
           }
@@ -821,13 +1031,15 @@ export class Presenter {
         return 'back'
       }
       case 'goto': {
-        if (!this.presenting()) return null
-        const i = command.slide === 'last' ? this.lastNarrated() : this.slides.findIndex(s => s.page === command.slide)
-        if (i < 0) {
-          this.say(`I don't have slide ${command.slide} to show.`)
-          return `go to slide ${command.slide} (not in this meeting)`
-        }
+        const loading = this.state === 'starting' || this.state === 'checking'
+        if (!this.presenting() && !loading) return null
+        const i = this.indexOf(command.slide)
+        if (i < 0) return `go to slide ${command.slide} (${this.noSlide(command.slide)})`
         const page = this.slides[i].page
+        if (loading) {
+          this.beginAt(i)
+          return `start at slide ${page}`
+        }
         if (this.state === 'qa' || this.slides[i].onRequest || i < this.resume.i) this.detour(i, owner)
         else if (i > this.resume.i) this.move(i, owner)
         else this.restartSlide(i, owner)
@@ -856,6 +1068,7 @@ export class Presenter {
 
   /** Slide i is shown out of order, the bookmark kept: "Here's slide N.", then held until "carry on". */
   private detour(i: number, owner: boolean): void {
+    this.taking = false
     if (this.state === 'narrating' || owner) this.opts.host.interrupt()
     const finished = this.state === 'qa'
     if (!finished) this.holdAs(this.holding?.cause === 'owner' ? 'owner' : 'detour')
@@ -899,7 +1112,9 @@ export class Presenter {
     this.state = 'starting'
     this.holdOnceShown = false
     this.holding = null
-    this.window = null
+    this.taking = false
+    this.shut()
+    this.after = null
     this.canSeeLate = 0
     this.begun = false
     void (async () => {
@@ -912,7 +1127,8 @@ export class Presenter {
       if (this.state !== 'starting') return
       // Said as the share is asked for: loading can take a few seconds.
       const sharing = this.turn(signal => this.opts.host.say(this.lines.sharing, signal).then(() => {}))
-      const outcome = await this.shared<StartOutcome>(() => this.opts.surface.start(this.resume.i, this.neighbours(this.resume.i)), 'failed')
+      const at = this.resume.i
+      const outcome = await this.shared<StartOutcome>(() => this.opts.surface.start(at, this.neighbours(at)), 'failed')
       await sharing
       if (attempt !== this.attempt || this.state !== 'starting') {
         // Stopped meanwhile: a share that came up all the same goes, unless a newer start is asking for it.
@@ -920,8 +1136,10 @@ export class Presenter {
         return
       }
       if (outcome === 'loaded') {
-        this.view = this.resume.i
-        this.markShown(this.resume.i, true)
+        this.view = at
+        this.markShown(at, true)
+        // "Go to page four." came while they loaded.
+        if (this.resume.i !== at) void this.showSlide(this.resume.i).catch(err => this.fault('showing a slide', err))
         if (this.checked && !this.holdOnceShown) return this.beginNarration()
         this.toCheck()
         if (this.holdOnceShown) this.holdAs('asked')
@@ -946,7 +1164,8 @@ export class Presenter {
     this.ownerPaused = false
     this.state = 'checking'
     this.holding = null
-    this.window = null
+    this.shut()
+    this.after = null
     this.canSeeAt = Date.now() + this.timing.canSeeDelayMs
     this.asking = 0
     this.canSeeSaid = false
@@ -965,7 +1184,7 @@ export class Presenter {
     this.run++
     this.state = this.everStarted ? 'stopped' : 'ready'
     this.holding = null
-    this.window = null
+    this.shut()
     this.view = null
     this.checked = false
     this.canSeeLate = 0
@@ -1001,7 +1220,7 @@ export class Presenter {
     this.idling = 0
     this.state = end ? 'ended' : 'stopped'
     this.holding = null
-    this.window = null
+    this.shut()
     this.canSeeLate = 0
     this.deafPending = false
     const shared = was !== 'ready' && was !== 'stopped' && was !== 'ended'
@@ -1079,7 +1298,7 @@ export class Presenter {
       this.run++
       this.state = 'stopped'
       this.holding = null
-      this.window = null
+      this.shut()
       this.view = null
       if (was === 'narrating') this.sayNow(line)
       else this.say(line)
@@ -1144,7 +1363,9 @@ export class Presenter {
     this.ownerPaused = false
     this.state = 'narrating'
     this.holding = null
-    this.window = null
+    this.shut()
+    this.after = null
+    this.taking = false
     this.detourRun = opts.detour !== undefined
     // The first narration since the start, whatever began it (the check, or a move or carry on out of a hold that came
     // first): the presentation has started, for the owner, the summary and the minutes.
@@ -1162,8 +1383,7 @@ export class Presenter {
 
   /** A slide fully heard moves the bookmark on: to the next narrated slide, or to questions after the last. */
   private normalise(): boolean {
-    const slide = this.slides[this.resume.i]
-    if (!slide || this.resume.k < slide.sentences.length) return true
+    if (!this.heard()) return true
     const next = this.nextNarrated(this.resume.i)
     if (next === null) return false
     this.resume = { i: next, k: 0 }
@@ -1199,6 +1419,7 @@ export class Presenter {
         if (!this.live(run, signal) || !said) return
         this.resume = { i, k: k + 1 }
       }
+      if (!slide.sentences.length) this.resume = { i, k: 1 }
       // The page plays the last of it, and then the room gets a moment: never a change while someone is talking.
       await this.until(() => !this.opts.host.playing(), signal)
       if (!this.live(run, signal)) return
@@ -1211,10 +1432,25 @@ export class Presenter {
       await this.until(() => this.opts.host.quietMs() >= this.timing.slideQuietMs, signal)
       if (!this.live(run, signal)) return
       const next = this.nextNarrated(i)
+      this.sinceAnswer++
       if (next === null) return this.toQuestions()
+      // Not where questions were answered on this slide or the one before it: they come by themselves.
+      if (slide.asksAfter && this.sinceAnswer > 2 && !this.askedAfter.has(i)) {
+        this.askedAfter.add(i)
+        return this.askQuestions(signal)
+      }
       this.resume = { i: next, k: 0 }
       this.furthest = Math.max(this.furthest, next)
     }
+  }
+
+  /** "Any questions so far?", the slide still up and its narration done: a question then needs no name. */
+  private async askQuestions(signal: AbortSignal): Promise<void> {
+    this.holdAs('questions')
+    this.after = null
+    this.taking = true
+    const lines = this.lines.questions
+    await this.ask('questions', lines[this.timesAsked++ % lines.length], signal)
   }
 
   /**
@@ -1363,7 +1599,8 @@ export class Presenter {
       this.run++
       this.state = 'held'
       this.holding = { cause, since: Date.now(), asked: false, told: false, fromCheck }
-      this.window = null
+      this.shut()
+      this.after = null
       return
     }
     if (this.state !== 'held') return
@@ -1371,6 +1608,7 @@ export class Presenter {
     if (!this.holding || PRIORITY[cause] > PRIORITY[this.holding.cause]) {
       const since = this.holding?.since ?? Date.now()
       this.holding = { cause, since, asked: false, told: this.holding?.told ?? false, fromCheck: this.holding?.fromCheck ?? false }
+      if (this.offerOpen()) this.shut()
     }
   }
 
@@ -1424,10 +1662,26 @@ export class Presenter {
       const now = Date.now()
       const host = this.opts.host
       if (this.queued.length && host.free() && this.state !== 'narrating') return this.sayNow(this.queued.shift()!)
+      const taking = this.taking && this.state === 'held'
+      if (taking !== this.takingShown) {
+        this.takingShown = taking
+        this.opts.surface.questions(taking)
+      }
+      const offer = this.offerOpen()
+      if (offer) {
+        // It lasts until the room has been quiet for a while, from the end of what the assistant said.
+        if (host.playing()) offer.opened = now
+        if (Math.min(host.quietMs(), now - offer.opened) >= offer.ms) return this.shut()
+      }
       if (this.window && now >= this.window.until) {
         // Silence is a yes, once the room is quiet: someone mid-sentence may still be answering. Nor while the page still
         // plays the question: the window runs from its end.
-        if (host.quietMs() === 0 || host.playing()) return
+        if (host.playing()) return
+        if (host.quietMs() === 0) {
+          // What they are saying is still read as the answer to "Shall I carry on?" when it ends, however long it takes.
+          if (this.window.kind === 'carry_on' && this.state === 'held') this.openCarryOn(true)
+          return
+        }
         const kind = this.window.kind
         this.window = null
         if (kind === 'can_see' && this.state === 'checking') return this.beginNarration()
@@ -1455,7 +1709,10 @@ export class Presenter {
         if (!this.deafNow) this.carryOn()
         return
       }
-      if (hold.cause === 'question') {
+      if (this.after && this.afterAnswer(hold, this.after)) return
+      if (hold.cause === 'questions') {
+        if (!host.windowOpen() && !host.playing() && host.quietMs() >= Math.min(this.timing.questionQuietMs, this.timing.questionsMs)) this.carryOn()
+      } else if (hold.cause === 'question') {
         if (!host.windowOpen() && !host.playing() && host.quietMs() >= this.timing.questionQuietMs) this.carryOn()
       } else if (hold.cause === 'page_away') {
         if (this.pageBackAt && now - this.pageBackAt >= this.timing.pageBackMs) this.carryOn()
@@ -1465,6 +1722,72 @@ export class Presenter {
     } catch (err) {
       this.fault('the tick', err)
     }
+  }
+
+  /**
+   * After an answer: time for the next question, which needs no name, and then, once, "Anything else on that, or shall I carry
+   * on?". True: it waits. False: nothing more to wait for here, and the hold's own rule says when it carries on.
+   */
+  private afterAnswer(hold: Hold, after: NonNullable<Presenter['after']>): boolean {
+    const { host } = this.opts
+    if (this.timing.followUpMs <= 0) return false
+    // Opened as the answer still plays: a follow-up may come over its last words. The time counts from their end (tick).
+    if (!after.offered) {
+      const invited = invitesQuestion(after.said, host.lastSaid())
+      if (!invited && host.windowOpen()) {
+        // The answer ended on a question of its own: the session waits for the reply to it, and that is asking enough.
+        after.asked = true
+        return true
+      }
+      after.offered = true
+      if (after.asked) return false
+      this.openOffer(invited ? 'invited' : 'follow_up')
+      return true
+    }
+    if (hold.cause !== 'question' || hold.fromCheck || after.asked) return false
+    if (host.windowOpen() || host.playing() || host.quietMs() < this.timing.questionQuietMs) return true
+    after.asked = true
+    void this.turn(signal => this.ask('anything_else', this.lines.anythingElse, signal))
+    return true
+  }
+
+  /** Asks the room something, then opens the window for its answer, unless talk over it has (hold). */
+  private async ask(kind: 'carry_on' | OfferKind, line: string, signal: AbortSignal): Promise<void> {
+    const { run, holding } = this
+    this.offering = kind
+    await this.sayLine(line, signal)
+    if (this.offering !== kind) return
+    this.offering = null
+    if (signal.aborted || run !== this.run || this.state !== 'held' || this.holding !== holding) return
+    if (kind === 'carry_on') this.openCarryOn()
+    else this.openOffer(kind)
+  }
+
+  /** The window of "Shall I carry on?". over: someone talks over the question, or was still talking when its time was up. */
+  private openCarryOn(over = false): void {
+    const now = Date.now()
+    this.window = { kind: 'carry_on', until: now + this.timing.carryOnWindowMs, opened: now, ms: this.timing.carryOnWindowMs, over }
+    this.opts.host.openWindow(this.timing.carryOnWindowMs)
+  }
+
+  /** The window after an answer, or at "Any questions so far?", if it is open. */
+  private offerOpen(): NonNullable<Presenter['window']> | null {
+    return this.window && this.window.kind !== 'carry_on' && this.window.kind !== 'can_see' ? this.window : null
+  }
+
+  /** Opens one, for as long as the room is not quiet: the session's window with it. */
+  private openOffer(kind: OfferKind): void {
+    const { timing } = this
+    const ms = { follow_up: timing.followUpMs, invited: timing.inviteMs, questions: timing.questionsMs, anything_else: timing.offerMs }[kind]
+    this.window = { kind, until: Infinity, opened: Date.now(), ms }
+    this.opts.host.openWindow(OFFER_AT_MOST_MS, kind)
+  }
+
+  /** Closes the presenter's window, and the session's with it when it is one after an answer: the tick decides its end. */
+  private shut(): void {
+    if (this.offerOpen()) this.opts.host.closeWindow()
+    this.window = null
+    this.offering = null
   }
 
   private checkTick(now: number): void {
@@ -1511,7 +1834,7 @@ export class Presenter {
   /** "Hold on" to the check question: the slides may still be loading for them. The quiet and the window start again. */
   private waitToSee(): void {
     this.canSeeAsked = Date.now()
-    this.window = { kind: 'can_see', until: Date.now() + this.timing.canSeeWindowMs }
+    this.window = { kind: 'can_see', until: Date.now() + this.timing.canSeeWindowMs, opened: Date.now(), ms: this.timing.canSeeWindowMs }
     this.opts.host.openWindow(this.timing.canSeeWindowMs)
   }
 
@@ -1519,20 +1842,14 @@ export class Presenter {
   private openCanSee(): void {
     this.canSeeSaid = true
     const ms = this.opts.host.lineLeftMs() + this.timing.canSeeWindowMs
-    this.window = { kind: 'can_see', until: Date.now() + ms }
+    this.window = { kind: 'can_see', until: Date.now() + ms, opened: Date.now(), ms }
     this.opts.host.openWindow(ms)
   }
 
   /** "Shall I carry on?", once per hold, with a window in which yes, no or silence decides. */
   private askCarryOn(hold: Hold): void {
     hold.asked = true
-    const run = this.run
-    this.turn(async signal => {
-      await this.sayLine(this.lines.shallCarryOn, signal)
-      if (signal.aborted || run !== this.run || this.state !== 'held' || this.holding !== hold) return
-      this.window = { kind: 'carry_on', until: Date.now() + this.timing.carryOnWindowMs }
-      this.opts.host.openWindow(this.timing.carryOnWindowMs)
-    })
+    void this.turn(signal => this.ask('carry_on', this.lines.shallCarryOn, signal))
   }
 
   // --- Slides in order ----------------------------------------------------------------------------------------------

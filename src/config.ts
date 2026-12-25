@@ -96,6 +96,15 @@ export function cap(
   return value
 }
 
+/** A wait from .env, in seconds, where 0 means none: from 0 to `max`. Anything else gets the default, with a warning. */
+export function waitSeconds(name: string, raw: string, fallback: number, max: number, warn: (message: string) => void = console.warn): number {
+  if (!raw.trim()) return fallback
+  const value = Number(raw)
+  if (Number.isFinite(value) && value >= 0 && value <= max) return value
+  warn(`[config] ${name}=${raw} is not a number of seconds from 0 to ${max}, so the default ${fallback} is used`)
+  return fallback
+}
+
 /**
  * SPEAKER_PROBE: whether this service may measure who is speaking, for meetings joined with --speaker-probe
  * (docs/speaker-probe.md). Only 1 or true turns it on; anything else is off, with a warning, so a typo never turns it on.
@@ -350,6 +359,10 @@ export const config = {
   // How long a prepared slide deck (data/decks) is kept after it was last used: prepared, checked or sent into a
   // meeting.
   deckRetentionDays: cap('DECK_RETENTION_DAYS', optional('DECK_RETENTION_DAYS'), 30, { max: 3650 }),
+  // How long the assistant waits for the owner's session to answer a question before it tells the meeting it has no answer yet.
+  sessionAnswerSeconds: cap('SESSION_ANSWER_SECONDS', optional('SESSION_ANSWER_SECONDS'), 30, { max: 120 }),
+  // Presenting: how long the slides wait for a follow-up once a question has been answered (0: they go on at once).
+  slidesFollowUpSeconds: waitSeconds('SLIDES_FOLLOW_UP_SECONDS', optional('SLIDES_FOLLOW_UP_SECONDS'), 7, 60),
   deepgramKeyterms: keyterms(optional('DEEPGRAM_KEYTERMS')),
   // ElevenLabs' zero retention mode (enterprise accounts only): the assistant's speech is not kept in its history.
   elevenLabsZeroRetention: optional('ELEVENLABS_ZERO_RETENTION').toLowerCase() === 'true',

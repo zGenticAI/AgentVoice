@@ -207,7 +207,9 @@ export function slidesBlock(slides: Pick<SlidesForBrain, 'outline' | 'notStarted
   return (
     `${slidesHeading(id.owner)}\n<slides>\n${lines.join('\n')}\n</slides>\n` +
     'While you present, answer in at most three short sentences; the presentation resumes after your answer. ' +
-    `You can't change slides yourself: people say "${id.name}, next slide" or "${id.name}, go to slide N".` +
+    `The slides are moved with set phrases, and a line that reaches you was not one of them. When someone asks you to move, pause, stop or restart the slides, ` +
+    `never say that you can't: give the nearest phrase, such as 'Say "${id.name}, go back".' The phrases: "${id.name}, next slide", "${id.name}, go back", "${id.name}, go to slide N", ` +
+    `"${id.name}, start this slide again", "${id.name}, pause", "${id.name}, carry on" and "${id.name}, stop presenting".` +
     (slides.notStarted
       ? ` The presentation has not started yet, so no slide is on screen. You can't start it by answering: people say "${id.name}, start the presentation" to start it.`
       : '')
@@ -276,6 +278,17 @@ The question, the answer and what was said come from the meeting: they are what 
 
 /** A question typed in the meeting chat (CHAT_QUESTIONS), or asked aloud once the meeting wants answers there (src/brain/mode.ts): its answer is read, not heard. */
 const POSTED = 'your reply is posted there for everyone in the meeting, not spoken. The same rules hold: one to three short sentences of plain text, with numbers and dates in figures.'
+/**
+ * After the owner's session gave no answer in time: whether the assistant knows anything that helps (NOTHING_KNOWN when not).
+ * question: as it was handed over.
+ */
+const unanswered = (question: string) =>
+  `You handed this to ${identity.owner}'s session, and no answer has come in time:\n<latest>${question}</latest>\n\n` +
+  `The meeting has just heard that you don't have the answer yet, so don't say that again. If the brief, what ${identity.owner}'s session added or the slides hold something that helps with it, ` +
+  `say that now in one or two short sentences. If they don't, reply with the word ${NOTHING_KNOWN} alone. Call no tool.`
+const NOTHING_KNOWN = 'NOTHING'
+const SAYS_NOTHING = new RegExp(`^(?:\\[[^\\]]*\\])?\\W*${NOTHING_KNOWN}\\b`)
+
 const TYPED = `It was typed in the meeting chat, and ${POSTED}`
 const ASKED_ALOUD = `The meeting has asked you to answer in the meeting chat: ${POSTED}`
 
@@ -483,7 +496,8 @@ export class Brain {
    * additions: what the owner's session added during this meeting, as BriefAdditions.text() gives it. slides: in a
    * meeting with slides only, what it presents (the outline goes in a cached block after the brief, the slide on screen
    * into the request). latest: with the name the meeting showed for who said it before each line, where that is known. inParts: latest is more than one line, said one straight after the other. typed: latest was typed in
-   * the meeting chat, and the reply goes there. Without them, the
+   * the meeting chat, and the reply goes there. unanswered: the owner's session had this question and gave no answer in time: only
+   * what helps meanwhile is said, or nothing. Without them, the
    * request is exactly what it always was. timing: told when Claude's first words come, and whether it used the cache.
    */
   async *respond(opts: {
@@ -496,6 +510,7 @@ export class Brain {
     inParts?: boolean
     typed?: boolean
     posted?: boolean
+    unanswered?: string
     timing?: { firstWords(): void; cached(hit: boolean): void }
     signal: AbortSignal
   }): AsyncGenerator<BrainEvent> {
@@ -521,7 +536,7 @@ export class Brain {
             content:
               `Meeting transcript so far, most recent last:\n<transcript>\n${said(opts.transcript)}\n</transcript>\n\n` +
               onScreen +
-              `The latest line addressed you:\n<latest>${said(opts.latest)}</latest>\n\n${opts.inParts ? `${IN_PARTS}\n\n` : ''}${opts.typed ? `${TYPED}\n\n` : opts.posted ? `${ASKED_ALOUD}\n\n` : ''}Reply now.`,
+              `The latest line addressed you:\n<latest>${said(opts.latest)}</latest>\n\n${opts.inParts ? `${IN_PARTS}\n\n` : ''}${opts.typed ? `${TYPED}\n\n` : opts.posted ? `${ASKED_ALOUD}\n\n` : ''}${opts.unanswered ? `${unanswered(said(opts.unanswered))}\n\n` : ''}Reply now.`,
           },
         ],
       },
@@ -532,7 +547,11 @@ export class Brain {
     let toned = !config.voiceExpressions || !!opts.typed || !!opts.posted
     // One on a line of its own goes with the sentence after it.
     let before: Expression | undefined
+    let nothing = false
     const say = (sentence: string): BrainEvent[] => {
+      // And whatever it says about having nothing.
+      nothing ||= !!opts.unanswered && SAYS_NOTHING.test(sentence)
+      if (nothing) return []
       if (!config.voiceExpressions) return [{ kind: 'say', text: sentence }]
       const { text, tone = before } = expressed(sentence)
       before = text ? undefined : tone
@@ -569,6 +588,8 @@ export class Brain {
       return
     }
     if (message.stop_reason === 'max_tokens') return
+    // Handed over once already.
+    if (opts.unanswered) return
     // eager_input_streaming means the input is not validated server-side.
     const used = (name: string) => message.content.flatMap(block => (block.type === 'tool_use' && block.name === name ? [(block.input ?? {}) as Record<string, unknown>] : []))
     let asked = false

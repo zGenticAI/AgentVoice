@@ -9,6 +9,8 @@ export interface SlidesView {
   swap(): void
   /** Shows a frame (no slide content, only who presents and that it is an AI), and hides the images. */
   frame(kind: 'starting' | 'paused' | 'ended'): void
+  /** Says over the slide that the assistant is taking questions, or takes that away. */
+  questions(on: boolean): void
   /** Drops both images. */
   clear(): void
   /** The page's numbers for the service's log, sent once: no content. */

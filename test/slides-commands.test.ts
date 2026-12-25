@@ -6,7 +6,7 @@ import { attention, saidAfterName } from '../src/brain/attention.ts'
 import { isCancelRequest, isLeaveRequest } from '../src/brain/text.ts'
 import { SLIDES_LINES } from '../src/consent.ts'
 import type { AgentName } from '../src/identity.ts'
-import { type SlideCommand, lateNo, makeSlideCommands, slideCommand, windowReply } from '../src/slides/commands.ts'
+import { type OfferKind, type SlideCommand, invitesQuestion, lateNo, makeSlideCommands, neverMindCarryOn, offerCarriesOn, offerReply, slideCommand, slideRequest, slideCommands, windowReply } from '../src/slides/commands.ts'
 
 const POSITIVES: [string, SlideCommand][] = [
   ['Alex, start the presentation.', { kind: 'start' }],
@@ -125,7 +125,6 @@ const NEGATIVES = [
   'Alex, what is on this slide?',
   'Alex, can you continue the Acme contract?',
   'Alex, can you share your screen?',
-  'Alex, go to slide 101.',
   'Alex, stop.',
   'Alex, never mind.',
   'Alex, please leave.',
@@ -301,4 +300,124 @@ test("the phrases the slides lines teach work for any name, and a spelling count
   assert.deepEqual(rules.command('Novel, next slide.'), { kind: 'next' }, 'a mishearing that counts for leaving counts here too')
   assert.equal(rules.command('Alex, next slide.'), null, 'not another name')
   assert.equal(rules.windowReply('Nova, yes.'), 'yes')
+})
+
+test('next, back and stop are read in the ways people say them, "page" as well as "slide"', () => {
+  const said: Record<string, string[]> = {
+    next: [
+      'next slide', 'go to next slide', 'go to the next slide', 'move to the next slide', 'next page', 'go to the next page', 'move on to the next slide',
+      'can you go to the next slide?', 'skip this page', 'go forward one slide', 'turn the page', 'advance to the next slide', 'take us to the next slide',
+    ],
+    back: [
+      'go back', 'previous slide', 'go to previous slide', 'go to the previous slide', 'go back to the previous slide', 'can you go back to the previous slide?',
+      'previous page', 'go back one page', 'one page back', 'go to the one before', 'move back a slide', 'move to the previous page', 'can we go back one slide?',
+    ],
+    stop: ['stop presentation', 'stop the presentation', 'stop the slides', 'stop sharing your slides', 'end the presentation', 'stop showing the slides', 'no more slides'],
+    pause: ['hold on a second', 'hang on a minute', 'wait for a moment', 'just a second'],
+    restart: ['start this page again'],
+  }
+  for (const [kind, lines] of Object.entries(said)) for (const line of lines) assert.deepEqual(slideCommands(`Alex, ${line}`), [{ kind }], line)
+  for (const [line, slide] of [
+    ['move to page four', 4], ['switch to slide 5', 5], ['take us to slide twenty-one', 21], ['go straight to slide forty two', 42], ['go to slide one hundred', 100],
+    // The meeting has no such slide, and Alex says so.
+    ['go to slide 101', 101], ['go to slide 0', 0],
+  ] as const) assert.deepEqual(slideCommands(`Alex, ${line}.`), [{ kind: 'goto', slide }], line)
+  // Still questions, or nothing for the slides at all.
+  for (const line of [
+    'Alex, what is on the next page?', 'Alex, was that on the previous slide?', 'Alex, go back to the pricing and tell me the cost.', 'Alex, what did the one before say?',
+    'Alex, stop the presentation from crashing.', 'Alex, is there a next slide?', 'Alex, go back to what you said about support.', 'We should go back one page.',
+  ]) assert.equal(slideCommands(line), null, line)
+})
+
+test('two commands in one line, or in two sentences: both, in order; a start with a slide is one; with anything else in it, neither', () => {
+  const table: [string, SlideCommand[]][] = [
+    ['Alex, start the presentation and go to slide four.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start the presentation and go to page 4.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start from slide 4.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start the presentation from page four, please.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, share the slides again and go to page 4.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, can you share the presentation again and then go to page four?', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start the presentation. Go to page four.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start the presentation. Um. Then go to page four.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start the presentation. Alex, go to the last slide.', [{ kind: 'start', slide: 'last' }]],
+    ['Alex, pause and go back one slide.', [{ kind: 'pause' }, { kind: 'back' }]],
+    ['Alex, go to slide six and carry on.', [{ kind: 'goto', slide: 6 }, { kind: 'resume' }]],
+    ['Alex, go back one slide, then start this slide again.', [{ kind: 'back' }, { kind: 'restart' }]],
+    // However the sentence is punctuated, and with a number of two words.
+    ['Alex, start the presentation, go to slide 4.', [{ kind: 'start', slide: 4 }]],
+    ['Alex, start the presentation. Go to slide twenty-one.', [{ kind: 'start', slide: 21 }]],
+    ['Alex, start the presentation. Alex, go to slide 101.', [{ kind: 'start', slide: 101 }]],
+    ['Alex, wait, go back.', [{ kind: 'pause' }, { kind: 'back' }]],
+    // The same again, since nothing moved yet, is one move; with "and" it is two.
+    ['Alex, next slide. Next slide.', [{ kind: 'next' }]],
+    ['Alex, next slide, next slide.', [{ kind: 'next' }]],
+    ['Alex, go back. Alex, go back.', [{ kind: 'back' }]],
+    ['Alex, next slide and then next slide.', [{ kind: 'next' }, { kind: 'next' }]],
+    ['Alex, start the presentation. Thanks for waiting, everyone.', [{ kind: 'start' }]],
+    // The second sentence is said to someone else, or is no command: the first one stands.
+    ['Alex, next slide. Thanks for waiting, everyone.', [{ kind: 'next' }]],
+    ['Alex, hold on. Go ahead, Omar.', [{ kind: 'pause' }]],
+  ]
+  for (const [line, commands] of table) assert.deepEqual(slideCommands(line), commands, line)
+  for (const line of [
+    'Alex, next slide, and what does SSO cost?', 'Alex, go to slide four and tell me the cost.', 'Alex, start the presentation and share the agenda with Omar.',
+    'Alex, stop presenting and go to slide 4.',
+    // Never from the first slide, when another place was asked for.
+    'Alex, start the presentation. Go to the pricing slide.', 'Alex, start the presentation. Alex, skip to slide 2000.',
+  ]) assert.equal(slideCommands(line), null, line)
+  assert.equal(slideCommand('Alex, pause and go back one slide.'), null, 'one command is not two')
+})
+
+test('after an answer, or at "Any questions so far?": no more, a moment, only thanks, or a line for whoever it is for', () => {
+  const kinds: OfferKind[] = ['follow_up', 'invited', 'questions', 'anything_else']
+  const table: [string, string][] = [
+    ['No.', 'done done done done'], ["No, that's all, thank you.", 'done done done done'], ['Nothing from me.', 'done done done done'], ["We're good, carry on.", 'done done done done'],
+    ['You can carry on.', 'done done done done'], ['Never mind.', 'done done done done'], ["Alex, that's all, thanks.", 'done done done done'],
+    ['Hold on.', 'wait wait wait wait'], ['Yes, one moment, please.', 'wait wait wait wait'],
+    ['Not now, thanks.', 'done done done done'], ["That's enough.", 'done done done done'], ['Not yet.', 'wait wait done wait'],
+    ['Hold on a second.', 'wait wait wait wait'], ['Yes, I have one.', 'wait wait wait wait'], ['Let me think for a second.', 'wait wait wait wait'],
+    // Said to whoever has the question; with more, or by name, it carries on.
+    ['Go ahead.', 'done wait done done'], ['Please do.', 'done wait done done'], ['No, go ahead.', 'done done done done'], ['Alex, go ahead.', 'done done done done'],
+    ['No thanks, all good, thank you.', 'done done done done'],
+    ['Yes.', 'nothing wait wait done'], ['Thanks.', 'nothing wait done done'], ['Thanks, Alex.', 'nothing wait done done'], ['Okay.', 'nothing wait nothing done'],
+    ['What about support?', '- - - -'], ['Alex, hold on.', '- - - -'], ['Alex, never mind.', '- - - -'], ['No, but what about support', '- - - -'], ['Is that all?', '- - - -'], ['Go ahead, Omar.', '- - - -'],
+  ]
+  for (const [line, readings] of table) assert.equal(kinds.map(kind => offerReply(line, kind) ?? '-').join(' '), readings, line)
+  for (const [said, answer] of [
+    ['Alex, can I ask a question?', 'Sure.'], ['Alex, I have a quick question about this.', 'Yes?'], ['Alex, one thing.', 'Of course, go ahead.'], ['Alex, can I ask you something?', "Sure, what's your question?"], ['Alex?', "I'm listening."],
+  ]) assert.ok(invitesQuestion(said, answer), said)
+  for (const [said, answer] of [['Alex, what does it cost?', 'Twelve dollars.'], ['Alex, can I ask a question about the price: is it monthly?', 'It is.'], ['Alex, who goes ahead?', 'Omar goes ahead with the pilot.']]) {
+    assert.ok(!invitesQuestion(said, answer), said)
+  }
+})
+
+test('"never mind" with "carry on" after it carries on; alone, or with the rest said to someone else, it does not', () => {
+  for (const line of [
+    "Alex, that's okay. Carry on.", 'Alex, never mind, carry on.', "Alex, that's fine, carry on.", 'Alex, never mind. Continue.', 'Alex, never mind, go on.', 'Alex, forget it, you can carry on with the slides.',
+    'Never mind, Alex. Carry on.', 'Never mind Alex, carry on.', 'Alex, never mind. Alex, carry on.', 'Alex, never mind, thanks. Carry on.',
+  ]) assert.ok(neverMindCarryOn(line), line)
+  for (const line of ['Alex, never mind.', "Alex, that's okay.", 'Alex, carry on.', 'Alex, never mind. Sarah, carry on.', 'Alex, never mind. Go ahead.', 'Never mind, carry on.']) assert.ok(!neverMindCarryOn(line), line)
+})
+
+test('a line said over and over is read at once: the lists of phrases overlap, and no way to split them is tried twice', () => {
+  for (const line of ['no thanks ', 'thanks ', 'thank you ', "that's all good ", 'please, ', 'next slide, ', 'never mind, ', 'carry on. '].flatMap(p => [p.repeat(400) + 'everyone', `Alex, ${p.repeat(400)}`])) {
+    const from = performance.now()
+    for (const kind of ['follow_up', 'invited', 'questions', 'anything_else'] as const) offerReply(line, kind)
+    offerCarriesOn(line)
+    slideCommands(line, { inWindow: true })
+    neverMindCarryOn(line)
+    slideRequest(line)
+    const ms = performance.now() - from
+    assert.ok(ms < 400, `${line.slice(0, 20)}...: ${ms.toFixed(0)} ms`)
+  }
+})
+
+test('"carry on" with thanks, and requests about the slides in other words', () => {
+  for (const line of ['Thanks, carry on.', "No, that's all, carry on.", 'No, please continue.', 'Yes, go on.']) assert.ok(offerCarriesOn(line), line)
+  for (const line of ['No.', "That's all, thanks.", 'All good.']) assert.ok(!offerCarriesOn(line), line)
+  for (const line of ['Alex, I want to go to slide four.', 'Alex, move on.', 'Alex, finish the presentation.', 'Alex, next slide, next slide, next slide.', 'Alex, scroll down the page.']) {
+    assert.equal(slideCommands(line), null, line)
+    assert.ok(slideRequest(line), line)
+  }
+  for (const line of ['Alex, the slides look great.', "Alex, don't go to the next slide yet.", 'Alex, thanks for the slides.', 'Alex, nice slide.', 'I want to go to slide four.', 'Alex, can you show the numbers on this slide?']) assert.ok(!slideRequest(line), line)
 })

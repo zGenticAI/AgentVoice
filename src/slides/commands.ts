@@ -1,7 +1,9 @@
 // What the room may tell the assistant about its slides, by name: start, next, back, go to slide N, start this slide
 // again, pause, carry on, stop presenting. A closed list of phrases, read the way the leave rule reads "please leave"
 // (saidAfterName in src/brain/attention.ts): the name comes first, and the command is the whole rest of its sentence,
-// with only "please", "thanks" or "now" after it. Fillers don't count, wherever they are, as the leave rule skips them
+// with only "please", "thanks" or "now" after it, or another command from the same list (see sequence): "Alex, start
+// the presentation and go to page four.", "Alex, pause, then go back one slide.", "Alex, start the presentation. Go to
+// page four." All of it is commands, or none of it is one. Fillers don't count, wherever they are, as the leave rule skips them
 // ("Alex, uh, start the presentation."), and when only fillers or lead words follow the name before a full stop, the
 // next sentence is read too ("Alex, um. Start the presentation."). So "Next slide, Alex.", "Alex stopped at slide
 // four.", "I asked Alex to go back.", "Alex, wait until Sarah joins.", "Alex, next slide, and what does SSO cost?" and
@@ -18,30 +20,48 @@
 // Only in a meeting with slides: the session runs the commands after the leave and cancel checks and before attention,
 // so "please leave" always wins, and a meeting without slides reads every line exactly as before.
 import { type ReadOn, makeAttention } from '../brain/attention.ts'
+import { makeNameRules } from '../brain/text.ts'
 import { type AgentName, identity } from '../identity.ts'
 
 export type SlideCommand =
-  | { kind: 'start' | 'next' | 'back' | 'restart' | 'pause' | 'resume' | 'stop' }
+  | { kind: 'next' | 'back' | 'restart' | 'pause' | 'resume' | 'stop' }
+  /** slide: the slide to start from, when one was said ("start from slide 4"): a page number, or the last slide. */
+  | { kind: 'start'; slide?: number | 'last' }
   /** slide: a page number as said, or the last slide. */
   | { kind: 'goto'; slide: number | 'last' }
 
 export type CommandKind = SlideCommand['kind']
 
-/** Slide numbers as words: one to twenty, and first. Digits are read up to 100. */
+/** Slide numbers as words: one to a hundred, which no deck goes past. Any figure is read: one the meeting has no slide for is told. */
 const NUMBER_WORDS: Record<string, number> = {
-  first: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
-  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
 }
-const NUMBER = `(\\d{1,3}|${Object.keys(NUMBER_WORDS).filter(w => w !== 'first').join('|')})`
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 }
+const NUMBER = `(\\d{1,3}|(?:one|a)\\s+hundred|(?:${Object.keys(TENS).join('|')})(?:[\\s-]+(?:${Object.keys(NUMBER_WORDS).slice(0, 9).join('|')}))?|${Object.keys(NUMBER_WORDS).join('|')})`
+
+/** The number of a place as NUMBER found it, in lower case. */
+function numberOf(place: string): number {
+  if (/^\d+$/.test(place)) return Number(place)
+  if (place.endsWith('hundred')) return 100
+  return place.split(/[\s-]+/).reduce((sum, word) => sum + (TENS[word] ?? NUMBER_WORDS[word]), 0)
+}
 
 // Before the command: polite words, and "can you". After it: "please", "thanks" or "now", and the end of the sentence.
 // A lead word may end a sentence of its own ("Alex, okay. Start the presentation.": see readOn below). "Oh", "well" and
 // "actually" are words, not the sounds of FILLER below: like "okay" and "so", they are taken only before the command.
 const LEAD_WORDS = ['please', 'ok', 'okay', 'so', 'now', 'right', 'oh', 'well', 'actually']
-const LEAD = String.raw`^[,.:;!?\s\-–—]*(?:(?:${LEAD_WORDS.join('|')})[,.\s]+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?`
+const LEAD =
+  String.raw`^[,.:;!?\s\-–—]*(?:(?:${LEAD_WORDS.join('|')})[,.\s]+)*` +
+  String.raw`(?:(?:(?:can|could|would|will)\s+you|(?:can|could|shall)\s+we|let['’]?s)\s+(?:please\s+)?)?`
 const TAIL = String.raw`(?:[,\s]+(?:please|now|thanks|thank\s+you))*\s*[.!?]*\s*$`
 const THE = String.raw`(?:the\s+|your\s+|my\s+)?`
 const SLIDE_WORD = String.raw`(?:slide|page)`
+const DECK = String.raw`(?:presentation|slides|deck|slideshow)`
+/** A slide by its number, or the first or the last one. Its one group that matched is which. */
+const PLACE = String.raw`(?:${SLIDE_WORD}\s+(?:number\s+)?${NUMBER}|the\s+(first|last)\s+${SLIDE_WORD})`
+const GO = String.raw`(?:go|move|jump|skip|turn|switch|flip|advance|take\s+(?:us|me))`
+const MOMENT = String.raw`(?:moment|sec(?:ond)?|minute|min)`
 
 /** The phrases of each command, as patterns over the words after the name. In this order: the first full match wins. */
 const RULES: readonly [CommandKind, RegExp][] = [
@@ -49,10 +69,10 @@ const RULES: readonly [CommandKind, RegExp][] = [
     'start',
     new RegExp(
       [
-        String.raw`(?:start|begin)\s+${THE}(?:presentation|slides|deck|slideshow)`,
-        String.raw`go\s+ahead\s+with\s+${THE}(?:presentation|slides|deck)`,
-        String.raw`(?:present|share)\s+${THE}(?:slides|deck|presentation)`,
-        String.raw`start\s+presenting`,
+        String.raw`(?:(?:start|begin)\s+${THE}${DECK}|go\s+ahead\s+with\s+${THE}${DECK}|(?:present|share)\s+${THE}${DECK}|start\s+presenting)` +
+          String.raw`(?:\s+again)?(?:\s+(?:from|at|on|with)\s+${PLACE})?`,
+        // "Start from slide four.", and "carry on from slide four", which starts there when nothing is being presented.
+        String.raw`(?:start|begin|carry\s+on|continue|resume)(?:\s+(?:again|${THE}${DECK}))?\s+(?:from|at|with)\s+${PLACE}`,
       ].join('|'),
     ),
   ],
@@ -61,8 +81,10 @@ const RULES: readonly [CommandKind, RegExp][] = [
     new RegExp(
       [
         String.raw`stop\s+presenting`,
-        String.raw`stop\s+sharing(?:\s+(?:your|the)\s+(?:screen|slides))?`,
-        String.raw`stop\s+the\s+(?:presentation|slides)`,
+        String.raw`stop\s+sharing(?:\s+(?:your\s+|the\s+)?(?:screen|${DECK}))?`,
+        String.raw`(?:stop|end)\s+(?:the\s+|your\s+)?${DECK}`,
+        String.raw`stop\s+showing\s+(?:us\s+)?(?:the\s+|your\s+)?${DECK}`,
+        String.raw`no\s+more\s+slides`,
         String.raw`that['’]?s\s+enough\s+slides`,
       ].join('|'),
     ),
@@ -71,17 +93,17 @@ const RULES: readonly [CommandKind, RegExp][] = [
     'restart',
     new RegExp(
       [
-        String.raw`(?:go\s+(?:through|over)|start|restart|do)\s+(?:that|this)\s+(?:slide|one)\s+again`,
+        String.raw`(?:go\s+(?:through|over)|start|restart|do)\s+(?:that|this|the)\s+(?:${SLIDE_WORD}|one)\s+again`,
         String.raw`go\s+(?:through|over)\s+(?:that|this|it)\s+again`,
-        String.raw`restart\s+(?:that|this)\s+slide`,
+        String.raw`restart\s+(?:that|this|the)\s+${SLIDE_WORD}`,
       ].join('|'),
     ),
   ],
   [
     'goto',
     new RegExp(
-      String.raw`(?:go\s+(?:back\s+)?to|show(?:\s+us)?|back\s+to|jump\s+to|skip\s+to|move\s+to|turn\s+to)\s+` +
-        String.raw`(?:${SLIDE_WORD}\s+(?:number\s+)?${NUMBER}|the\s+(first|last)\s+${SLIDE_WORD})(?:\s+again)?`,
+      String.raw`(?:${GO}\s+(?:(?:back|on|ahead|forward|straight|right|over)\s+)?to|show(?:\s+(?:us|me))?|back\s+to)\s+` +
+        String.raw`${PLACE}(?:\s+again)?`,
     ),
   ],
   [
@@ -103,9 +125,13 @@ const RULES: readonly [CommandKind, RegExp][] = [
     'next',
     new RegExp(
       [
-        String.raw`(?:the\s+)?next\s+(?:slide|one)`,
-        String.raw`(?:go|move\s+on|skip\s+ahead)\s+to\s+the\s+next\s+slide`,
-        String.raw`skip\s+this\s+(?:slide|one)`,
+        String.raw`(?:the\s+)?next\s+(?:${SLIDE_WORD}|one)`,
+        String.raw`${GO}(?:\s+(?:on|ahead|forward))?\s+to\s+(?:the\s+)?next\s+(?:${SLIDE_WORD}|one)`,
+        String.raw`show(?:\s+(?:us|me))?\s+(?:the\s+)?next\s+${SLIDE_WORD}`,
+        String.raw`(?:go|move)\s+(?:forward|ahead)\s+(?:a|one)\s+${SLIDE_WORD}`,
+        String.raw`skip\s+(?:this|that)\s+(?:${SLIDE_WORD}|one)`,
+        String.raw`(?:turn|flip)\s+(?:the|over\s+the)\s+page`,
+        String.raw`advance(?:\s+(?:the|a|one)\s+${SLIDE_WORD})`,
       ].join('|'),
     ),
   ],
@@ -113,10 +139,11 @@ const RULES: readonly [CommandKind, RegExp][] = [
     'back',
     new RegExp(
       [
-        String.raw`go\s+back(?:\s+(?:a|one)\s+slide)?`,
-        String.raw`back\s+(?:a|one)\s+slide`,
-        String.raw`(?:the\s+)?previous\s+slide`,
-        String.raw`go\s+to\s+the\s+previous\s+slide`,
+        String.raw`(?:go|move)\s+back(?:\s+(?:by\s+)?(?:a|one)\s+${SLIDE_WORD})?`,
+        String.raw`back\s+(?:a|one)\s+${SLIDE_WORD}`,
+        String.raw`(?:(?:go|move)\s+)?(?:a|one)\s+${SLIDE_WORD}\s+back`,
+        String.raw`(?:(?:${GO}\s+)?(?:back\s+)?to\s+|show(?:\s+(?:us|me))?\s+)?(?:the\s+)?previous\s+(?:${SLIDE_WORD}|one)(?:\s+again)?`,
+        String.raw`(?:(?:${GO}\s+)?(?:back\s+)?to\s+|show(?:\s+(?:us|me))?\s+)?the\s+(?:${SLIDE_WORD}|one)\s+before(?:\s+(?:this|that)(?:\s+(?:${SLIDE_WORD}|one))?)?`,
       ].join('|'),
     ),
   ],
@@ -125,11 +152,9 @@ const RULES: readonly [CommandKind, RegExp][] = [
     new RegExp(
       [
         String.raw`pause(?:\s+(?:the\s+)?(?:presentation|slides))?`,
-        String.raw`wait(?:\s+a\s+(?:moment|second|sec|minute))?`,
-        String.raw`hold\s+on`,
-        String.raw`hang\s+on`,
-        String.raw`one\s+(?:moment|second|sec|minute)`,
-        String.raw`give\s+(?:me|us)\s+a\s+(?:moment|second|sec|minute)`,
+        String.raw`(?:wait|hold\s+on|hang\s+on)(?:\s+(?:for\s+)?(?:just\s+)?(?:a|one)\s+${MOMENT})?`,
+        String.raw`(?:just\s+)?(?:one|a)\s+${MOMENT}`,
+        String.raw`give\s+(?:me|us)\s+a\s+${MOMENT}`,
       ].join('|'),
     ),
   ],
@@ -149,7 +174,8 @@ const FILLERS = new RegExp(String.raw`${SOFT}*(?<![\p{L}\p{N}'’\-])${FILLER}(?
 /** The words to match, without fillers. */
 function commandWords(said: string): string {
   // Accents are no part of these phrases, and curly apostrophes are written as Flux writes them. In NFKC "…" is "...".
-  return said.normalize('NFKC').replace(FILLERS, ' ')
+  // A filler that was a sentence of its own leaves only its full stop: that goes too ("Next slide. Um. Go back.").
+  return said.normalize('NFKC').replace(FILLERS, ' ').replace(/([.!?])\s+\.(?=\s|$)/g, '$1')
 }
 
 // Nothing yet: what follows the name is only fillers, lead words, commas and full stops. Then the next sentence is read
@@ -164,20 +190,83 @@ const readOn: ReadOn = (said, first) => NOTHING_YET.test(commandWords(said.repla
 
 /** A command in words said to the assistant (after its name, or the whole line in a window), or null. */
 function readCommand(said: string): SlideCommand | null {
-  const plain = commandWords(said)
+  return readWords(commandWords(said))
+}
+
+/** The same, without the fillers already (commandWords). */
+function readWords(plain: string): SlideCommand | null {
   for (const [kind, re] of COMPILED) {
     const m = re.exec(plain)
     if (!m) continue
-    if (kind !== 'goto') return { kind }
-    const [, number, edge] = m
-    if (edge) return { kind, slide: edge.toLowerCase() === 'last' ? 'last' : 1 }
-    const word = number.toLowerCase()
-    const slide = /^\d+$/.test(word) ? Number(word) : NUMBER_WORDS[word]
-    if (!slide || slide > 100) return null
-    return { kind, slide }
+    if (kind !== 'goto' && kind !== 'start') return { kind }
+    const place = m.slice(1).find(Boolean)?.toLowerCase()
+    if (!place) return { kind: 'start' }
+    if (place === 'last') return { kind, slide: 'last' }
+    return { kind, slide: place === 'first' ? 1 : numberOf(place) }
   }
   return null
 }
+
+const MOVES: ReadonlySet<CommandKind> = new Set(['goto', 'next', 'back', 'restart'])
+// Where one command may end and the next begin: "and", "then", "and then", a comma, or the end of a sentence.
+const JOINT = /[,;\s]+(?:and\s+then|and|then)[,\s]+|[,;]\s+|[.!?]+\s+(?:(?:and\s+then|and|then)[,\s]+)?/gi
+const WITH_AND = /\b(?:and|then)\b/i
+/** Two commands are never longer than this, so a long line is not tried at each of its commas. */
+const TWO_COMMANDS_CHARS = 200
+// "Alex, go back a slide. Go ahead.": in a sentence of its own, that may well be said to whoever was asking.
+const MAYBE_TO_SOMEONE = /^[\s,]*go\s+(?:ahead|on)\b/i
+// "Go to the pricing slide.", "Go to slide 2000.": a place to go to, where no command was read. After a start, that
+// place is where it was to start (startsElsewhere).
+const TO_A_PLACE = new RegExp(String.raw`${LEAD}(?:${GO}|show|start|begin)\b`, 'i')
+
+/**
+ * Two commands that make sense together, in the order to carry them out, or null. A start with a slide is one command:
+ * the slides then start there. Moves go with each other, with a pause and with "carry on". A stop goes with nothing, and
+ * a pause not with "carry on": "Alex, hold on. Carry on." is a pause, and what follows is said to someone else. The same
+ * one again ("Alex, next slide. Next slide.") is said twice because nothing moved yet: one, unless "and" joins them.
+ */
+function together(a: SlideCommand, b: SlideCommand, joint: string): SlideCommand[] | null {
+  if (a.kind === b.kind && (a as { slide?: unknown }).slide === (b as { slide?: unknown }).slide && !WITH_AND.test(joint)) return [a]
+  const from = a.kind === 'goto' ? a : b.kind === 'goto' ? b : null
+  const start = a.kind === 'start' ? a : b.kind === 'start' ? b : null
+  if (start) return from && start.slide === undefined ? [{ kind: 'start', slide: from.slide }] : null
+  if (a.kind === 'stop' || b.kind === 'stop') return null
+  return MOVES.has(a.kind) || MOVES.has(b.kind) ? [a, b] : null
+}
+
+/** The commands in words said to the assistant: one, or two together (never part of a line), or null. */
+function sequence(said: string): SlideCommand[] | null {
+  const one = readCommand(said)
+  if (one) return [one]
+  const plain = commandWords(said)
+  if (plain.length > TWO_COMMANDS_CHARS) return null
+  for (const joint of plain.matchAll(JOINT)) {
+    const rest = plain.slice(joint.index + joint[0].length)
+    const first = readWords(plain.slice(0, joint.index))
+    const second = first && readWords(rest)
+    if (!first || !second) continue
+    if (second.kind === 'resume' && (/^[.!?]/.test(joint[0]) || !WITH_AND.test(joint[0])) && MAYBE_TO_SOMEONE.test(rest)) return null
+    return together(first, second, joint[0])
+  }
+  return null
+}
+
+/** Whether a sentence after "start the presentation" names a slide to go to that sequence could not read. */
+function startsElsewhere(next: string): boolean {
+  const sentence = commandWords(next).replace(/^[\s,.:;!?\-–—]+/, '').split(/[.!?]/)[0]
+  return TO_A_PLACE.test(sentence) && /\b(?:to|at|from|show|with)\b/i.test(sentence) && /\b(?:slide|page)\b/i.test(sentence) && !/\bnext\b/i.test(sentence)
+}
+
+// A request about the slides in words none of the phrases have ("Alex, I want to go to slide four.", "Alex, move on.").
+// What it asks for has to come first, and the slides after it, so "Alex, the slides look great." is not one.
+const ABOUT_SLIDES = new RegExp(
+  String.raw`${LEAD}(?:(?:i|we)(?:['’]d|\s+would)?\s+(?:want|like|need)\s+(?:you\s+)?to\s+)?` +
+    String.raw`(?:(?:go|move|jump|skip|turn|switch|flip|scroll|advance|proceed|take|bring|get|show|stop|end|finish|close|leave|start|begin|restart|repeat|resume|continue|pause|share|present|put)\b[^.!?]*\b(?:slides?|pages?|deck|presentation|slideshow)\b|(?:next|previous)\s+(?:slide|page)[,\s]+(?:next|previous)\b|(?:move|moving)\s+on\s*(?:[.!,]|$))`,
+  'i',
+)
+
+// After a command that is a sentence of its own, the next one is read too, in case it is a second command.
+const readOnToSecond: ReadOn = (said, first) => readOn(said, first) || readCommand(said) !== null
 
 // The answers to the assistant's own questions ("Shall I carry on?", "Can everyone see my slides?"): only these, alone
 // or together, with "please", "thanks", fillers and the name allowed around them.
@@ -189,6 +278,32 @@ const NO = [
   'no', 'nope', 'not yet', 'wait', 'hold on', "we can't", "we cannot", "i can't", 'i cannot', "i can't see it", "we can't see it",
   "i can't see them", "we can't see them", "i can't see anything", "we can't see anything", 'nothing', 'not really',
 ]
+// The answers to "Any questions so far?" and "Anything else on that, or shall I carry on?" (offerReply). NO_MORE: nothing
+// more to ask, so it carries on. Thanks alone says so too, once it has asked. A moment asked for keeps the slides held.
+const NO_MORE = [
+  'no', 'nope', 'nah', 'none', 'nothing', 'not now', 'not right now', 'not just now', 'not at the moment', 'not for now', "that's enough", 'enough',
+  "that'll do", 'that will do', 'no need', 'not needed', 'forget it', 'forget that', 'skip it', 'skip that', "don't worry", "don't worry about it", 'nothing else', 'nothing from me', 'nothing more', 'not really', 'not from me', 'not for me', 'no thanks',
+  'no questions', 'no question', 'no more', 'no more questions', 'no other questions', 'no further questions', 'no questions from me',
+  "that's all", "that's it", "that's everything", "that's fine", "that's ok", "that's okay", "that's good", "that's all good",
+  'all good', 'all clear', 'all fine', "we're good", "i'm good", "we're fine", "i'm fine", "we're ok", "we're okay", "i'm ok", "i'm okay", "we're all good",
+  "it's fine", "it's ok", "it's okay", "it's clear", "that's clear", 'no worries',
+  'carry on', 'go on', 'go ahead', 'keep going', 'continue', 'move on', 'please do', 'you can carry on', 'you can go on', 'you can continue',
+  "let's carry on", "let's continue", "let's go on", "let's move on", 'shall we carry on', 'you can move on',
+]
+/** Of those, the ones that say to carry on, and not only that there is nothing to ask. */
+const CARRY_ON = NO_MORE.filter(p => /\b(?:carry on|go on|go ahead|keep going|continue|move on|please do)$/.test(p) && p !== 'shall we carry on')
+/** Once a question is invited, more likely said to whoever has one. */
+const GO_AHEAD = ['go ahead', 'go on', 'please do']
+const AGREED = ['yes', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'alright', 'mm-hm', 'mm-hmm', 'mm hm', 'mhm', 'uh-huh', 'uh huh', 'right']
+const THANKED = ['thanks', 'thank you', 'great', 'perfect', 'got it', 'cool', 'lovely', 'excellent', 'makes sense', 'that makes sense', 'understood', 'clear', 'very clear', 'very good', 'good', 'nice', 'i see']
+const A_MOMENT = new RegExp(
+  String.raw`^(?:(?:yes|yeah|no|oh|um|uh|er|sorry|actually|please)[,.\s]+)*(?:not\s+yet|(?:wait|hold\s+on|hang\s+on)(?:\s+(?:for\s+)?(?:just\s+)?(?:a|one)\s+${MOMENT})?|(?:just\s+)?(?:one|a)\s+${MOMENT}|give\s+(?:me|us)\s+a\s+${MOMENT}|` +
+    // "Yes, I have one.", "Yes, a quick one.": the question comes next.
+    String.raw`(?:(?:i|we)(?:\s+do)?\s+have|(?:i|we)['’]ve\s+got|i['’]d\s+have)\s+(?:one|another(?:\s+one)?|a\s+(?:quick|small|short)\s+one)|(?:just\s+)?a\s+(?:quick|small|short)\s+one|` +
+    String.raw`let\s+me\s+(?:think|see)(?:\s+(?:for\s+)?a\s+${MOMENT}|\s+about\s+(?:it|that))?)(?:[,\s]+(?:please|thanks))*[.!\s]*$`,
+  'i',
+)
+const NOT_YET = /\bnot\s+yet\b/i
 const AROUND = ['please', 'thanks', 'thank you', 'um', 'uh', 'er', 'erm', 'hmm', 'oh', 'well', 'actually']
 
 const phrase = (list: readonly string[]) => list.map(p => p.replace(/'/g, "['’]").replace(/\s+/g, '\\s+')).join('|')
@@ -252,6 +367,11 @@ export interface SlideCommands {
    */
   command(text: string, opts?: { inWindow?: boolean }): SlideCommand | null
   /**
+   * The same for a line that may hold two commands ("pause and go back one slide"), in the order to carry them out. Null
+   * when any part of its sentence is something else. A second sentence that is no command leaves the first one standing.
+   */
+  commands(text: string, opts?: { inWindow?: boolean }): SlideCommand[] | null
+  /**
    * A yes or a no to the assistant's own question, or null when the line is neither. can_see: the answer to "Can
    * everyone see my slides?", where "wait" asks for a moment; carry_on (the default): to "Shall I carry on?", where
    * "wait" is a no.
@@ -262,20 +382,60 @@ export interface SlideCommands {
    * is still a no to it. Only a line without the name and with no question, that starts with a no or is one whole.
    */
   lateNo(text: string): boolean
+  /**
+   * What a line in one of those windows says, when it asks nothing: done (nothing more to ask: carry on), wait (a question
+   * is coming), nothing ("Thanks.", "Okay."), or null for any other line. Only the whole line counts.
+   */
+  offerReply(text: string, kind: OfferKind): OfferReply
+  /**
+   * Whether such a line also says to carry on ("Thanks, carry on."), and not only that there is nothing more to ask: slides
+   * that wait for that go on.
+   */
+  offerCarriesOn(text: string): boolean
+  /**
+   * Whether a line said to it by name asks something of the slides in words that are none of the phrases ("Alex, I want to
+   * go to slide four."). It is answered, with the nearest phrase, even where the attention rules read nothing asked.
+   */
+  slideRequest(text: string): boolean
+  /**
+   * "Alex, that's okay. Carry on." or "Alex, never mind, carry on.": what it was doing is not wanted any more, and the
+   * slides are. "Alex, never mind." alone is not one: it holds them.
+   */
+  neverMindCarryOn(text: string): boolean
 }
 
+/**
+ * What a window after an answer or at "Any questions so far?" is for. follow_up: the quiet after an answer. invited: the
+ * answer invited a question ("Of course, go ahead."). questions: "Any questions so far?". anything_else: "Anything else on
+ * that, or shall I carry on?".
+ */
+export type OfferKind = 'follow_up' | 'invited' | 'questions' | 'anything_else'
+export type OfferReply = 'done' | 'wait' | 'nothing' | null
 export type WindowKind = 'carry_on' | 'can_see'
 export type WindowAnswer = 'yes' | 'no' | 'wait' | null
 
 /** The rules for these names. Pure: the tests and src/name-check.ts make them for any name. */
 export function makeSlideCommands(agent: AgentName): SlideCommands {
   const { saidAfterName } = makeAttention(agent)
+  const { isCancelRequest } = makeNameRules(agent)
   const names = [agent.name, ...agent.variants].map(fold)
   const filler = `(?:${phrase(AROUND)}|${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`
   const answer = (list: readonly string[]) =>
     new RegExp(`^(?:[,.!?:;\\s\\-–—]|${filler}\\b)*(?:${phrase(list)})\\b(?:(?:[,.!?:;\\s\\-–—]|${filler}\\b|(?:${phrase(list)})\\b))*$`, 'i')
   const yes = answer(YES)
   const no = answer(NO)
+  // Read one phrase at a time, the longest first, and never back over one: these lists overlap ("no", "thanks", "no thanks"),
+  // and one expression for a whole line would try every way to split "no thanks no thanks ..." that people may say.
+  const offers = [...NO_MORE, ...AGREED, ...THANKED, 'never mind']
+  const token = new RegExp(
+    `(?:[,.!?:;\\s\\-–—]+|(?<!['’])(?:${[...new Set([...offers, ...AROUND, ...names])].sort((a, b) => b.length - a.length).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]").replace(/\s+/g, '\\s+')).join('|')})(?![\\p{L}\\p{N}'’]))`,
+    'iuy',
+  )
+  const offered = (plain: string): boolean => {
+    for (token.lastIndex = 0; token.lastIndex < plain.length; ) if (!token.test(plain)) return false
+    return has(offers, plain)
+  }
+  const has = (list: readonly string[], plain: string) => new RegExp(`(?<![\\p{L}\\p{N}'’-])(?:${phrase(list)})(?![\\p{L}\\p{N}'’-])`, 'iu').test(plain)
   // What may come before an answer: punctuation, fillers, "so", "oh" and the name. Not the "uh" of "uh-huh".
   const lead = new RegExp(`^(?:[,.!?:;\\s\\-–—]|(?:${filler}|so|oh|ah|hey|and|well)\\b(?!-))*`, 'i')
   // Any of its names, spellings or mishearings: the line was said to it.
@@ -283,16 +443,36 @@ export function makeSlideCommands(agent: AgentName): SlideCommands {
     `(?<![\\p{L}\\p{N}])(?:${[...names, ...agent.misheard.map(fold)].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`,
     'u',
   )
+  // The names, and the words that may be around a phrase: what is left of a clause says what it says.
+  const around = new RegExp(`(?<![\\p{L}\\p{N}'’-])(?:${filler}|${anyName.source})(?![\\p{L}\\p{N}'’-])`, 'giu')
+  const namedFirst = new RegExp(`^[\\s,]*(?:${anyName.source})[\\s,.!:]*`, 'iu')
   const plainOf = (text: string) => fold(text).trim()
   const seeLine = (plain: string) => plain.replace(/[‘’]/g, "'").replace(lead, '')
+  const commands: SlideCommands['commands'] = (text, opts = {}) => {
+    const alone = saidAfterName(text, readOn)
+    const withNext = alone.length ? saidAfterName(text, readOnToSecond) : []
+    const read = alone.map((said, i) => sequence(withNext[i]) ?? sequence(said))
+    const at = read.findIndex(Boolean)
+    if (at >= 0) {
+      // The name said again before the second one: "Alex, start the presentation. Alex, go to page four."
+      const [first, second] = [read[at]!, read[at + 1]]
+      const both = first.length === 1 && second?.length === 1 && together(first[0], second[0], '. ')
+      if (both) return both
+      // "Alex, start the presentation. Go to the pricing slide.": not from the first slide then, with nothing said about it.
+      if (first.length === 1 && first[0].kind === 'start' && first[0].slide === undefined) {
+        const after = withNext[at].slice(alone[at].length)
+        if (startsElsewhere(after) || (!second && alone[at + 1] !== undefined && startsElsewhere(alone[at + 1]))) return null
+      }
+      return first
+    }
+    return opts.inWindow ? sequence(text) : null
+  }
   return {
     command(text, opts = {}) {
-      for (const said of saidAfterName(text, readOn)) {
-        const command = readCommand(said)
-        if (command) return command
-      }
-      return opts.inWindow ? readCommand(text) : null
+      const read = commands(text, opts)
+      return read?.length === 1 ? read[0] : null
     },
+    commands,
     windowReply(text, kind = 'carry_on') {
       const plain = text.normalize('NFD').replace(/\p{M}/gu, '').trim()
       if (!plain) return null
@@ -301,6 +481,40 @@ export function makeSlideCommands(agent: AgentName): SlideCommands {
       if (no.test(plain)) return 'no'
       if (yes.test(plain)) return 'yes'
       return null
+    },
+    offerReply(text, kind) {
+      const plain = plainOf(text)
+      if (!plain || plain.includes('?')) return null
+      const named = anyName.test(plain)
+      // "Alex, hold on." is a pause, which waits for "carry on". "Not yet." to "Any questions so far?" is that there are none.
+      if (!named && A_MOMENT.test(plain)) return kind === 'questions' && NOT_YET.test(plain) ? 'done' : 'wait'
+      if (!offered(plain)) return null
+      if (kind === 'invited' && !named && has(GO_AHEAD, plain) && !has(NO_MORE.filter(p => !GO_AHEAD.includes(p)), plain)) return 'wait'
+      if (has(NO_MORE, plain)) return 'done'
+      // "Alex, never mind." holds the slides, here as anywhere.
+      if (has(['never mind'], plain)) return named ? null : 'done'
+      if (kind === 'follow_up') return 'nothing'
+      if (kind === 'invited') return 'wait'
+      if (kind === 'questions' && !has(THANKED, plain)) return has(['yes', 'yeah', 'yep', 'yup'], plain) ? 'wait' : 'nothing'
+      return 'done'
+    },
+    offerCarriesOn: text => has(CARRY_ON, plainOf(text)),
+    slideRequest(text) {
+      if (text.includes('?') || /\b(?:not|never|don['’]?t|didn['’]?t|won['’]?t|can['’]?t|cannot)\b/i.test(text)) return false
+      return saidAfterName(text, readOn).some(said => ABOUT_SLIDES.test(commandWords(said).slice(0, TWO_COMMANDS_CHARS)))
+    },
+    neverMindCarryOn(text) {
+      const plain = commandWords(text)
+      if (plain.length > TWO_COMMANDS_CHARS || !isCancelRequest(text)) return false
+      for (const joint of plain.matchAll(/[,.!;\s\-–—]+(?:(?:and|then|so|but|you\s+can|please|just|let['’]?s)[,\s]+)*/gi)) {
+        const said = plain.slice(joint.index + joint[0].length)
+        const rest = said.replace(namedFirst, '')
+        if (readWords(rest)?.kind !== 'resume' || (rest === said && /[.!]/.test(joint[0]) && /^go\s+ahead\b/i.test(rest))) continue
+        // What comes straight before it, but for the name and "thanks": "never mind. Sarah, carry on." is said to someone else.
+        const head = plain.slice(0, joint.index).split(/[,.!;–—]+/).map(part => part.replace(around, ' ').trim()).findLast(part => /\p{L}/u.test(part))
+        if (head && isCancelRequest(`${agent.name}, ${head}`)) return true
+      }
+      return false
     },
     lateNo(text) {
       const plain = plainOf(text)
@@ -326,6 +540,11 @@ export function slideCommand(text: string, opts: { inWindow?: boolean } = {}): S
   return COMMANDS.command(text, opts)
 }
 
+/** The commands in a line said to the assistant, one or two (see makeSlideCommands), or null. */
+export function slideCommands(text: string, opts: { inWindow?: boolean } = {}): SlideCommand[] | null {
+  return COMMANDS.commands(text, opts)
+}
+
 /**
  * The answer to "Can everyone see my slides?" (see SEE_NO and the rest). A line with "but", or with a question, is no
  * plain yes or no: it is answered as a line ("Yes, but can you make it bigger?", "Looks good, but the chart is blank.",
@@ -349,6 +568,34 @@ function seeReply(line: string): WindowAnswer {
 /** A yes or a no to the assistant's own question in its window (see SlideCommands.windowReply), or null. */
 export function windowReply(text: string, kind?: WindowKind): WindowAnswer {
   return COMMANDS.windowReply(text, kind)
+}
+
+/** What a line after an answer, or at "Any questions so far?", says when it asks nothing (see SlideCommands.offerReply). */
+export function offerReply(text: string, kind: OfferKind): OfferReply {
+  return COMMANDS.offerReply(text, kind)
+}
+
+/** Whether such a line also says to carry on (see SlideCommands.offerCarriesOn). */
+export function offerCarriesOn(text: string): boolean {
+  return COMMANDS.offerCarriesOn(text)
+}
+
+/** A request about the slides that is none of the phrases (see SlideCommands.slideRequest). */
+export function slideRequest(text: string): boolean {
+  return COMMANDS.slideRequest(text)
+}
+
+// "Can I ask a question?", "I have a question": the question itself is still to come.
+const ASKS_TO_ASK = /\b(?:(?:can|could|may|might)\s+i\s+(?:just\s+|quickly\s+)?ask\s+(?:you\s+)?(?:a|another|one\s+more|something|a\s+few)|(?:i\s+have|i['’]ve\s+got|i\s+got|i['’]d\s+like\s+to\s+ask|we\s+have|there['’]s)\s+(?:a|another|one\s+more|one)(?:\s+(?:quick|short|small|more|other))?)(?:\s+(?:quick|short|small|more|other))*(?:\s+(?:questions?|things?))?(?:\s+(?:here|for\s+you|on\s+(?:that|this)|about\s+(?:that|this)|please|too|as\s+well))*[\s.?!]*$/i
+// "Of course, go ahead.", "Sure, what's your question?": an answer that asks for one.
+const ASKS_FOR_ONE = /\b(?:go\s+(?:right\s+)?ahead|go\s+for\s+it|(?:ask|fire|please\s+ask)\s+away|i['’]m\s+(?:all\s+ears|listening)|what(?:['’]s|\s+is)\s+(?:your|the|on\s+your)\s+(?:question|mind)|what\s+would\s+you\s+like\s+to\s+(?:know|ask)|let['’]s\s+hear\s+it|(?:happy|glad)\s+to\s+(?:take|answer)\s+(?:it|that|them|a\s+question|questions|your\s+questions?))[\s.?!]*$/i
+
+/** Whether a line said to the assistant, or its answer, leaves the question itself still to come. */
+export const invitesQuestion = (said: string, answer: string): boolean => ASKS_TO_ASK.test(said) || ASKS_FOR_ONE.test(answer)
+
+/** "Alex, never mind, carry on." (see SlideCommands.neverMindCarryOn). */
+export function neverMindCarryOn(text: string): boolean {
+  return COMMANDS.neverMindCarryOn(text)
 }
 
 /** Whether the first line after narration took over from "Can everyone see my slides?" still says no to it. */

@@ -72,6 +72,9 @@ class FakeSession implements ServiceSession {
   addToBrief() {
     return { ok: true }
   }
+  postLate() {
+    return null
+  }
   async postChat() {
     return true
   }

@@ -22,6 +22,10 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - When Recall.ai has no bot free, or is too busy, the join is tried again for up to 2 minutes instead of failing at once, in a way that can't put two bots in the meeting. It stops when you cancel it. When your Recall credit has run out, the message says so.
 - `VOICE_MODEL=v4-turbo` gives Alex Eleven v4 Turbo's more expressive voice instead of Flash v2.5. Off unless you set it, and not tried with ElevenLabs itself yet: [try it first](docs/make-it-yours.md#the-voice). `npm run check` now says how long the first sound took.
 - With v4 Turbo, Alex's voice can chuckle, laugh or sound surprised, curious, thoughtful, excited, sympathetic or reassuring, at most once in an answer. It laughs only where jokes are allowed. `VOICE_EXPRESSIONS=0` turns this off ([The voice](docs/make-it-yours.md#the-voice)).
+- In a presentation, Alex waits for a follow-up after it answers a question. For 7 seconds anyone can ask on without saying its name; then it asks once "Anything else on that, or shall I carry on?" before the slides go on. "Alex, carry on" goes on at once. `SLIDES_FOLLOW_UP_SECONDS` sets the time, and 0 turns it off ([After an answer](docs/presenting.md#after-an-answer)).
+- Alex can stop for questions every few slides. `questions-every: 4` at the top of a script has it ask "Any questions so far?" after every four slides, and `questions: yes` or `no` under a slide decides for that one. New scripts start with it on; yours are presented as before until you add it ([Taking questions along the way](docs/presenting.md#taking-questions-along-the-way)).
+- Two slide commands in one sentence, such as "Alex, pause and go back one slide". "Alex, start from slide 4" starts there, with no other slide shown first.
+- Slide commands work in more words: "next page", "go back to the previous slide", "one page back", "stop the presentation". Asked in words it doesn't act on, Alex now says the nearest phrase instead of saying that it can't move the slides.
 
 ### What you need to do
 
@@ -29,12 +33,18 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 - **Read the new consent line** before a meeting hears it: `npm run check` prints it. You are responsible for it being right under the recording and consent rules where you and the people you meet are.
 - **For customer meetings:** put the line `Humour: off` in the brief if you want no jokes there.
 - **For answers in parts:** restart the service and your coding session. Installed from npm, run `agentvoice setup <client>` again in each session folder first, and from a clone, `scripts/install-opencode.sh` if you use OpenCode. Until then, answers come whole, as before.
-- **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'` and `'answering in the chat'`, and for `'raised hand'` if you turn that on, or the page shows those words as they are.
-- **Meetings in another language:** the chat notice, two chat messages, nine spoken lines and the five source lines are new, and the consent line is shorter. Have someone who speaks the language read them: `npm run check` prints them.
+- **Restart the service and your coding session** after updating. A service still running from before refuses a script with `questions-every`, and can't tell whether questions reach your session.
+- **A bot page of your own** (`AGENT_PAGE_FILE`): add words for the states `'staying quiet'`, `'answering in the chat'` and `'taking questions'`, and for `'raised hand'` if you turn that on, or the page shows those words as they are.
+- **Meetings in another language:** the chat notice, two chat messages, ten spoken lines and the five source lines are new, and the consent line is shorter. Have someone who speaks the language read them: `npm run check` prints them.
 
 ### Fixed
 
 - After "Let me check that", your session's answer could start while someone was talking. Alex now waits for them to finish.
+- When your session gave no answer, the meeting sat in silence for up to a minute. Alex now says every ten seconds or so that it is still looking, and after 30 seconds that it has no answer yet, with what your brief does say. The slides then go on, and an answer that still comes goes to the chat. `SESSION_ANSWER_SECONDS` sets the time ([While your session looks something up](docs/in-a-meeting.md#while-your-session-looks-something-up)).
+- A Claude Code session started without its channel flag never got the meeting's questions, and nothing said so. Now `join_meeting`, the log and `/health` do, with what to do about it, and Alex says at once that it can't reach your notes ([Whether questions reach the session](docs/claude-code.md#whether-questions-reach-the-session)).
+- "Alex, that's okay. Carry on." and "Alex, never mind, carry on." now drop the question and carry on with the slides.
+- A slide with no narration, only a `hold`, was skipped. It is now shown for its time.
+- Talking over "Shall I carry on?" could leave the slides stopped. What is said over it is now taken as the answer.
 
 ## 0.5.0
 

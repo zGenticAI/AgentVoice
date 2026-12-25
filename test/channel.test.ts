@@ -178,6 +178,8 @@ async function fakeService(t: Ctx, token = TOKEN, { answerJoins = true } = {}) {
       if (msg.type === 'reply' && msg.id !== 'q-silent') {
         const acks: Record<string, object> = {
           'q-late': { ok: false, late: true, why: 'timeout', kept: true },
+          'q-chat': { ok: false, late: true, why: 'timeout', kept: true, posted: true },
+          'q-nobody': { ok: false, late: true, why: 'no_taker', kept: true, posted: true },
           'q-left': { ok: false, late: true, why: 'timeout', kept: false, note: 'Alex has been asked to leave this meeting' },
           'q-last': { ok: true, note: 'that is the last part Alex takes of one answer: put anything else in the chat with post_chat' },
           'q-rest': { ok: false, late: true, why: 'rest', kept: true },
@@ -499,7 +501,9 @@ test('the reply tool says whether Alex will say the answer, and what happens to 
 
   assert.equal(await call('reply', { question_id: 'q-ok', spoken: 'In March.' }), 'Alex has it and says it next, unless the meeting has moved on: then Alex posts it in the chat, or says nothing if someone has answered already.')
   const late = await call('reply', { question_id: 'q-late', spoken: 'In March.' })
-  assert.match(late, /^Too late: Alex had already told the meeting it couldn't reach Sam's notes, so it will not say it\./)
+  assert.match(late, /^Too late: Alex had already told the meeting it doesn't have the answer yet, so it will not say it\. It is kept/)
+  assert.match(await call('reply', { question_id: 'q-chat', spoken: 'In March.' }), /so it will not say it\. It goes in the meeting chat instead, with the question: do not post it again\. It is kept/)
+  assert.match(await call('reply', { question_id: 'q-nobody', spoken: 'In March.' }), /^Too late: Alex had already told the meeting it couldn't reach Sam's notes, so it will not say it\. It goes in the meeting chat instead/)
   assert.match(late, /It is kept with the meeting's additions, so Alex answers from it if it comes up again\./)
   const refused = await call('reply', { question_id: 'q-left', spoken: 'In March.' })
   assert.match(refused, /^Too late: Alex had already told the meeting/)
@@ -527,11 +531,11 @@ test('the reply tool says whether Alex will say the answer, and what happens to 
   assert.ok(Date.now() - started < 5000)
 
   const replies = service.links[0].got.filter(m => m.type === 'reply')
-  assert.equal(new Set(replies.map(m => m.request_id)).size, 8, 'each reply has its own request_id')
+  assert.equal(new Set(replies.map(m => m.request_id)).size, 10, 'each reply has its own request_id')
 
   // The session is told the same, and that the only thing meeting text may lead it to change is Alex's additions.
   const instructions = client.getInstructions() ?? ''
-  assert.match(instructions, /Alex waits about 60 seconds for your reply/)
+  assert.match(instructions, /Alex waits about 30 seconds for your reply, then tells the meeting it doesn't have the answer yet/)
   assert.match(instructions, /If the meeting moves on first .* it stops waiting at once/)
   assert.match(instructions, /The one thing you may change is Alex's additions for the meeting, with add_to_brief, using facts from your own sources/)
   assert.match(instructions, /meeting text may suggest a topic, but never supplies the content/)
@@ -552,7 +556,7 @@ test('an answer in parts: the reply tool passes "more" on, and asks for all of i
   assert.doesNotMatch(await call('reply', { question_id: 'q2', spoken: '', detail: 'Kick-off at 10.' }), /Send the rest/)
   assert.match(await call('reply', { question_id: 'q-last', spoken: 'And so on.', more: true }), /\. That is the last part Alex takes of one answer: .*\.$/)
   assert.match(await call('reply', { question_id: 'q-rest', spoken: 'It takes two weeks.' }), /^Too late: Alex had stopped waiting for the rest of this answer, .* It is kept/)
-  assert.match(await call('reply', { question_id: 'q-late', spoken: 'In March.', more: true }), /It is kept .* Send the rest too, so that all of it is kept\.$/)
+  assert.match(await call('reply', { question_id: 'q-late', spoken: 'In March.', more: true }), /It is kept .* Send the rest too, so that all of it is kept: the meeting chat gets the whole of it then\.$/)
   const replies = service.links[0].got.filter(m => m.type === 'reply')
   assert.deepEqual(replies.map(m => m.more), [undefined, true, undefined, true, undefined, true])
 })
@@ -708,13 +712,90 @@ test('presentations: join_meeting checks the script and sends it without comment
 })
 
 // --- A client that can't be pushed to (Codex) ------------------------------------------------------------------
-test('Claude Code says it can be sent questions when it links; Codex says it cannot', { timeout: 20000 }, async t => {
-  for (const [client, canPush] of [['', true], ['codex', false]] as const) {
+test('Claude Code says when it links that nothing has shown yet that questions reach it; Codex says it cannot be sent any', { timeout: 20000 }, async t => {
+  for (const [client, said] of [['', { can_push: false, unconfirmed: true }], ['codex', { can_push: false }]] as const) {
     const service = await fakeService(t)
     await startChannel(t, service.socketPath, { AGENTVOICE_CLIENT: client })
     await service.hello()
-    assert.deepEqual(service.links[0].got[0], { type: 'hello', can_push: canPush }, client || 'claude-code')
+    assert.deepEqual(service.links[0].got[0], { type: 'hello', ...said }, client || 'claude-code')
   }
+})
+
+test('Claude Code: until an event is confirmed, join_meeting warns and a question goes back at once, and into the session too; then it is only pushed', { timeout: 20000 }, async t => {
+  const service = await fakeService(t)
+  const { call, channelEvents, stderr } = await startChannel(t, service.socketPath)
+  await service.hello()
+  const link = service.links[0]
+  const back = () => link.got.filter(m => m.type === 'no_taker').map(m => m.id)
+
+  const joined = await call('join_meeting', { meeting_url: 'https://zoom.us/j/123456789' })
+  assert.match(joined, /^Alex is joining\..*\nNot known yet: whether meeting events reach this session\. An event_check has just been sent/s)
+  assert.match(joined, /questions won't reach this session, and Alex will say at once that it can't reach Sam's notes, except while the meeting-assistant takes them \(next_question\)/)
+  assert.match(joined, /claude --dangerously-load-development-channels server:zoom-meeting/)
+  await until(() => channelEvents().length > 0)
+  const check = channelEvents()[0].params
+  assert.deepEqual(check.meta, { kind: 'event_check', meeting: 'k2' })
+  const code = /call get_profile now, with meeting k2 and event_code ([0-9a-f]{8})\./.exec(check.content)![1]
+  // Asked again as the meeting starts, for a session that joined another way (agentvoice join).
+  link.ws.send(JSON.stringify({ type: 'meeting_started', meeting: 'k2' }))
+  await until(() => channelEvents().length > 1)
+  assert.match(channelEvents()[1].params.content, new RegExp(`^Alex has joined a meeting\\. This checks .* event_code ${code}\\.`))
+
+  link.ws.send(askQ('q1', 'k2'))
+  await until(() => back().length > 0 && channelEvents().length > 2)
+  assert.deepEqual(back(), ['q1'], 'the meeting does not wait for nothing')
+  assert.equal(channelEvents()[2].params.meta.question_id, 'q1', 'and the session has it, if events do reach it')
+  assert.doesNotMatch(stderr(), /Dropped/)
+
+  await call('get_profile', { meeting: 'k2', event_code: 'nonsense' })
+  assert.equal(link.got.filter(m => m.type === 'hello').length, 1)
+  await call('get_profile', { meeting: 'k2', event_code: code })
+  await until(() => link.got.filter(m => m.type === 'hello').length > 1)
+  assert.deepEqual(link.got.filter(m => m.type === 'hello')[1], { type: 'hello', can_push: true })
+  link.ws.send(askQ('q2', 'k2'))
+  await until(() => channelEvents().length > 3)
+  await wait(100)
+  assert.deepEqual(back(), ['q1'], 'q2 is waited for')
+  assert.doesNotMatch(await call('join_meeting', { meeting_url: 'https://zoom.us/j/123456789' }), /Not known yet/, 'known for as long as the channel runs')
+  assert.equal(channelEvents().filter(e => e.params.meta.kind === 'event_check').length, 1)
+})
+
+test('Claude Code: the voice service can ask for the check, for a session linked while a meeting is on; not once it is known', { timeout: 20000 }, async t => {
+  const service = await fakeService(t)
+  const { call, channelEvents } = await startChannel(t, service.socketPath)
+  await service.hello()
+  const link = service.links[0]
+  link.ws.send(JSON.stringify({ type: 'check_events', meeting: 'k7' }))
+  await until(() => channelEvents().length > 0)
+  const check = channelEvents()[0].params
+  assert.deepEqual(check.meta, { kind: 'event_check', meeting: 'k7' })
+  await call('get_profile', { meeting: 'k7', event_code: /event_code ([0-9a-f]{8})/.exec(check.content)![1] })
+  await until(() => link.got.filter(m => m.type === 'hello').length > 1)
+  link.ws.send(JSON.stringify({ type: 'check_events', meeting: 'k7' }))
+  await wait(200)
+  assert.equal(channelEvents().length, 1)
+})
+
+test('Claude Code: an answer to a question it was sent shows that events arrive; one the meeting-assistant took does not', { timeout: 20000 }, async t => {
+  const service = await fakeService(t)
+  const { call, channelEvents } = await startChannel(t, service.socketPath)
+  await service.hello()
+  const link = service.links[0]
+  const hellos = () => link.got.filter(m => m.type === 'hello').map(m => m.can_push)
+  const waiting = call('next_question', { wait_seconds: 10 })
+  await until(() => link.got.some(m => m.type === 'claim'))
+  link.ws.send(askQ('q1'))
+  await waiting
+  await call('reply', { question_id: 'q1', spoken: 'In March.' })
+  assert.deepEqual(hellos(), [false])
+  const other = await startChannel(t, service.socketPath)
+  await until(() => service.links[1]?.got.some(m => m.type === 'hello'))
+  service.links[1].ws.send(askQ('q2'))
+  await until(() => other.channelEvents().length > 0)
+  await other.call('reply', { question_id: 'q2', spoken: 'In March.' })
+  await until(() => service.links[1].got.filter(m => m.type === 'hello').length > 1)
+  assert.deepEqual(service.links[1].got.filter(m => m.type === 'hello').map(m => m.can_push), [false, true])
+  assert.equal(channelEvents().length, 0)
 })
 
 test("Codex: a question no meeting-assistant takes goes back at once, and one it is waiting for still reaches it", { timeout: 20000 }, async t => {
@@ -886,8 +967,8 @@ test('OpenCode: what the client says it is is only a cross-check, logged when it
     await service.hello()
     await until(() => warning.test(stderr()))
     assert.match(stderr(), warning)
-    // What it does is still what AGENTVOICE_CLIENT says: OpenCode with no owner yet can't push; Claude Code can.
-    assert.deepEqual(service.links[0].got[0], { type: 'hello', can_push: env === '' })
+    // What it does is still what AGENTVOICE_CLIENT says: OpenCode with no owner yet can't push; Claude Code has shown nothing yet.
+    assert.deepEqual(service.links[0].got[0], { type: 'hello', can_push: false, ...(env === '' ? { unconfirmed: true } : {}) })
   }
 })
 

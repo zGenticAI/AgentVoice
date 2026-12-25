@@ -50,6 +50,8 @@ const PRESENTER: Partial<PresenterTiming> = {
   leadMs: 10,
   slideQuietMs: 20,
   questionQuietMs: 40,
+  followUpMs: 100,
+  offerMs: 100,
   talkQuietMs: 40,
   carryOnWindowMs: 150,
   canSeeDelayMs: 10,
@@ -317,11 +319,11 @@ test('a whole presentation, offline: join, consent, start, share and acks, narra
   p.flux.turn('EndOfTurn', `${name}, is that per user?`)
   await until(() => p.spoken.includes('Back to Pricing.'), '"Back to Pricing."')
   const answered = p.spoken.indexOf('Yes, per user.')
-  await until(() => p.spoken.length > answered + 2, 'the sentence again')
+  await until(() => p.spoken.length > answered + 3, 'the sentence again')
   assert.deepEqual(
-    p.spoken.slice(answered, answered + 3),
-    ['Yes, per user.', 'Back to Pricing.', 'Team is twelve dollars a month.'],
-    'answered, then back to the slide, and the sentence it stopped at, said again',
+    p.spoken.slice(answered, answered + 4),
+    ['Yes, per user.', SLIDES_LINES.anythingElse, 'Back to Pricing.', 'Team is twelve dollars a month.'],
+    'answered, time for a follow-up, then back to the slide, and the sentence it stopped at, said again',
   )
   // The voice runs ahead of what the meeting hears: the sentences sent after the one cut short were never heard, so the
   // transcript doesn't have them, and narration carries on from the one the meeting stopped hearing.

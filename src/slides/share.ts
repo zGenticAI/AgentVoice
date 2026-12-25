@@ -200,6 +200,8 @@ export class ShareControl implements SlideSurface {
   private seq = 0
   /** What the page should show now: a slide (with the window to send for it), or a frame. */
   private view: { kind: 'slide'; i: number; seq: number; window: number[] } | { kind: 'frame'; frame: 'paused' | 'ended'; seq: number } | null = null
+  /** The page says, over the slide, that the assistant is taking questions. */
+  private asking = false
   private pending: Pending | null = null
   /** Shows not acknowledged in a row. */
   private misses = 0
@@ -423,6 +425,7 @@ export class ShareControl implements SlideSurface {
     const view = this.view
     if (!view || !link.helloed) return
     if (view.kind === 'frame') return this.sendJson(link, { type: 'frame', kind: view.frame, seq: view.seq })
+    if (this.asking) this.sendJson(link, { type: 'questions', on: true })
     // The slide first, then its neighbours: never the rest.
     link.queue = view.window.filter(i => !link.have.has(i))
     this.sendJson(link, { type: 'show', i: view.i, seq: view.seq, keep: view.window })
@@ -713,6 +716,16 @@ export class ShareControl implements SlideSurface {
       if (link) this.sendView(link)
     } catch (err) {
       this.fault('a frame failed', err)
+    }
+  }
+
+  questions(on: boolean): void {
+    try {
+      this.asking = on
+      const link = this.share?.link
+      if (link?.helloed) this.sendJson(link, { type: 'questions', on })
+    } catch (err) {
+      this.fault('saying that it takes questions failed', err)
     }
   }
 

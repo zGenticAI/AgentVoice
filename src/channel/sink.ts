@@ -6,10 +6,11 @@
 //   which session that is: the one that last called an owner-only tool (ownerSessionId below), if it is not a
 //   subagent's.
 // A sink sends one fixed shape per event kind, to the owner's session only, and nothing else.
+import { randomBytes } from 'node:crypto'
 import type { Client } from './client-text.ts'
 import { stripTagsNamed } from '../untrusted.ts'
 
-export type EventKind = 'question' | 'presentation' | 'meeting_started' | 'meeting_ended'
+export type EventKind = 'question' | 'event_check' | 'presentation' | 'meeting_started' | 'meeting_ended'
 
 /** One event for the owner's session. content is built by the channel, and carries meeting text. */
 export interface ChannelEvent {
@@ -35,6 +36,40 @@ export interface PushSink {
    * (ownerSessionId). The sink checks it before taking it as the owner's. Resolves once settled; never throws.
    */
   ownerCalled?(session: string): Promise<void>
+  /** Whether events reach the session, for a client that drops them without a word when it doesn't take them (Claude Code). */
+  check?: EventCheck
+}
+
+/**
+ * Whether the channel's events reach the session. Claude Code never says: a session started without the channel (its
+ * --dangerously-load-development-channels flag) has the tools, and drops every event. So an event carries a code, and the
+ * session shows that it arrived by calling get_profile with it. Until then it counts as one that can't be sent questions;
+ * they are sent all the same, and an answer to one shows it too. Once shown, it holds for as long as the channel runs.
+ */
+export class EventCheck {
+  readonly code = randomBytes(4).toString('hex')
+  confirmed = false
+  private readonly sent = new Set<string>()
+
+  /** What an event asks for, to show that it arrived. */
+  request(meeting: string): string {
+    return `This checks that meeting events reach this session: call get_profile now, with meeting ${field(meeting)} and event_code ${this.code}. Nothing else is needed.`
+  }
+
+  /** The code of an event that arrived. False for any other. */
+  confirm(code: string): boolean {
+    if (code !== this.code) return false
+    return (this.confirmed = true)
+  }
+
+  /** A question sent into the session: its answer shows that it arrived. */
+  asked(id: string): void {
+    this.sent.add(id)
+  }
+
+  answered(id: string): void {
+    if (this.sent.has(id)) this.confirmed = true
+  }
 }
 
 /** What Claude Code's channel notification carries: the content, and the attributes of its <channel> tag. */
@@ -52,9 +87,12 @@ const CHANNEL_TAG = 'channel'
  * tag and pass for a message from somewhere else.
  */
 export function claudeCodeSink(notify: (notification: ClaudeChannelNotification) => Promise<void>): PushSink {
+  const check = new EventCheck()
   return {
-    canPush: () => true,
+    check,
+    canPush: () => check.confirmed,
     async push(event) {
+      if (event.kind === 'question' && event.question_id) check.asked(event.question_id)
       const meta: Record<string, string> =
         event.kind === 'question'
           ? { kind: event.kind, question_id: event.question_id ?? '', meeting: event.meeting }

@@ -108,6 +108,15 @@ test('from a PDF to a checked script: prepare, write, check; prepare again after
   assert.match(checkedSheet, /<h1>Q4 roadmap<\/h1>/)
   assert.match(checkedSheet, /Hello everyone\. I&#39;ll walk you through what ships this quarter\./)
   assert.match(checkedSheet, /On request: shown only when someone asks for it/)
+  assert.doesNotMatch(checkedSheet, /asks for questions/)
+  // Where it stops for questions is shown, and its wait counted.
+  const seconds = (line: string) => Number(/about (\d+) s/.exec(line)![1])
+  fs.writeFileSync(scriptFile, written.replace('## 1 · Q4 roadmap\n', '## 1 · Q4 roadmap\nquestions: yes\n'))
+  const stops = runCheck({ file: scriptFile, decksDir, retentionDays: 30, cwd: work, now: new Date('2026-11-19T12:00:00Z') })
+  assert.match(stops.lines[0], /2 slides to present \(1 on request\), about \d+ s, with a stop for questions after page 1\.$/)
+  assert.ok(seconds(stops.lines[0]) > seconds(ok.lines[0]) + 3, `${stops.lines[0]} against ${ok.lines[0]}`)
+  assert.match(fs.readFileSync(path.join(decksDir, id, 'sheet.html'), 'utf8'), /Narrated, about \d+ s, then it asks for questions\./)
+  fs.writeFileSync(scriptFile, written)
 
   // The slide changes: prepare again updates the script, never a written paragraph, and deletes the old deck.
   fs.writeFileSync(pdf, makePdf([...pages('Team 14, Business 29'), { texts: [{ text: 'Thanks', size: 40 }] }]))
@@ -209,7 +218,7 @@ test('prepare again: an insert with a delete, and a new page on the number of a 
   fs.writeFileSync(scriptFile, fs.readFileSync(scriptFile, 'utf8').replace(/check: yes\n\nTODO/, '\nA customer story.'))
   assert.deepEqual(runCheck({ file: scriptFile, decksDir, retentionDays: 30, cwd: work }).lines.slice(1, 3), [
     '1 error: the script can\'t be used until it is fixed.',
-    '  line 2: this is not a front matter key: they are deck, title and minutes.',
+    '  line 2: this is not a front matter key: they are deck, title, minutes and questions-every.',
   ])
 
   // A slide inserted at the front and the second deleted: the Intro section can't be renumbered past Customer story's,

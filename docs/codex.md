@@ -54,7 +54,7 @@ Slides can't be prepared from Codex: the floor denies `data/decks` to every comm
 | | Claude Code | Codex |
 | --- | --- | --- |
 | A question the brief can't answer | the meeting-assistant takes it; with none running, it arrives in the session | the meeting-assistant takes it; with none running, Alex says at once "I can't reach Sam's notes right now, so I'll pass that question on to Sam." |
-| A question the meeting-assistant hasn't collected after 45 seconds | goes to the session | Alex says the same, then |
+| A question the meeting-assistant hasn't collected after 20 seconds | goes to the session | Alex says the same, then |
 | A meeting started with `npm run join` | its questions arrive in the session | nothing takes them unless you ask the session to start the meeting-assistant; without a meeting key, it takes the first question's meeting (not tried with a real model) |
 | `meeting_started`, `presentation` and `meeting_ended` events | in the session | none: ask the session how a presentation is going, and it calls `slides_status` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | only in the meeting-assistant's report, which reaches you when you next write to the session, not when the meeting ends (from Codex's source; not run) |
