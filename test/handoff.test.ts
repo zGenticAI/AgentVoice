@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { MeetingSession } from '../src/pipeline/session.ts'
 import { SessionBridge, type SessionAnswer } from '../src/bridge.ts'
-import { CHECKING_LINE, CHECKING_LINES, PROGRESS_LINE, PROGRESS_LINES, SESSION_OFFLINE_LINE } from '../src/consent.ts'
+import { CHECKING_LINE, CHECKING_LINES, PROGRESS_LINE, PROGRESS_LINES, NOT_YET_LINE, SESSION_OFFLINE_LINE } from '../src/consent.ts'
 import type { BrainEvent } from '../src/brain/brain.ts'
 import { sessionHandlers } from '../src/sessions.ts'
 
@@ -39,18 +39,22 @@ let meetings = 0
  */
 function setup(opts: {
   ask?: Ask
-  reply?: (latest: string) => BrainEvent[]
+  reply?: (latest: string, unanswered?: string) => BrainEvent[]
   speak?: (text: string, signal?: AbortSignal) => AsyncGenerator<Buffer>
   progressAfterMs?: number
   bridge?: SessionBridge
+  /** What is posted in the chat, in order. */
+  chat?: string[]
+  /** A local test has no bot. */
+  bot?: false
 }) {
   const ws = new FakeSocket()
   const flux = new FakeFlux()
   const spoken: string[] = []
   const reply = opts.reply ?? (latest => [{ kind: 'ask_session', question: latest }])
   const meetingKey = `handoff-${process.pid}-${++meetings}`
-  const session = new MeetingSession(ws as any, { meetingKey, botId: `bot-${meetingKey}`, platform: 'Zoom' }, {
-    brain: { async *respond({ latest }: { latest: string }) { yield* reply(latest) } } as any,
+  const session = new MeetingSession(ws as any, { meetingKey, botId: opts.bot === false ? undefined : `bot-${meetingKey}`, platform: 'Zoom' }, {
+    brain: { async *respond({ latest, unanswered }: { latest: string; unanswered?: string }) { yield* reply(latest, unanswered) } } as any,
     bridge: opts.bridge ?? ({ ask: opts.ask ?? (async () => ({ spoken: 'Here is the answer.' })), notify: () => {} } as any),
     brief: () => '',
     flux: () => flux as any,
@@ -60,7 +64,7 @@ function setup(opts: {
       else yield Buffer.from([0, 1])
     },
     recall: {
-      sendChat: async () => {},
+      sendChat: async (_bot: string, text: string) => void opts.chat?.push(text),
       leaveCall: async () => {},
       deleteMedia: async () => true,
       howBotEnded: async () => ({ kind: 'ended', sub_code: 'call_ended_by_host' }) as const,
@@ -130,7 +134,7 @@ test('Alex takes the checking lines in turn, starting with the first in every se
 })
 
 test('the next slow answer is told of in other words', async () => {
-  const { flux, spoken, session } = setup({ ask: async () => new Promise<null>(r => setTimeout(() => r(null), 60)), progressAfterMs: 10 })
+  const { flux, spoken, session } = setup({ ask: async () => new Promise<null>(r => setTimeout(() => r(null), 100)), progressAfterMs: 60 })
   for (const question of ['the rollout checks', 'the pricing model']) {
     const before = spoken.length
     flux.endTurn(`Alex, can you go deeper on ${question}?`)
@@ -141,15 +145,17 @@ test('the next slow answer is told of in other words', async () => {
   session.transcript.delete()
 })
 
-test('a slow answer gets one "still checking" line, then the answer', async () => {
+test('while the answer does not come, Alex says so again and again in other words, then gives the answer', async () => {
   const session = later()
   const { flux, spoken, session: s } = setup({ ask: session.ask, progressAfterMs: 20 })
   flux.endTurn('Alex, can you go deeper on the rollout checks?')
-  await sleep(120) // several times progressAfterMs
-  assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINE], 'said once')
+  await until(() => spoken.length === 5)
+  assert.deepEqual(spoken, [CHECKING_LINES[0], ...PROGRESS_LINES, PROGRESS_LINES[0]])
   session.answer({ spoken: 'Here is more on the rollout checks.' })
-  await settle()
-  assert.deepEqual(spoken, [CHECKING_LINES[0], PROGRESS_LINE, 'Here is more on the rollout checks.'])
+  await until(() => spoken.at(-1) === 'Here is more on the rollout checks.')
+  const said = spoken.length
+  await sleep(100)
+  assert.equal(spoken.length, said, 'the answer is the last of it')
   s.transcript.delete()
 })
 
@@ -296,6 +302,263 @@ for (const [what, moveOn, outcome] of movedOn) {
     s.session.transcript.delete()
   })
 }
+
+// --- A session that never answers -------------------------------------------------------------------------------------
+
+/** The real bridge, waiting answerMs for a session that takes every question, wired to its live sessions as the service does. */
+function silentSession(answerMs = 60) {
+  const sessions = new Set<MeetingSession>()
+  const bridge = new SessionBridge({ ...sessionHandlers(sessions), setBrief: () => {}, joinMeeting: async () => ({ note: '' }) }, { answerMs })
+  const channel = new FakeSocket()
+  bridge.attach(channel as any)
+  channel.emit('message', Buffer.from(JSON.stringify({ type: 'claim' })))
+  let n = 0
+  /** A reply to the first question, and what the bridge said of it. */
+  const reply = async (answer: SessionAnswer & { more?: boolean }) => {
+    const sent = () => channel.sent.map(d => JSON.parse(String(d)))
+    const request_id = `r${++n}`
+    channel.emit('message', Buffer.from(JSON.stringify({ type: 'reply', id: sent().find(m => m.type === 'question').id, request_id, ...answer })))
+    await settle()
+    return sent().find(m => m.request_id === request_id)
+  }
+  return { sessions, bridge, reply }
+}
+
+test("no answer in time: Alex says there is none yet and what the brief does say, and one that comes later goes to the chat with its question", async () => {
+  const { sessions, bridge, reply } = silentSession()
+  const asked: { latest: string; unanswered?: string }[] = []
+  const chat: string[] = []
+  const { flux, spoken, session } = setup({
+    bridge,
+    chat,
+    reply: (latest, unanswered) => {
+      asked.push({ latest, unanswered })
+      return unanswered ? [{ kind: 'say', text: 'The pilot itself starts in March.' }, { kind: 'ask_session', question: 'again?' }] : [{ kind: 'ask_session', question: 'When does the pilot start?' }]
+    },
+  })
+  sessions.add(session)
+  flux.endTurn('Alex, when does the pilot start?')
+  await until(() => spoken.length === 3)
+  await settle()
+  assert.deepEqual(spoken, [CHECKING_LINE, NOT_YET_LINE, 'The pilot itself starts in March.'])
+  assert.deepEqual(asked.map(a => a.unanswered), [undefined, 'When does the pilot start?'], 'and it is not handed over a second time')
+
+  const first = await reply({ spoken: 'On the third of March.', more: true })
+  assert.equal(first.posted, undefined, 'the rest is still to come')
+  assert.deepEqual(chat, [])
+  const { type: _t, request_id: _r, ...ack } = await reply({ spoken: 'At ten.', detail: 'Room 4.' })
+  assert.deepEqual(ack, { ok: false, late: true, why: 'timeout', kept: true, posted: true })
+  assert.deepEqual(chat, ['Re: When does the pilot start?\nOn the third of March. At ten.\n\nRoom 4.'], 'all of it, once')
+  assert.equal(spoken.length, 3, 'and never said')
+  session.transcript.delete()
+})
+
+test('an answer that comes late is not posted while Alex was asked to stay quiet, nor once the meeting moved on; both are kept', async () => {
+  for (const [line, why] of [['Alex, stay quiet.', 'timeout'], ['Alex, never mind.', 'stopped']] as const) {
+    const { sessions, bridge, reply } = silentSession(why === 'timeout' ? 40 : 5000)
+    const chat: string[] = []
+    const { flux, spoken, session } = setup({ bridge, chat })
+    sessions.add(session)
+    flux.endTurn('Alex, when does the pilot start?')
+    await until(() => spoken.includes(why === 'timeout' ? NOT_YET_LINE : CHECKING_LINE))
+    await settle()
+    flux.endTurn(line)
+    await settle()
+    const before = chat.length
+    const ack = await reply({ spoken: 'In March.' })
+    assert.deepEqual([ack.why, ack.kept, ack.posted], [why, true, undefined])
+    assert.equal(chat.length, before, line)
+    session.transcript.delete()
+  }
+})
+
+test('after "I\'ll post it in the chat if it comes", "never mind" takes that back, and "that\'s okay" does not', async () => {
+  for (const [line, posted] of [['Alex, never mind.', false], ["Alex, that's okay.", true]] as const) {
+    const { sessions, bridge, reply } = silentSession(40)
+    const chat: string[] = []
+    const { flux, spoken, session } = setup({ bridge, chat, reply: (latest, unanswered) => (unanswered ? [] : [{ kind: 'ask_session', question: latest }]) })
+    sessions.add(session)
+    flux.endTurn('Alex, when does the pilot start?')
+    await until(() => spoken.includes(NOT_YET_LINE))
+    await settle()
+    flux.endTurn(line)
+    await settle()
+    const ack = await reply({ spoken: 'In March.' })
+    assert.deepEqual([ack.why, ack.kept, ack.posted], ['timeout', true, posted || undefined], line)
+    assert.equal(chat.length, posted ? 1 : 0, line)
+    session.transcript.delete()
+  }
+})
+
+test('"answer in the chat" after "I don\'t have that answer yet" asks nothing again: the answer goes there when it comes', async () => {
+  const { sessions, bridge, reply } = silentSession(40)
+  const chat: string[] = []
+  const asked: string[] = []
+  const { flux, spoken, session } = setup({
+    bridge,
+    chat,
+    speak: async function* () { yield Buffer.alloc(16_000) },
+    reply: (latest, unanswered) => {
+      if (!unanswered) asked.push(latest)
+      return unanswered ? [] : [{ kind: 'ask_session', question: latest }]
+    },
+  })
+  sessions.add(session)
+  flux.endTurn('Alex, when does the pilot start?')
+  await until(() => spoken.includes(NOT_YET_LINE))
+  flux.endTurn('Alex, answer in the chat.')
+  await settle()
+  const before = chat.length
+  assert.equal((await reply({ spoken: 'In March.' })).posted, true)
+  assert.deepEqual(chat.slice(before), ['Re: Alex, when does the pilot start?\nIn March.'])
+  assert.equal(asked.length, 1)
+  session.transcript.delete()
+})
+
+test('what the brief says meanwhile starts over nobody, and is not said once they have talked on', async () => {
+  for (const [said, spokenAfter] of [['Okay, thanks.', true], ['We could ask Priya about the pilot dates instead', false]] as const) {
+    const { sessions, bridge } = silentSession(40)
+    const s = setup({
+      bridge,
+      reply: (latest, unanswered) => (unanswered ? [{ kind: 'say', text: 'The pilot itself starts in March.' }, { kind: 'say', text: 'It runs for two weeks.' }] : [{ kind: 'ask_session', question: latest }]),
+    })
+    const { flux, spoken, session } = s
+    sessions.add(session)
+    // Claude takes a while over it: long enough for someone to start talking.
+    const brain = (session as any).deps.brain
+    const respond = brain.respond
+    brain.respond = async function* (i: any) {
+      if (i.unanswered) await sleep(120)
+      yield* respond.call(brain, i)
+    }
+    flux.endTurn('Alex, when does the pilot start?')
+    await until(() => spoken.includes(NOT_YET_LINE))
+    await sleep(40)
+    // Its voice may be made meanwhile: what counts is what goes out to the page.
+    const sound = () => s.ws.sent.filter(d => typeof d !== 'string').length
+    const before = sound()
+    flux.startTurn(said.split(' ').slice(0, 2).join(' '))
+    await sleep(200)
+    assert.equal(sound(), before, 'not while they talk')
+    flux.endTurn(said)
+    await sleep(100)
+    assert.equal(sound() > before, spokenAfter, said)
+    session.transcript.delete()
+  }
+})
+
+test('what the brief says is left out when they moved on while Alex waited; and a question in it that nobody heard waits for no reply', async () => {
+  const { sessions, bridge } = silentSession(150)
+  const { flux, spoken, session } = setup({
+    bridge,
+    reply: (latest, unanswered) => (unanswered ? [{ kind: 'say', text: 'The pilot itself starts in March.' }] : [{ kind: 'ask_session', question: latest }]),
+  })
+  sessions.add(session)
+  flux.endTurn('Alex, when does the pilot start?')
+  await until(() => spoken.includes(CHECKING_LINE))
+  await settle()
+  flux.endTurn("Let's come back to that later and talk about hiring first.")
+  flux.endTurn('We have three open roles in the design team.')
+  await until(() => spoken.includes(NOT_YET_LINE))
+  await sleep(60)
+  assert.deepEqual(spoken, [CHECKING_LINE, NOT_YET_LINE])
+  session.transcript.delete()
+
+  const asked: string[] = []
+  const t = silentSession(40)
+  const s = setup({
+    bridge: t.bridge,
+    reply: (latest, unanswered) => {
+      if (!unanswered) asked.push(latest)
+      return unanswered ? [{ kind: 'say', text: "Do you want last year's date?" }] : [{ kind: 'ask_session', question: latest }]
+    },
+  })
+  t.sessions.add(s.session)
+  const brain = (s.session as any).deps.brain
+  const respond = brain.respond
+  brain.respond = async function* (i: any) {
+    if (i.unanswered) await sleep(120)
+    yield* respond.call(brain, i)
+  }
+  s.flux.endTurn('Alex, when does the pilot start?')
+  await until(() => s.spoken.includes(NOT_YET_LINE))
+  await sleep(40)
+  s.flux.startTurn('So the hiring')
+  await sleep(200)
+  s.flux.endTurn('So the hiring plan needs three more people by June.')
+  await sleep(60)
+  s.flux.endTurn('And who is going to interview them?')
+  await sleep(60)
+  assert.deepEqual(asked, ['Alex, when does the pilot start?'])
+  s.session.transcript.delete()
+})
+
+test('"never mind" takes the promised post back for that question alone, all parts of it, and not for the same question asked again', async () => {
+  const sessions = new Set<MeetingSession>()
+  const bridge = new SessionBridge({ ...sessionHandlers(sessions), setBrief: () => {}, joinMeeting: async () => ({ note: '' }) }, { answerMs: 40, partWaitMs: 40 })
+  const channel = new FakeSocket()
+  bridge.attach(channel as any)
+  channel.emit('message', Buffer.from(JSON.stringify({ type: 'claim' })))
+  const ids = () => channel.sent.map(d => JSON.parse(String(d))).filter(m => m.type === 'question').map(m => m.id)
+  const chat: string[] = []
+  const { flux, spoken, session } = setup({ bridge, chat, reply: (latest, unanswered) => (unanswered ? [] : [{ kind: 'ask_session', question: latest }]) })
+  sessions.add(session)
+  const promised = (n: number) => until(() => spoken.filter(l => l === NOT_YET_LINE).length === n)
+  flux.endTurn('Alex, when does the pilot start?')
+  await promised(1)
+  await settle()
+  flux.endTurn('Alex, never mind.')
+  await settle()
+  const part = (id: string, spoken: string, more: boolean) => channel.emit('message', Buffer.from(JSON.stringify({ type: 'reply', id, spoken, more })))
+  part(ids()[0], 'In March.', true)
+  await sleep(100) // longer than it waits for a next part
+  part(ids()[0], 'On the third.', false)
+  await settle()
+  assert.deepEqual(chat, [])
+  flux.endTurn('Alex, when does the pilot start?')
+  await promised(2)
+  await settle()
+  part(ids()[1], 'On 3 March.', false)
+  await settle()
+  assert.deepEqual(chat, ['Re: Alex, when does the pilot start?\nOn 3 March.'])
+  session.transcript.delete()
+})
+
+test('a question typed in the chat: its promised answer comes there though Alex is quiet, and "never mind", typed or said, takes it back', async () => {
+  const typed = (session: MeetingSession, text: string, pid = 7) => session.chatMessage({ pid, name: 'Priya', text, toEveryone: true, botId: 'bot-1' })
+  for (const [how, posted] of [['quiet', true], ['typed', false], ['someone else', true], ['aloud, typed', false], ['chat mode', false]] as const) {
+    const { sessions, bridge, reply } = silentSession(40)
+    const chat: string[] = []
+    const { flux, spoken, session } = setup({ bridge, chat, reply: (latest, unanswered) => (unanswered ? [] : [{ kind: 'ask_session', question: latest }]) })
+    sessions.add(session)
+    if (how === 'quiet') flux.endTurn('Alex, stay quiet.')
+    if (how === 'chat mode') flux.endTurn('Alex, answer in the chat.')
+    await settle()
+    if (how === 'aloud, typed' || how === 'chat mode') flux.endTurn('Alex, when does the pilot start?')
+    else typed(session, 'Alex, when does the pilot start?')
+    await until(() => [...chat, ...spoken].some(l => l.includes(NOT_YET_LINE)))
+    await settle()
+    if (how === 'typed' || how === 'aloud, typed') typed(session, 'Alex, never mind')
+    if (how === 'someone else') typed(session, 'Alex, never mind', 8)
+    if (how === 'chat mode') flux.endTurn('Alex, never mind.')
+    await settle()
+    const before = chat.length
+    const ack = await reply({ spoken: 'In March.' })
+    assert.deepEqual([ack.kept, ack.posted], [true, posted || undefined], how)
+    assert.equal(chat.length - before, posted ? 1 : 0, how)
+    session.transcript.delete()
+  }
+})
+
+test('with no bot there is no chat to post in: Alex says it cannot reach the notes, and promises nothing', async () => {
+  const { bridge } = silentSession(40)
+  const { flux, spoken, session } = setup({ bridge, bot: false })
+  flux.endTurn('Alex, when does the pilot start?')
+  await until(() => spoken.length === 2)
+  await settle()
+  assert.deepEqual(spoken, [CHECKING_LINE, SESSION_OFFLINE_LINE])
+  session.transcript.delete()
+})
 
 // --- A session that can only take questions through its meeting-assistant (Codex; OpenCode before it knows the owner's
 // session) ------------------------------------------------------------------------------------------------------------

@@ -30,6 +30,11 @@ class FakeView implements SlidesView {
     this.frames.push(kind)
     this.shown.push(`frame ${kind}`)
   }
+  /** "taking questions" is up. */
+  asking = false
+  questions(on: boolean) {
+    this.asking = on
+  }
   clear() {
     this.front = null
     this.shown.push('clear')
@@ -296,4 +301,20 @@ test('a try that never gets the deck is given up on and tried again; the page se
   assert.equal(p.sockets.made.length, 2)
   p.slides.close()
   assert.equal(p.view.frames.at(-1), 'ended')
+})
+
+test('"taking questions" goes over the slide and away again; a frame or a new link takes it away', () => {
+  const p = page()
+  p.deck()
+  assert.equal(p.view.asking, false)
+  p.sock().say({ type: 'questions', on: true })
+  assert.equal(p.view.asking, true)
+  p.sock().say({ type: 'questions', on: false })
+  assert.equal(p.view.asking, false)
+  p.sock().say({ type: 'questions', on: true })
+  p.sock().say({ type: 'frame', kind: 'paused', seq: 9 })
+  assert.equal(p.view.asking, false)
+  p.sock().say({ type: 'questions', on: true })
+  p.deck()
+  assert.equal(p.view.asking, false)
 })

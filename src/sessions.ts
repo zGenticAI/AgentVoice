@@ -20,6 +20,8 @@ export interface LiveSession {
   /** Refused, with a note, once Alex was asked to leave or removed, or the session has ended. */
   addToBrief(text: string): { ok: boolean; note?: string }
   postChat(message: string): Promise<boolean>
+  /** Posts an answer that came too late to be said, with its question, unless Alex is to stay out of the chat. Whether it does. */
+  postLate(question: string, answer: SessionAnswer, typed?: boolean): Promise<boolean> | null
   /** What Alex did with the latest lines, and why. Refused, with a note, once Alex was asked to leave or removed, or the session has ended. */
   whyNotAnswered(lines: number): { ok: boolean; lines?: LineVerdict[]; note?: string }
   /** A meeting joined with slides presents them: the owner's controls. Null or absent in any other meeting. */
@@ -60,8 +62,8 @@ function meetingCount(sessions: Iterable<LiveSession>): number {
 /**
  * How an answer that came after Alex had given up on it is kept. Unlike one that came in time, the meeting
  * has not heard it, nor seen its detail in the chat, so it says so: Alex then gives it if it comes up again.
- * (After a timeout Alex said it couldn't reach the owner's notes; when the meeting moved on first, it said
- * nothing about it: the transcript shows which.)
+ * (After a timeout Alex said it had no answer yet; when the meeting moved on first, it said nothing about it: the
+ * transcript shows which, and whether the answer went to the chat.)
  */
 export function lateAnswerText(question: string, answer: SessionAnswer): string {
   const detail = answer.detail?.trim()
@@ -71,7 +73,7 @@ export function lateAnswerText(question: string, answer: SessionAnswer): string 
   )
 }
 
-type SessionHandlers = Required<Pick<BridgeHandlers, 'transcript' | 'postChat' | 'addToBrief' | 'lateAnswer' | 'whyNotAnswered'>>
+type SessionHandlers = Required<Pick<BridgeHandlers, 'transcript' | 'postChat' | 'addToBrief' | 'lateAnswer' | 'postLate' | 'whyNotAnswered'>>
 
 /** The bridge handlers that act on the live sessions (server.ts adds setBrief and joinMeeting). */
 export function sessionHandlers(sessions: Iterable<LiveSession>): SessionHandlers {
@@ -115,6 +117,7 @@ export function sessionHandlers(sessions: Iterable<LiveSession>): SessionHandler
       if (!session) return { ok: false, note: `${NAME} is no longer in that meeting` }
       return session.addToBrief(lateAnswerText(question, answer))
     },
+    postLate: (meeting, question, answer, typed) => findSession(sessions, meeting)?.postLate(question, answer, typed) ?? null,
   }
 }
 

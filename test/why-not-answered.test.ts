@@ -228,6 +228,7 @@ test("a question handed to Sam's session says what came of it, and never mind sa
   answer(null)
   await settle()
   assert.equal(s.verdicts().at(-1), 'asked/no_session_answer')
+  assert.match(s.why(1).lines![0].why, /no answer came in time \(or no session was linked\), so Alex said it had none\. One that still comes goes in the meeting chat\./)
 })
 
 test("a question no session could take says so, and to start the meeting-assistant: through the bridge, at once", async t => {

@@ -8,7 +8,7 @@ import { MS_PER_CHAR, spokenLength } from '../src/pipeline/playback.ts'
 import { sha256 } from '../src/slides/deck.ts'
 import type { Manifest, ManifestSlide } from '../src/slides/manifest.ts'
 import {
-  LEAD_MS, MAX_SCRIPT_CHARS, QUIET_MS, canonicalText, checkScript, mergeScript, parseScript, sectionMs, sentencesOf, skeleton, structureProblems,
+  LEAD_MS, MAX_SCRIPT_CHARS, QUESTIONS_MS, QUIET_MS, canonicalText, checkScript, mergeScript, parseScript, questionPlaces, sectionMs, sentencesOf, skeleton, structureProblems,
 } from '../src/slides/script.ts'
 
 const ID = 'q4-roadmap-k7m2qa'
@@ -191,7 +191,7 @@ test('every script check accepts has a canonical text that parses back to the sa
 
 test('errors: keys under the heading (an unknown one is never spoken nor dropped), and a blank line before the text', () => {
   assert.deepEqual(messages(errorsOf(script('## 5 · Pricing\npause: 5s\nNote: Team is twelve dollars per user per month.\n'))), [
-    '"Note:" is not a key, so it is never spoken: keys are hold, pause, on-request, exclude, check. Spoken text goes after a blank line',
+    '"Note:" is not a key, so it is never spoken: keys are hold, pause, questions, on-request, exclude, check. Spoken text goes after a blank line',
     'nothing to say: write the narration, add "hold: Ns" for a silent slide, or add "exclude: yes"',
   ])
   assert.deepEqual(messages(errorsOf(script('## 1 · Intro\nHello everyone.\n'))), ['put a blank line between the heading (and its keys) and the spoken text'])
@@ -240,7 +240,7 @@ test('errors: order, duplicates, pages the deck lacks or left out, check: change
   assert.deepEqual(messages(errorsOf('---\ntitle: x\n---\n\n## 1\n\nHi.\n')), ['the front matter has no "deck:" line: prepare writes it'])
   assert.deepEqual(messages(errorsOf('---\ndeck: ../../etc\n---\n\n## 1\n\nHi.\n')), ['deck: is not a deck id: it is the id prepare wrote, such as q4-roadmap-k7m2qa'])
   assert.match(messages(errorsOf('## 1\n\nHi.\n'))[0], /must start with its front matter/)
-  assert.deepEqual(errorsOf(script('## 1\n\nHi.\n', 'speaker: Sam\n')), [{ line: 3, message: 'this is not a front matter key: they are deck, title and minutes' }])
+  assert.deepEqual(errorsOf(script('## 1\n\nHi.\n', 'speaker: Sam\n')), [{ line: 3, message: 'this is not a front matter key: they are deck, title, minutes and questions-every' }])
   assert.match(messages(errorsOf(script('## 1\n\nHi.\n', 'minutes: soon\n')))[0], /minutes: must be a whole number/)
   assert.match(messages(errorsOf(script('Welcome!\n\n## 1\n\nHi.\n')))[0], /text before the first section is never spoken/)
   assert.deepEqual(messages(errorsOf(script(''))), ['the script has no sections: one "## <page> · <title>" per slide'])
@@ -252,7 +252,7 @@ test("check quotes nothing of a file that only looks like a script: a line numbe
   const unclosed = parse(yaml)
   assert.equal(unclosed.script, null)
   assert.deepEqual(unclosed.errors, [
-    { line: 2, message: 'this is not a front matter key: they are deck, title and minutes' },
+    { line: 2, message: 'this is not a front matter key: they are deck, title, minutes and questions-every' },
     { line: 7, message: 'the front matter is never closed with a "---" line' },
   ])
   // Closed, with a deck line that is no id, and keys of its own: still only line numbers.
@@ -268,7 +268,7 @@ test('an unknown front matter key above the deck line is named once, and the dec
   const parsed = parse(text)
   assert.equal(parsed.script?.deck, ID)
   assert.equal(parsed.script?.title, 'Q4 plan')
-  assert.deepEqual(parsed.errors, [{ line: 2, message: 'this is not a front matter key: they are deck, title and minutes' }])
+  assert.deepEqual(parsed.errors, [{ line: 2, message: 'this is not a front matter key: they are deck, title, minutes and questions-every' }])
   assert.deepEqual(structureProblems(text), [], 'prepare can update it')
   const merged = mergeScript(text, null, deck(['Intro'], { id: 'q4-roadmap-newid2' }))
   assert.equal(parse(merged.text).script?.deck, 'q4-roadmap-newid2')
@@ -735,4 +735,38 @@ test('a script whose structure is unclear is never merged into: no front matter 
   assert.match(messages(structureProblems(script('## 1\n\nHi. <!-- open\n')))[0], /never closed/)
   assert.match(messages(structureProblems(script('## 2\n\nHi.\n\n## 1\n\nHo.\n')))[0], /page order/)
   assert.deepEqual(structureProblems(script('## 1\nNote: hi\nTODO\n')), [], 'content problems are for check, not a reason to refuse an update')
+})
+
+test('questions-every and questions: where "Any questions so far?" is asked, in the estimate, the canonical text and the warnings', () => {
+  const sections = (keys: Record<number, string> = {}) => Array.from({ length: 9 }, (_, i) => `## ${i + 1} · Slide\n${keys[i + 1] ?? ''}\nHello everyone here.\n`).join('\n')
+  const at = (front: string, keys?: Record<number, string>) => questionPlaces(parse(script(sections(keys), front)).script!)
+  assert.deepEqual(at(''), [], 'off unless the script asks for it')
+  assert.deepEqual(at('questions-every: 3\n'), [3, 6])
+  assert.deepEqual(at('questions-every: 4\n'), [4], 'not just before the last slide')
+  assert.deepEqual(at('questions-every: no\n'), [])
+  assert.deepEqual(at('questions-every: 3\n', { 2: 'questions: yes\n', 5: 'questions: no\n' }), [2, 6], 'counted again from a place, and moved on by a no')
+  assert.deepEqual(at('', { 8: 'questions: yes\n', 9: 'questions: yes\n' }), [8], 'named: also before the last slide, never after it')
+  assert.deepEqual(at('questions-every: 3\n', { 2: 'on-request: yes\n', 3: 'exclude: yes\n' }), [5], 'only the slides presented in order count')
+  const asks = parse(script(sections().replace('## 2 · Slide\n\nHello everyone here.', '## 2 · Slide\npause: 5s\n\nAny questions?'), 'questions-every: 3\n'))
+  assert.deepEqual(questionPlaces(asks.script!), [5], 'a slide that asks by itself counts as one')
+
+  for (const bad of ['questions-every: 0.5\n', 'questions-every: 51\n', 'questions-every: often\n']) assert.match(messages(errorsOf(script(sections(), bad), null)).join(), /questions-every: takes a number of slides, 1 to 50, or "no"/, bad)
+  assert.match(messages(errorsOf(script('## 1\nquestions: maybe\n\nHi.\n'), null)).join(), /questions: takes yes or no/)
+
+  const text = script(sections({ 2: 'questions: yes\n', 5: 'questions: no\n', 9: 'questions: yes\n' }), 'questions-every: 3\n')
+  const parsed = parse(text)
+  const canonical = canonicalText(parsed.script!)
+  assert.match(canonical, /questions-every: 3\n---/)
+  assert.match(canonical, /## 5 · Slide\nquestions: no\n/)
+  assert.deepEqual(questionPlaces(parse(canonical).script!), [2, 6])
+  const checked = checkScript(parsed, null)
+  assert.deepEqual(checked.questionsAfter, [2, 6])
+  assert.equal(checked.totalMs, [...checked.estimates.values()].reduce((a, b) => a + b, 0) + 2 * QUESTIONS_MS, 'the waits are in the estimate')
+  assert.match(checked.warnings.map(w => w.message).join(), /"questions: yes" does nothing on the last slide/)
+})
+
+test('"Questions: just say my name." is spoken, as before the key; "questions: yes" in the spoken text is a key out of place', () => {
+  const script = (text: string) => parseScript(`---\ndeck: q4-roadmap-k7m2qa\ntitle: Plan\n---\n\n## 1 · Close\n\n${text}\n`)
+  assert.deepEqual(script('Questions: just say my name.').errors, [])
+  assert.match(script('questions: yes').errors[0].message, /looks like a key/)
 })

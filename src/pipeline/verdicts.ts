@@ -146,7 +146,7 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
   now_quiet: () => `${NAME} stays quiet until someone says "${NAME}, you can talk again".`,
   now_in_chat: () => `${NAME} answers in the meeting chat until someone says "${NAME}, you can talk again".`,
   now_aloud: () => `${NAME} answers aloud again.`,
-  no_session_answer: () => `${HANDED}, but no answer came in time (or no session was linked), so ${NAME} said it couldn't reach ${OWNER}'s notes.`,
+  no_session_answer: () => `${HANDED}, but no answer came in time (or no session was linked), so ${NAME} said it had none. One that still comes goes in the meeting chat.`,
   no_taker: () =>
     `${HANDED}, but no session could take it: ${OWNER}'s session can't be sent questions without its meeting-assistant running, and none was ` +
     `taking them, so ${NAME} said at once that it couldn't reach ${OWNER}'s notes. Start the meeting-assistant in ${OWNER}'s session, ` +

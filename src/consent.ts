@@ -16,10 +16,12 @@ export interface ConsentLines {
   leave: string
   /** Said, in turn, while a question goes to the owner's session. */
   checking: readonly string[]
-  /** Said, in turn, once a question, when the owner's session is slow to answer it. */
+  /** Said, in turn, every ten seconds or so, while the owner's session is slow to answer. */
   progress: readonly string[]
   /** Said when the owner's session can't be reached. */
   offline: string
+  /** Said when it has given no answer in time: one that still comes goes to the chat. */
+  notYet: string
   /** Said when Claude declines to answer. */
   refusal: string
   /** Said, in turn, once a question, when Claude is slow to start its answer. */
@@ -58,9 +60,10 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     // as the assistant says this. They are taken in turn, so several hand-offs in one meeting don't all sound the
     // same.
     checking: [`Let me check that with ${owner}'s notes.`, `One moment, I'll check ${owner}'s notes.`, `Let me look that up in ${owner}'s notes.`],
-    // Said once when the owner's session takes a while to answer, so the meeting knows the assistant is still on it.
+    // Said while the owner's session takes a while to answer, so the meeting knows the assistant is still on it.
     progress: ['Still checking. One moment.', "I'm still looking into it.", "I haven't got it yet, I'm still looking."],
     offline: `I can't reach ${owner}'s notes right now, so I'll pass that question on to ${owner}.`,
+    notYet: "I don't have that answer yet. I'll post it in the chat if it comes.",
     refusal: `Sorry, I can't help with that one. I'll leave it for ${owner}.`,
     slow: ['One moment.', 'Let me think.', 'Give me a second.'],
     failed: 'Sorry, something went wrong there. You can ask me again.',
@@ -144,6 +147,10 @@ export interface SlidesLines {
   canSee: string
   /** Asked once the room is quiet after someone talked over the narration. */
   shallCarryOn: string
+  /** After an answer, once the room has been quiet for a while: the person who asked may want to know more. */
+  anythingElse: string
+  /** Asked between two slides, in turn, where the script says so (questionPlaces in src/slides/script.ts). */
+  questions: readonly string[]
   carryOn: string
   /** "<name>, stop presenting". */
   stopped: string
@@ -189,6 +196,8 @@ export function slidesLines(id: Pick<Names, 'name' | 'owner'>): SlidesLines {
     sharing: "I'm sharing my slides now. They can take a few seconds to appear.",
     canSee: 'Can everyone see my slides?',
     shallCarryOn: 'Shall I carry on?',
+    anythingElse: 'Anything else on that, or shall I carry on?',
+    questions: ['Any questions so far?', 'Any questions before I go on?', 'Does anyone have a question at this point?'],
     carryOn: "I'll carry on.",
     stopped: "Sure, I'll stop sharing my slides.",
     idleStop: `I'll stop sharing my slides for now. Say "${name}, start the presentation" to bring them back.`,
@@ -214,7 +223,7 @@ export function slidesLines(id: Pick<Names, 'name' | 'owner'>): SlidesLines {
 /** Every line of a meeting with slides, the consent line included, for the line cache. */
 export function slidesFixedLines(lines: SlidesLines): readonly string[] {
   const { hints, ...said } = lines
-  return [...Object.values(said), ...Object.values(hints)]
+  return [...Object.values(said).flat(), ...Object.values(hints)]
 }
 
 /**
@@ -223,7 +232,7 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted, lines.hello, lines.goodbye, lines.noJokes]
+  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.notYet, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted, lines.hello, lines.goodbye, lines.noJokes]
 }
 
 // The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
@@ -236,6 +245,7 @@ export const CHECKING_LINE = CHECKING_LINES[0]
 export const PROGRESS_LINES: readonly string[] = LINES.progress
 export const PROGRESS_LINE = PROGRESS_LINES[0]
 export const SESSION_OFFLINE_LINE = LINES.offline
+export const NOT_YET_LINE = LINES.notYet
 export const REFUSAL_LINE = LINES.refusal
 export const SLOW_LINES: readonly string[] = LINES.slow
 export const SLOW_LINE = SLOW_LINES[0]

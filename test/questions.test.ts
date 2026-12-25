@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { type Question, QuestionDesk } from '../src/channel/questions.ts'
+import { COLLECT_MS, type Question, QuestionDesk } from '../src/channel/questions.ts'
 
 const q = (id: string, meeting = 'm1'): Question => ({ question_id: id, asked_by: 'meeting participant', question: `question ${id}`, context: '', meeting })
 const endOf = (meeting: string) => ({ meeting, transcript_file: `/data/${meeting}.txt`, questions: ['question q1'], minutes_file: `/data/minutes/${meeting}.md` })
@@ -279,4 +279,18 @@ test('once the session can be pushed to, a question nobody takes is pushed again
   can.push = true
   d.offer(q('q2'))
   assert.deepEqual([pushed, noTaker], [['q2'], ['q1']])
+})
+
+test('a queued question waits for the assistant well under the time the meeting waits, though the assistant counts as attached for longer', async () => {
+  assert.equal(COLLECT_MS, 20_000)
+  const given: string[] = []
+  const d = new QuestionDesk(question => given.push(question.question_id), 5000, undefined, 40)
+  d.offer(q('q1'))
+  given.length = 0
+  void d.next(1000)
+  d.offer(q('q2'))
+  d.offer(q('q3')) // queued while the assistant answers q2
+  await settle(100)
+  assert.deepEqual(given, ['q3'])
+  assert.equal(d.attachedFor(q('q3').meeting), true)
 })

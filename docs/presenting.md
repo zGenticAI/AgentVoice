@@ -147,7 +147,7 @@ Here are the details of our security certifications.
 exclude: yes
 ```
 
-- **The front matter:** `deck` is the prepared deck's id (prepare writes it). `title` names the presentation. `minutes` is how long you have: check compares its estimate with it. A `#` after a space starts a comment there, so write "No. 2" or "#2", with no space before the `#`.
+- **The front matter:** `deck` is the prepared deck's id (prepare writes it). `title` names the presentation. `minutes` is how long you have: check compares its estimate with it. `questions-every: 4` has Alex ask "Any questions so far?" after every four slides ([Taking questions along the way](#taking-questions-along-the-way)): prepare writes it in a new script; change the number, or write `no` to turn it off. A `#` after a space starts a comment there, so write "No. 2" or "#2", with no space before the `#`.
 - **One section per slide**, headed `## <page> · <title>`, with the PDF page number (`-`, `–` or `:` work in place of `·`). Sections run in page order. The title in the heading is yours, and Alex says it after answering a question: "Back to <title>." (with no title, "Back to slide 6."). Write it as it is spoken: `check` warns about figures, signs and abbreviations in it, as in the narration. Prepare starts it from the slide's own title.
 - **Keys go directly under the heading. Then a blank line, then what Alex says.** A line such as `Note: ...` under a heading is an unknown key: an error, never spoken and never dropped.
 - **Paragraphs** are separated by blank lines. You can wrap a paragraph over several lines: Alex says it in whole sentences all the same.
@@ -159,6 +159,7 @@ exclude: yes
 | --- | --- |
 | `hold: 3s` | Extra seconds on the slide before Alex speaks, for reading (0 to 30). With no paragraphs, a silent slide. |
 | `pause: 5s` | Silence after the last sentence (0 to 60). If that sentence is a question, people can answer it without saying Alex's name. |
+| `questions: yes` | Alex asks "Any questions so far?" after this slide, whatever `questions-every` says. `questions: no`: never after it. |
 | `on-request: yes` | A backup slide: not presented in order, but shown when someone asks for it ("go to slide 9"). |
 | `exclude: yes` | Never shown, and never sent to the meeting. The same as having no section. |
 | `check: yes` | Drafted, not yet read by you. Prepare writes it on every new section. Delete it once you have read the section. A warning only. |
@@ -187,7 +188,7 @@ agentvoice slides check decks/q4-roadmap.script.md
 It needs no key and no network. It reads only a file named `<something>.script.md`. Of its lines, it prints only its deck's id, its `minutes`, the page numbers in its headings, the figures and abbreviations in the paragraphs, a heading's title when that has some (as it will be said: "Back to <title>."), and the name of a key it doesn't know. It loads the script's deck, and prints:
 - **Errors**, which a script must not have: a missing or broken deck, a section for a page the deck doesn't have (or that was left out with `--exclude`), `TODO` or nothing to say (without `hold`), an unknown key, `check: changed`, a list, table, quote, code block, image, URL or HTML, the limits above, and no slide to present at all.
 - **Warnings**, which never stop it: sections marked `check: yes`; signs, figures and abbreviations the voice may read wrongly; figures that aren't on the slide; a section over two minutes, or one so short people can't read the slide (add `hold`); narration over 70% of your `minutes`; pages with no section ("page 9 has no section, so it won't be shown"); and what prepare noticed about the slides: small text, no text, bars, a document page, an image left out or not drawn, one line for each with its pages.
-- **The estimate:** how long the narration takes, from its length at about 150 words a minute, with the pauses around each slide. A section still `TODO` is not counted: it says how many are left to write. The real timing is known only in a meeting.
+- **The estimate:** how long the narration takes, from its length at about 150 words a minute, with the pauses around each slide and the wait after each "Any questions so far?". It says after which pages that is asked. A section still `TODO` is not counted: it says how many are left to write. The real timing is known only in a meeting.
 
 It exits with 1 while the script has errors, and 0 once it has none.
 
@@ -247,17 +248,37 @@ Anyone who says the name may start, pause, carry on, move between the slides you
 | Say | What happens |
 | --- | --- |
 | "Alex, start the presentation" (or "begin the slides", "present your slides", "start presenting") | It starts, from where it stopped if it had started before. |
-| "Alex, next slide" | The next slide in order. |
-| "Alex, go back" | The slide before, out of order: "Here's slide 4.", and it waits there. "Next" and "go back" step over backup slides (`on-request: yes`): those come only when asked for by number. |
-| "Alex, go to slide 9" (or "show slide 9", "go to the last slide") | A slide behind, or a backup slide (`on-request: yes`), is shown out of order; one ahead is moved to, skipping the ones between. An excluded slide gets "I don't have slide 9 to show." |
-| "Alex, go through that slide again" | The slide on screen, from its start. |
+| "Alex, start from slide 4" (or "start the presentation and go to slide 4", "share the slides again and go to page 4") | It starts, or starts again, on that slide: no other is shown first. With a number it doesn't have, or an excluded slide, nothing starts: "I don't have slide 9 to show." |
+| "Alex, next slide" (or "next page", "turn the page", "move on to the next slide", "skip this slide") | The next slide in order. |
+| "Alex, go back" (or "previous slide", "go back to the previous slide", "one page back", "go to the one before") | The slide before, out of order: "Here's slide 4.", and it waits there. "Next" and "go back" step over backup slides (`on-request: yes`): those come only when asked for by number. |
+| "Alex, go to slide 9" (or "show slide 9", "move to page 9", "go to the last slide") | A slide behind, or a backup slide (`on-request: yes`), is shown out of order; one ahead is moved to, skipping the ones between. An excluded slide gets "I don't have slide 9 to show." |
+| "Alex, go through that slide again" (or "start this slide again") | The slide on screen, from its start. |
 | "Alex, pause" (or "wait", "hold on", "one moment") | It stops at that sentence, and waits. |
 | "Alex, carry on" (or "continue", "go on", "back to the slides") | It carries on from where it stopped: back on the slide it was presenting if it had shown another, with "Back to <title>." |
-| "Alex, stop presenting" (or "stop sharing", "that's enough slides") | "Sure, I'll stop sharing my slides.", and the share stops. It keeps its place. |
-| A question by name ("Alex, what does the Business plan cost?") | It stops at that sentence, answers in a few sentences, then says "Back to <title>." and the sentence again. |
+| "Alex, stop presenting" (or "stop the presentation", "end the presentation", "stop sharing", "that's enough slides") | "Sure, I'll stop sharing my slides.", and the share stops. It keeps its place. |
+| Two of these in one line: "Alex, pause and go back one slide", "Alex, go to slide 6 and carry on", "Alex, start the presentation. Go to slide 4." | Both, in that order. If any part of the line is something else, none of it is a command: "Alex, next slide, and what does SSO cost?" is a question, and is answered. |
+| A question by name ("Alex, what does the Business plan cost?") | It stops at that sentence, answers in a few sentences, and waits for a follow-up ([After an answer](#after-an-answer)). Then it says "Back to <title>." and the sentence again. |
+| "Alex, never mind, carry on" (or "Alex, that's okay. Carry on.", "Alex, that's fine, go on") | It drops the question, waiting for your session included, and the slides go on. "Alex, never mind" alone drops it and holds them. |
 | Talking over it, not to it | It stops at that sentence. Once the room is quiet: "Shall I carry on?"; yes, or silence, carries on with that sentence; "no" or "wait" waits for "carry on". |
 
-Slide commands are never questions: they are not in the minutes' "Asked of Alex", nor sent to your session. "Um", "uh", "er" and "hmm" don't count, wherever they are: "Alex, uh, start the presentation", "Alex, start the, um, presentation", and "Alex, um. Start the presentation." (only fillers, "okay" or "so" before the full stop) are all a start, and so is "Alex? Um. Start the presentation." (the "?" only calls Alex). "Next slide" without the name, "Next slide, Alex" (the name last), "Alex stopped at slide four", "Alex, go back to the pricing and tell me the cost" (a question) and "What do you think, Alex? Um. Next slide." (a question to Alex, which is answered) are not commands. "Go to slide 5" before the presentation has started is not one either: start it first. Without the name, a command is read only just after one of Alex's own slide questions ("Shall I carry on?", or a slide's `pause:` question), or after someone says just "Alex?": "Go ahead." in reply to an answer that ended on a question is a reply to Alex, and is answered.
+Slide commands are never questions: they are not in the minutes' "Asked of Alex", nor sent to your session. "Um", "uh", "er" and "hmm" don't count, wherever they are: "Alex, uh, start the presentation", "Alex, start the, um, presentation", and "Alex, um. Start the presentation." (only fillers, "okay" or "so" before the full stop) are all a start, and so is "Alex? Um. Start the presentation." (the "?" only calls Alex). "Next slide" without the name, "Next slide, Alex" (the name last), "Alex stopped at slide four", "Alex, go back to the pricing and tell me the cost" (a question) and "What do you think, Alex? Um. Next slide." (a question to Alex, which is answered) are not commands. "Go to slide 5" alone, before the presentation has started, is not one either: say "Alex, start from slide 5". Asked to move the slides in other words, Alex says the nearest of these phrases, never that it can't. Without the name, a command is read only just after one of Alex's own slide questions ("Shall I carry on?", "Any questions so far?", "Anything else on that, or shall I carry on?", or a slide's `pause:` question), or after someone says just "Alex?": "Go ahead." in reply to an answer that ended on a question is a reply to Alex, and is answered.
+
+### After an answer
+
+Once Alex has answered a question, the slides wait 7 seconds for a follow-up, from the end of its voice, and a follow-up then needs no name: "And is that per user?" is answered. Talk that isn't for Alex is left alone, and the time starts again after it. Once someone has asked a colleague something and they have talked on for 15 seconds, a question for Alex needs its name again (at once for anyone but the person who asked Alex, with [names turned on](speaker-names.md#what-alex-does-with-it)). If nothing comes, Alex asks once "Anything else on that, or shall I carry on?". "No", or silence, carries on; a question is answered; "hold on" waits until someone says "Alex, carry on".
+- **"Alex, carry on"** goes on at once, at any moment.
+- **"Alex, can I ask a question?"** gets longer: after "Of course, go ahead." the slides wait 15 seconds for the question.
+- **"Go ahead."**, without the name, is taken as said to someone who has a question: Alex waits for it.
+- **"Thanks, Alex."** needs no "Anything else": the slides go on when the time is up.
+
+`SLIDES_FOLLOW_UP_SECONDS` in `.env` sets the 7 seconds, from 0 to 60 (restart the service). With 0, the slides go on straight after an answer, and nothing is asked.
+
+### Taking questions along the way
+
+With `questions-every: 4` at the top of the script, Alex stops after every fourth slide and asks "Any questions so far?" (or one of two others). A question then needs no name. "No", "Not yet", or silence, carries on; after "Yes" it waits for the question. Alex's camera and the shared slides both show that it is taking questions.
+- **Where:** `questions: yes` under a slide's heading asks after that slide, and `questions: no` never does. It isn't asked just before the last slide, unless you put it there, nor after it, when questions come anyway. A slide with a `pause:` that ends on a question of its own counts as one. `npm run slides -- check` says after which pages, and the contact sheet shows it.
+- **When it is left out:** a question was answered on that slide or the one before.
+- **Scripts you already have** are presented as before until you add the line. A script with these keys needs a service from the same version: restart it after an update.
 
 ### What you can do
 

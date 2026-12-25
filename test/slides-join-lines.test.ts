@@ -100,6 +100,8 @@ test('the fixed lines of a meeting with slides: as written, named for another as
       sharing: "I'm sharing my slides now. They can take a few seconds to appear.",
       canSee: 'Can everyone see my slides?',
       shallCarryOn: 'Shall I carry on?',
+      anythingElse: 'Anything else on that, or shall I carry on?',
+      questions: ['Any questions so far?', 'Any questions before I go on?', 'Does anyone have a question at this point?'],
       carryOn: "I'll carry on.",
       stopped: "Sure, I'll stop sharing my slides.",
       idleStop: 'I\'ll stop sharing my slides for now. Say "Alex, start the presentation" to bring them back.',
@@ -123,7 +125,7 @@ test('the fixed lines of a meeting with slides: as written, named for another as
     microsoft_teams:
       'It looks like I can\'t share my screen here. The organizer can make me a presenter from the participant list; then say "Alex, start the presentation" again.',
   })
-  assert.equal(SLIDES_FIXED_LINES.length, 20)
+  assert.equal(SLIDES_FIXED_LINES.length, 24)
   assert.equal(new Set(SLIDES_FIXED_LINES).size, SLIDES_FIXED_LINES.length)
   for (const line of SLIDES_FIXED_LINES) {
     assert.doesNotMatch(line, /Back to|Here's slide|Moving to slide|don't have slide/, 'said live: they would put deck content on disk')
@@ -145,7 +147,7 @@ test('the line cache keeps the slides lines only once presenting is on for a pla
   assert.deepEqual(config.slidesPlatforms, [], 'npm test pins SLIDES_PLATFORMS empty')
   assert.equal(cachedLines(), FIXED_LINES)
   assert.equal(cachedLines([]), FIXED_LINES)
-  assert.equal(FIXED_LINES.length, 19)
+  assert.equal(FIXED_LINES.length, 20)
   assert.deepEqual(cachedLines(['zoom']), [...FIXED_LINES, ...SLIDES_FIXED_LINES])
 })
 

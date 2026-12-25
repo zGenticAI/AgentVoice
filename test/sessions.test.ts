@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { SessionAnswer } from '../src/bridge.ts'
 import { findSession, lateAnswerText, sessionHandlers, type LiveSession } from '../src/sessions.ts'
 
 /** A stand-in for a MeetingSession: what it was asked to add and post, and whether it refuses. */
 function fake(meetingKey: string, opts: { bot?: boolean; refuse?: string; chatFails?: boolean } = {}) {
   const added: string[] = []
   const posted: string[] = []
+  const late: [string, SessionAnswer][] = []
   const session: LiveSession = {
     opts: { meetingKey },
     botId: opts.bot ? `bot-${meetingKey}` : undefined,
@@ -20,11 +22,12 @@ function fake(meetingKey: string, opts: { bot?: boolean; refuse?: string; chatFa
       posted.push(message)
       return true
     },
+    postLate: (question, answer) => (opts.bot && !opts.refuse ? Promise.resolve(!opts.chatFails && !!late.push([question, answer])) : null),
     // Says which meeting it is, and how many lines it was asked for.
     whyNotAnswered: (lines: number) =>
       opts.refuse ? { ok: false, note: opts.refuse } : { ok: true, lines: [{ at: '00:00:00', seconds_ago: 0, line: `in ${meetingKey}`, did: 'nothing', read: 'no_name', why: `${lines}` }] },
   }
-  return { session, added, posted }
+  return { session, added, posted, late }
 }
 
 test('a meeting key finds that meeting\'s newest session, and nothing else', () => {
@@ -155,6 +158,18 @@ test("a late answer is kept with its own meeting's additions, saying the meeting
     'Sam\'s session answered "What are the rollout steps?" after Alex had stopped waiting for it, ' +
       'so the meeting has not heard this answer: There are three steps. (More detail: 1. Plan\n2. Build\n3. Ship)',
   )
+})
+
+test('a late answer the meeting was told to wait for is posted in its own chat, and says whether the chat took it', async () => {
+  const answer = { spoken: 'In March.' }
+  const [meeting, newer] = [fake('m1', { bot: true }), fake('m2', { bot: true })]
+  const { postLate } = sessionHandlers(new Set([meeting.session, newer.session]))
+  assert.equal(await postLate('m1', 'When?', answer), true)
+  assert.deepEqual(meeting.late, [['When?', answer]])
+  assert.deepEqual(newer.late, [])
+  assert.equal(postLate('m3', 'When?', answer), null, 'no such meeting now')
+  const failing = fake('m1', { bot: true, chatFails: true })
+  assert.equal(await sessionHandlers(new Set([failing.session])).postLate('m1', 'When?', answer), false)
 })
 
 test('a late answer is refused once the meeting is over, and after a leave as add_to_brief is', () => {

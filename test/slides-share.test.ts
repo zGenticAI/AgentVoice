@@ -446,6 +446,7 @@ function botPage(port: number, query: string) {
     frame(kind: string) {
       frames.push(kind)
     },
+    questions() {},
     clear() {},
     diag: () => ({ w: 1280, h: 720, dpr: 1, visibility: 'visible', ua_major: 130 }),
   }
@@ -1108,3 +1109,17 @@ test('pieces carry their slide, the image length and their offset', () => {
 
 // So the types stay in use.
 export type { ShareControl, ServiceSession }
+
+test('the page is told when questions are being taken, and told again when its link comes back', async t => {
+  const s = await service(t)
+  const { control, page, started, recall } = await live(s, 2)
+  assert.equal(await started, 'loaded')
+  assert.ok(!page.got.some(m => m.type === 'questions'))
+  control.questions(true)
+  await until(() => page.got.some(m => m.type === 'questions' && m.on === true))
+  const again = await link(s.port, shareQuery(recall, 0))
+  actAsPage(again)
+  await until(() => again.got.some(m => m.type === 'questions'))
+  control.questions(false)
+  await until(() => again.got.at(-1)?.type === 'questions' && again.got.at(-1)?.on === false)
+})

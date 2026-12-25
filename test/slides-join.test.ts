@@ -78,6 +78,9 @@ class FakeSession implements ServiceSession {
   addToBrief() {
     return { ok: true }
   }
+  postLate() {
+    return null
+  }
   async postChat() {
     return true
   }
@@ -228,6 +231,7 @@ test('a deck join on an enabled platform: the plan asks for the slides notice an
   assert.equal(slides.platform, 'zoom')
   assert.equal(slides.title, 'Q4 plan')
   assert.equal(slides.surface.count, 4)
+  assert.deepEqual(slides.timing, { followUpMs: 7000 }, 'SLIDES_FOLLOW_UP_SECONDS')
 })
 
 test('the service takes the script only without comments, and refuses one with errors, a stale slide, or no deck, all before any bot', async t => {
@@ -406,6 +410,7 @@ test('the slide controls refuse without a key while two meetings have slides, an
       transcript: { recent: () => '' },
       addToBrief: () => ({ ok: true }),
       postChat: async () => true,
+      postLate: () => null,
       whyNotAnswered: () => ({ ok: true }),
       presenter: withSlides ? { owner: a => (actions.push(a), { ok: true, note: 'ok' }), status: () => STATUS } : null,
       actions,

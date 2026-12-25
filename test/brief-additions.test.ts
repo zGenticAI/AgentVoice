@@ -5,7 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { BriefAdditions, MAX_ADDITIONS_CHARS } from '../src/brain/additions.ts'
 import { ADDITIONS_HEADING, Brain, type BrainEvent } from '../src/brain/brain.ts'
 import { LEFT_NOTE, SessionBridge, type BridgeHandlers, type SessionAnswer, type ToSession } from '../src/bridge.ts'
-import { SESSION_OFFLINE_LINE } from '../src/consent.ts'
+import { NOT_YET_LINE } from '../src/consent.ts'
 import { MeetingSession } from '../src/pipeline/session.ts'
 import type { BotEnding } from '../src/recall.ts'
 import { lateAnswerText, sessionHandlers } from '../src/sessions.ts'
@@ -442,8 +442,8 @@ test("an answer after Alex stopped waiting is kept with the meeting's additions,
   const s = meetingThrough(() => w.bridge, [[{ kind: 'ask_session', question: 'What are the rollout steps?' }], []])
   sessions.add(s.session)
   s.flux.endTurn('Alex, what are the rollout steps?')
-  await until(() => s.spoken.includes(SESSION_OFFLINE_LINE))
-  assert.deepEqual(await w.reply('r1', w.questions()[0].id, STEPS), { type: 'ack', request_id: 'r1', ok: false, late: true, why: 'timeout', kept: true })
+  await until(() => s.spoken.includes(NOT_YET_LINE))
+  assert.deepEqual(await w.reply('r1', w.questions()[0].id, STEPS), { type: 'ack', request_id: 'r1', ok: false, late: true, why: 'timeout', kept: true, posted: true })
   assert.equal(s.spoken.includes(STEPS.spoken), false, 'not said: the meeting has moved on')
   s.flux.endTurn('Alex, so what were the steps?')
   await until(() => s.seen.length === 2)
@@ -462,7 +462,7 @@ test('a late answer is not kept after "Alex, please leave", nor once the meeting
 
   left.flux.endTurn('Alex, what are the rollout steps?')
   over.flux.endTurn('Alex, what does it cost?')
-  await until(() => left.spoken.includes(SESSION_OFFLINE_LINE) && over.spoken.includes(SESSION_OFFLINE_LINE))
+  await until(() => left.spoken.includes(NOT_YET_LINE) && over.spoken.includes(NOT_YET_LINE))
   const [forLeft, forOver] = w.questions().map(q => q.id)
 
   left.flux.endTurn('Alex, please leave.')

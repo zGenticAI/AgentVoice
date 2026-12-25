@@ -7,7 +7,7 @@ import { EVENT_BLOCK, EVENT_HEADER, NO_PUSH, OWNER_TOOLS, type ClaudeChannelNoti
 test("Claude Code's sink sends its channel notification, with the tag's attributes in the order they always had", async () => {
   const sent: ClaudeChannelNotification[] = []
   const sink = claudeCodeSink(async n => void sent.push(n))
-  assert.equal(sink.canPush(), true)
+  assert.equal(sink.canPush(), false, 'not until the session has shown that events reach it')
   assert.equal(await sink.push({ kind: 'question', question_id: 'q1', meeting: 'k1', content: 'Question from a meeting participant: x' }), true)
   assert.equal(await sink.push({ kind: 'meeting_ended', meeting: 'k1', content: 'The meeting has ended.' }), true)
   assert.equal(
@@ -27,6 +27,22 @@ test("a notification that can't be sent is reported as not delivered, and the lo
   })
   assert.equal(await sink.push({ kind: 'question', question_id: 'q1', meeting: 'k1', content: 'The codename is Bluebird.' }), false)
   assert.deepEqual(logged, ['[zoom-meeting] Could not send a question event to the session: Not connected'])
+})
+
+test("Claude Code's sink can push once the session has given an event's code back, or answered a question it was sent", async () => {
+  const [byCode, byAnswer] = [claudeCodeSink(async () => {}), claudeCodeSink(async () => {})]
+  assert.match(byCode.check!.request('k1'), new RegExp(`call get_profile now, with meeting k1 and event_code ${byCode.check!.code}\\.`))
+  for (const wrong of ['', 'x', byAnswer.check!.code]) assert.equal(byCode.check!.confirm(wrong), false, wrong)
+  assert.equal(byCode.canPush(), false)
+  assert.equal(byCode.check!.confirm(byCode.check!.code), true)
+  assert.equal(byCode.canPush(), true)
+
+  byAnswer.check!.answered('q1') // the meeting-assistant's, never sent into the session
+  assert.equal(byAnswer.canPush(), false)
+  await byAnswer.push({ kind: 'question', question_id: 'q1', meeting: 'k1', content: 'x' })
+  assert.equal(byAnswer.canPush(), false)
+  byAnswer.check!.answered('q1')
+  assert.equal(byAnswer.canPush(), true)
 })
 
 test('a client with no sink can never be pushed to', async () => {

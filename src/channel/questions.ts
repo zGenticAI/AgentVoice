@@ -8,8 +8,8 @@
 //   ATTACH_GRACE_MS ago, so it is answering the previous question and will ask again);
 // - else to the main session, pushed (src/channel/sink.ts), when the client can take that;
 // - else back to the voice service at once, as one nobody here can take ("no taker"), so it asks another
-//   session or tells the meeting it couldn't reach the owner's notes, rather than wait out its minute.
-// A queued question nobody takes within ATTACH_GRACE_MS goes to the main session after all
+//   session or tells the meeting it couldn't reach the owner's notes, rather than wait out its time.
+// A queued question nobody takes within COLLECT_MS goes to the main session after all
 // (the assistant has died), or back as one nobody can take. Each question is handed out once.
 //
 // An assistant may name its meeting (the key from join_meeting, or the `meeting` of its
@@ -19,7 +19,12 @@
 // Alex into one. So an assistant that was busy when the meeting ended still finishes, and one
 // started for the next meeting never acts on the previous meeting's end.
 
+import { config } from '../config.ts'
+
 export const ATTACH_GRACE_MS = 45_000
+// How long a queued question waits for the assistant: well within the time the meeting waits for its answer
+// (SESSION_ANSWER_SECONDS), so that whoever takes it then can still have it said.
+export const COLLECT_MS = Math.min(20_000, Math.round((config.sessionAnswerSeconds * 2000) / 3))
 // Ended meetings remembered for assistants that name theirs.
 const ENDS_KEPT = 20
 // Stands for the meeting join_meeting is sending Alex into, until it starts.
@@ -62,7 +67,7 @@ export interface PushReach {
   noTaker(question: Question): void
 }
 
-/** A session that can always be pushed to (Claude Code). */
+/** A session that can always be pushed to. */
 const ALWAYS: PushReach = { canPush: () => true, noTaker: () => {} }
 
 /** True when an assistant for `wanted` (any meeting if undefined) takes a question from `meeting`. */
@@ -83,6 +88,7 @@ export class QuestionDesk {
     private toSession: (q: Question) => void,
     private graceMs = ATTACH_GRACE_MS,
     private reach: PushReach = ALWAYS,
+    private collectMs = Math.min(graceMs, COLLECT_MS),
   ) {}
 
   /** True while a meeting-assistant that takes this meeting's questions is waiting, or answering the last one. */
@@ -126,7 +132,7 @@ export class QuestionDesk {
       timer: setTimeout(() => {
         if (!this.drop(item)) return
         this.handOff(question)
-      }, this.graceMs).unref(),
+      }, this.collectMs).unref(),
     }
     this.queue.push(item)
   }

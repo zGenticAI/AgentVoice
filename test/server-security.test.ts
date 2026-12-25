@@ -10,7 +10,7 @@ import net, { type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { WebSocket } from 'ws'
-import { ROOT, cap, retiredSettings } from '../src/config.ts'
+import { ROOT, cap, retiredSettings, waitSeconds } from '../src/config.ts'
 import { ensureLocalToken, localTokenPath, prepareDataDir, readLocalToken } from '../src/local-token.ts'
 import { MeetingSession, PAGE_CLOSE, PAGE_ERRORS, type SessionOptions } from '../src/pipeline/session.ts'
 import { RecallError } from '../src/recall.ts'
@@ -80,6 +80,9 @@ class FakeSession implements ServiceSession {
   }
   addToBrief() {
     return { ok: true }
+  }
+  postLate() {
+    return null
   }
   async postChat() {
     return true
@@ -591,7 +594,7 @@ test('the public /health says only that the service is up; the control one says 
   assert.equal(pub.status, 200)
   assert.equal(pub.body, '{"ok":true}', 'nothing about meetings or the session link')
   const control = JSON.parse((await request(s.control, { path: '/health' })).body)
-  assert.deepEqual(control, { ok: true, session_linked: false, meetings: 0, bot_meetings: 0, max_meetings: 3, features: ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts'], speaker_probe: false })
+  assert.deepEqual(control, { ok: true, session_linked: false, questions_go_to: 'nobody', meetings: 0, bot_meetings: 0, max_meetings: 3, features: ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts'], speaker_probe: false })
 })
 
 test('a message over its limit closes the connection it came on: 1 MiB on /bridge, 64 KiB on /audio', async t => {
@@ -1479,6 +1482,16 @@ test('the time limit counts from when the meeting first connected, not from a re
   assert.equal(s.started.length, 1, 'the page came back to the same session')
   assert.deepEqual(s.started[0].timeLimits, [0.01])
   assert.ok(Date.now() - from < 900, `${Date.now() - from} ms: from the first connection (600 ms), not the second (950 ms or more)`)
+})
+
+test('a wait from .env may be 0, and falls back to its default when it is no number of seconds in its range', () => {
+  const warned: string[] = []
+  const wait = (raw: string) => waitSeconds('SLIDES_FOLLOW_UP_SECONDS', raw, 7, 60, m => void warned.push(m))
+  assert.deepEqual(['', ' ', '0', '4.5', '60'].map(wait), [7, 7, 0, 4.5, 60])
+  assert.equal(warned.length, 0)
+  assert.deepEqual(['-1', 'long', '61', 'Infinity'].map(wait), [7, 7, 7, 7])
+  assert.equal(warned.length, 4)
+  assert.match(warned[2], /SLIDES_FOLLOW_UP_SECONDS=61 is not a number of seconds from 0 to 60, so the default 7 is used/)
 })
 
 test('caps from .env fall back to their defaults unless they are positive numbers', () => {

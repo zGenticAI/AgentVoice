@@ -241,7 +241,7 @@ See [Ports and security](docs/security.md). To report a vulnerability, see [SECU
 - Presenting slides is off on every platform until you have run the share test there and listed the platform in `SLIDES_PLATFORMS`. Only a PDF is prepared, and Alex says only your script: no speaker notes, rehearsal or time budget yet.
 - Everyone but Alex is "Speaker" in the transcript and the minutes, unless you turn on names for the meeting's platform (`SPEAKER_NAMES`, see [Naming who said what](docs/speaker-names.md)). A name can then be missing, or wrong.
 - It misses some lines on purpose, rather than answer remarks that weren't for it. It also can't tell a colleague with the same name from itself.
-- Deep answers take time, and need your coding session: Claude Code open, Codex's meeting-assistant running, or OpenCode's background service. Alex waits about a minute for an answer, and says at once that it can't reach your notes when no session can take the question.
+- Deep answers take time, and need your coding session: Claude Code open, Codex's meeting-assistant running, or OpenCode's background service. Alex waits 30 seconds for an answer (`SESSION_ANSWER_SECONDS`), then posts it in the chat if it still comes, and says at once that it can't reach your notes when no session can take the question.
 - Codex is pull only: no question reaches it without its meeting-assistant, no events, the minutes only when you next write to it, and no Telegram.
 - Codex and OpenCode were checked at the versions their pages name, on Linux, with a stand-in model and voice service: not yet with a real model in a real meeting.
 - Claude Code channels are a research preview, so the flag and the protocol may change.
