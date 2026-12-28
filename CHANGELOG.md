@@ -13,6 +13,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 - With `ACTION_ITEMS` on, the chat notice adds that the summary's action items may go into your task list.
 - "Alex, weigh in on this", "Let's hear Alex's thoughts", "Alex, make a note: …" and "Alex, put that on the list" now count as said to Alex.
+- Claude Code shows a session only the first 4,096 characters of the channel's instructions, so the part on starting the meeting-assistant was never seen. `join_meeting` now says how to start it and what to tell it, and the rules that keep you safe come first.
 
 ## 0.6.0
 

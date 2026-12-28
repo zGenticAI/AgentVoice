@@ -19,6 +19,8 @@ export interface ChannelEvent {
   meeting: string
   /** For a question: the id the reply tool takes. */
   question_id?: string
+  /** The channel's own words to the session, which hold no meeting text: they stand before the content, outside it. */
+  own?: string
   content: string
 }
 
@@ -149,11 +151,11 @@ const field = (value: string | undefined) => (value && FIELD.test(value) ? value
 const HEADER_COPY = /\[[^\p{L}\p{N}[\]]*agent[\W_]{0,20}voice[\W_]{0,20}zoom[\W_]{0,20}meeting[\W_]{0,20}event(?:[^[\]\n]{0,300}\])?/giu
 
 /**
- * What the session does before it answers a question: this service's own words, so outside the text the meeting can
- * steer. '' for the other events.
+ * What the session does before it answers a question, or about a meeting's action items: this service's own words, so
+ * outside the text the meeting can steer. '' for the other events.
  */
 const reminder = (event: ChannelEvent) =>
-  event.kind === 'question' ? `Before you reply, unless you did in this meeting: call get_profile with meeting ${field(event.meeting)}, and follow its never_share.\n\n` : ''
+  event.kind === 'question' ? `Before you reply, unless you did in this meeting: call get_profile with meeting ${field(event.meeting)}, and follow its never_share.\n\n` : event.own ? `${event.own}\n\n` : ''
 
 /**
  * An event as one message: a first line that says what it is (who sent it, its kind, its question_id and meeting key),

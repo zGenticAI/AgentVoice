@@ -487,9 +487,14 @@ const TO_HEAR = /^ (?:let'?s|let us|(?:i|we)(?:'?d| would) (?:like|love) to|can 
 // What of the assistant's is asked for so. Not its call or its turn: "Let's have Alex's call on Tuesday."
 const HEARD = new Set(['thoughts', 'take', 'view', 'views', 'opinion', 'opinions', 'input', 'feedback', 'verdict', 'recommendation', 'advice'])
 // Asked for some other time, so not now: "Let's hear Alex's thoughts on it after the break."
-const SOME_OTHER_TIME = / (?:after|before|by|until|later|tomorrow|offline|afterwards) /
-// What can come before it, with a comma: "Before we move on, let's hear Alex's thoughts." Not "Sarah, can we get ...".
-const LEADS_IN = /^ (?:before|after|if|when|while|since|as|now that) /
+const SOME_OTHER_TIME = new RegExp(` (?:${[
+  'after', 'before', 'by', 'until', 'later', 'tomorrow', 'offline', 'afterwards', 'separately', '(?<! (?:on|about|of) )(?:when|once)',
+  'on (?:mon|tues|wednes|thurs|fri|satur|sun)day', '(?<! the )next (?:time|week|month|quarter|sprint)',
+  '(?:in|at|on) (?:the next|our next|another|a separate) (?:meeting|call)',
+].join('|')}) `)
+// What can come before it, with a comma: "Before we move on, let's hear Alex's thoughts." Not "Sarah, can
+// we get ...", nor a time to come: "After the break, let's hear ...".
+const LEADS_IN = /^ (?:before|while|since|as|now that) /
 // "I have a question for Alex.", "Quick question for Alex": the question is coming, and it is Alex's.
 const QUESTION_FOR = new RegExp(` (?:(?:i|we) (?:have|had|got)|(?:i|we)'?ve got|here'?s|quick|one|another|next|my) (?:\\S+ ){0,4}?questions? (?:is )?for $`)
 

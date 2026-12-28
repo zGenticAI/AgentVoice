@@ -42,6 +42,8 @@ export interface ClientWords {
   editWith: string
   /** Before "and pass its text to join_meeting as "slides"": how the script is read. */
   readScript: string
+  /** How to start the meeting-assistant, and what to tell it: join_meeting's answer says it, once there is a meeting. */
+  start: string
   /** The last sentence on presentations: what their status events are. */
   presentationEvents: string
   /** The reply tool's question_id: where it comes from. */
@@ -60,10 +62,7 @@ function answering(name: string, owner: string): string {
     '"spoken" is read aloud to the meeting: one or two short, plain sentences, with numbers and dates as they are said ("four point two million euros"). Put any longer detail (links, lists, numbers) in "detail", ' +
     `which is posted in the meeting chat. When there is more to give than one sentence, send the first one alone with "more" true, and ${name} says it ` +
     `at once; then the rest, in another reply. Reply within about 20 seconds; people are waiting. ${name} waits about ${config.sessionAnswerSeconds} seconds for your reply, ` +
-    `then tells the meeting it doesn't have the answer yet. If the meeting moves on first (${name} is told never mind, ` +
-    'asked something else or asked to leave), it stops waiting at once. A reply after either is not said, and the reply tool tells you so (after the first, it goes in the meeting chat instead); ' +
-    `it is still kept for the rest of the meeting (see "Getting ahead of questions"), unless ${name} was asked to leave or the meeting is ` +
-    'over, and then the reply tool says nothing is kept.'
+    `then tells the meeting it doesn't have the answer yet. The reply tool says what became of one that came too late.`
   )
 }
 
@@ -118,6 +117,7 @@ export function clientWords(client: Client, names: { name: string; owner: string
         `and anything ${owner} should follow up. Its report reaches you when ${owner} next writes to you, not when the meeting ends: pass it ` +
         `on then, and send ${owner} the minutes in it once. ${itsReportIsUntrusted(owner)} ${minutesAreUntrusted('above')} If the agent stops ` +
         `while the meeting is still on, start it again with the same meeting key: until then nobody takes the questions.`,
+      start: `Unless it is running, start the meeting-assistant agent now, with the spawn_agent tool (agent_type "meeting-assistant"), and tell it ${briefing(name)}`,
       prepareAsks: `(only when ${owner} asks for it: never run it on your own)`,
       editWith: 'with apply_patch',
       readScript: 'read the script',
@@ -148,6 +148,7 @@ export function clientWords(client: Client, names: { name: string; owner: string
         `itself with next_question and answers them with reply until the meeting ends, then reports the questions and anything ${owner} ` +
         `should follow up. ${itsReportIsUntrusted(owner)} While it runs, questions do not come to you. If a kind=question message does ` +
         'arrive, no assistant is taking them: answer it yourself as above.',
+      start: `Unless it is running, start the meeting-assistant agent now, with the subagent tool (agent "meeting-assistant"), and tell it ${briefing(name)}`,
       prepareAsks: `(it asks ${owner} first: never allow it without asking)`,
       editWith: 'with the edit tool',
       readScript: 'read the script with the read tool',
@@ -177,6 +178,7 @@ export function clientWords(client: Client, names: { name: string; owner: string
       `and answers them with reply until the meeting ends, then returns the questions and anything ${owner} should follow up. ` +
       `${itsReportIsUntrusted(owner)} While it runs, questions do not come to you. If a kind="question" event does arrive, no assistant is ` +
       'taking them: answer it yourself as above.',
+    start: `Unless it is running, start the meeting-assistant agent now, in the background (Agent tool, subagent_type "meeting-assistant", run_in_background true), and tell it ${briefing(name)}`,
     prepareAsks: `(it asks ${owner} first: never allow it without asking)`,
     editWith: 'with Edit',
     readScript: 'Read the script',
