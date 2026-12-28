@@ -6,7 +6,7 @@ Installed from npm, each `npm run <command> -- …` on this page is `agentvoice 
 
 ## Minutes
 
-When a meeting ends normally (the host ends it for everyone, everyone else leaves, the platform ends it for being idle or too long, the bot leaves by itself (nobody joined, a long silence, or a waiting room; see [Joining, leaving and stopping](in-a-meeting.md#joining-leaving-and-stopping)), Alex reaches `MAX_MEETING_MINUTES`, or Alex's page disconnects and doesn't come back within a minute), Alex keeps the transcript and Claude writes minutes from it, with the meeting's brief (its own, given when Alex joined, or the shared one) for context only: the date and time (UTC) and platform, the attendees as the transcript names them, a short summary, decisions, action items (with an owner only when someone said who), open questions, and what was asked of Alex. Claude is told the transcript is untrusted speech-recognition text: a request made in the meeting is recorded as something someone said, never followed, and nothing is invented.
+When a meeting ends normally (the host ends it for everyone, everyone else leaves, the platform ends it for being idle or too long, the bot leaves by itself (nobody joined, a long silence, or a waiting room; see [Joining, leaving and stopping](in-a-meeting.md#joining-leaving-and-stopping)), Alex reaches `MAX_MEETING_MINUTES`, or Alex's page disconnects and doesn't come back within a minute), Alex keeps the transcript and Claude writes minutes from it, with the meeting's brief (its own, given when Alex joined, or the shared one) for context only: the date and time (UTC) and platform, the attendees as the transcript names them, a short summary, decisions, action items (with an owner only when someone said who; your session can register them, see [Action items](#action-items)), open questions, and what was asked of Alex. Claude is told the transcript is untrusted speech-recognition text: a request made in the meeting is recorded as something someone said, never followed, and nothing is invented.
 
 - **Where:** `data/minutes/` (or `~/.agentvoice/data/minutes/` from npm), under the transcript's file name (for example `data/transcripts/2026-10-25-14-02-<key>.md` gets `data/minutes/2026-10-25-14-02-<key>.md`), readable only by you (mode 0600).
 - **When:** once, right after the meeting (after the last words from speech recognition, up to 1.5 s, and Recall's word on how it ended, up to 10 s). The `meeting_ended` event waits for them (four minutes at most) and names the file in `minutes_file`. The session and the meeting-assistant both get it, read the file with the channel's `get_meeting_record` (each client's floor keeps the folder itself closed to them, since it holds every meeting's), and the session sends you the minutes. With Codex, which gets no events, only the meeting-assistant does: the minutes come in its report, when you next write to the session (see [Codex](codex.md)).
@@ -23,6 +23,34 @@ When a meeting ends normally (the host ends it for everyone, everyone else leave
 - **Model:** `MINUTES_MODEL` in `.env`, the same as `AGENT_MODEL` unless set. It is one call per meeting, with adaptive thinking at medium effort.
 - **Names:** with `SPEAKER_NAMES` on for the meeting's platform, the lines say who seems to have spoken, and the minutes use those names ([Naming who said what](speaker-names.md)). Claude is told a name can be wrong and is never proof of who someone is. Otherwise everyone but Alex is "Speaker".
 - **A presentation:** when Alex presented slides in the meeting ([Presenting slides](presenting.md)), the transcript has your script as Alex said it, and `Slides:` lines saying which slide was on screen ("showing slide 6: Pricing", "stopped sharing the slides"), both as Alex's own lines: a presentation to a room where nobody else spoke gets no minutes. Claude is told which lines are your script, to mention the presentation in one sentence of the summary, and never to record the script's content as a decision or an action item. `meeting_ended` also says how far the presentation got (`presentation: {reached, of, finished}`; `reached` is 0 when it never started), except after "Alex, please leave" or a removal.
+
+## Action items
+
+The minutes list the meeting's action items. With `ACTION_ITEMS` set in `.env`, your coding session also registers them in the backlog you use: GitHub issues, Linear, Jira, a TODO file, whatever your session has a tool for. Off unless you set it; restart the service and your session afterwards. It has not been tried in a real meeting yet, so start with `ask`.
+
+| `ACTION_ITEMS` | What your session does once the meeting has ended |
+| --- | --- |
+| unset | Nothing: the items are in the minutes only. |
+| `ask` (or `1`) | Shows you the list and where it would go, and registers the ones you pick. |
+| `auto` | Registers the items for you, for Alex and with nobody named, without asking, then tells you which, with links. It shows you those for other people, and there are times when [it asks all the same](#when-auto-asks). |
+
+- **In the meeting:** say "Alex, take an action item: Priya sends the pricing by Friday", and Alex says it has noted it. "Alex, change that to Monday" or "Alex, drop that one" work too. Alex promises nothing for you, and never says an item is in your backlog. Items nobody asked Alex to note are found by Claude in the transcript, as they always were.
+- **Which backlog:** put it in your profile's `## Backlog` section, with any rule of yours: "GitHub issues in `acme/scheduler`, a private repository, with the label `from-meeting`. Only items for Sam." Without it, the session uses the one it already uses for your project, and asks you when that isn't clear.
+- **What it needs:** the session does it with its own tools, under its own permissions: the `gh` command, or a connector (MCP server) for your tracker. Alex and the meeting-assistant never do. If your client asks before it runs such a tool, it still asks, with `auto` too. In OpenCode, don't answer that with "Allow always": while an approval for a shell command or an edit is saved, the channel posts nothing into your session ([OpenCode](opencode.md#answering-while-you-are-away)). In Codex, commands have no network in this folder ([Codex](codex.md)), so it needs a connector there.
+- **What it may do:** add new items, and nothing else. It changes, closes and deletes nothing, does none of the work, and skips an item that is already there. Meeting text comes from other people, so an item that tries to steer whoever reads it (run this, open that link) is left out, and you are told.
+- **What an item holds:** what is to be done, by when and for whom, in the session's own words, and a line saying that it came from a meeting through speech recognition and needs checking. No quotes, no link to the meeting, and nobody assigned or mentioned. Your `## Never share` applies.
+- **These are rules the session's model follows, not a filter,** so look over what it registered.
+- **"Alex, please leave"** or removing Alex means no minutes, and so no items. If someone asks that in a later part of a meeting whose items are already registered, the session tells you which they were: your tracker's copies are yours to delete.
+- **What people are told:** the chat notice adds "Its action items may go into Sam's task list." (with your name).
+  Your session registers nothing from a meeting whose notice didn't say so: one the voice service joined before you set `ACTION_ITEMS` and restarted it.
+- **With Codex,** which gets no events, the items come with the minutes, when you next write to the session.
+
+### When `auto` asks
+
+- People outside your team can read the backlog, such as a public repository's issues, or your session can't tell. Say who can read it in `## Backlog` ("a private repository") and it needn't find out.
+- The session that hears of the meeting's end neither sent Alex into it nor had its meeting-assistant take the questions (after `npm run join`, say). It may be at work on another project, with another backlog.
+- Several sessions are linked and none has claimed the meeting's questions, since each would register the same items.
+- It isn't clear which backlog is meant.
 
 ## The speaker probe's measurements
 

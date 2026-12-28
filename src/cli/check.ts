@@ -171,15 +171,16 @@ for (const warning of PROFILE.warnings) console.log(`  Warning: ${warning.replac
 if (!owned.errors.length && !named.errors.length) {
   const chat = config.chatQuestions
   const hand = config.raiseHand
-  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails, humour: config.humour, expressive: config.voiceExpressions }).split('\n')
+  const actionItems = config.actionItems !== 'off'
+  const rules = systemPrompt(identity, PROFILE, { names: config.speakerNames.length > 0, details: config.chatDetails, humour: config.humour, expressive: config.voiceExpressions, actionItems }).split('\n')
   console.log(`  Consent line: ${JOIN_LINE}`)
-  console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat, hand })}`)
+  console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat, hand, actionItems })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
-  if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true, chat, hand })}`)
+  if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true, chat, hand, actionItems })}`)
   // A meeting with slides says more: read these before turning presenting on (SLIDES_PLATFORMS). In English only.
   if (!PACK) {
     console.log(`  Consent line with slides: ${SLIDES_LINES.join}`)
-    console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true, chat, hand })}`)
+    console.log(`  Chat notice with slides: ${joinChatMessage(undefined, undefined, { slides: true, chat, hand, actionItems })}`)
   }
   console.log(`  Spoken answers' rules start: ${rules[0]}\n    ${rules[1]}`)
 }
@@ -233,6 +234,9 @@ if (PACK) {
 console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered there' : 'not read'} (CHAT_QUESTIONS)`)
 // Its hand, for a question put to the room that nobody answers: off unless RAISE_HAND is on.
 console.log(`  Raised hand: ${config.raiseHand ? 'for a question nobody answers, when your brief has the answer' : 'never'} (RAISE_HAND)`)
+// The meeting's action items, for the owner's session to register: off unless ACTION_ITEMS is ask or auto.
+const ITEMS = { off: 'only in the minutes', ask: 'your session registers the ones you pick', auto: 'your session registers them without asking' }
+console.log(`  Action items: ${ITEMS[config.actionItems]} (ACTION_ITEMS)`)
 // The figures, links and source of an answer said aloud: in the chat unless CHAT_DETAILS is off.
 console.log(`  Details of an answer: ${config.chatDetails ? 'posted in the meeting chat when they are better read than heard' : 'not posted'} (CHAT_DETAILS)`)
 // A light word back to a joke: unless HUMOUR is off.

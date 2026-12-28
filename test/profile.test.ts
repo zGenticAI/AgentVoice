@@ -18,13 +18,13 @@ test('npm test reads an empty profile, so a developer\'s own profile.md never ch
   assert.deepEqual(PROFILE.warnings, [])
 })
 
-test('the five sections are read by their headings, in any case, with comments and anything before the first section left out', () => {
+test('the six sections are read by their headings, in any case, with comments and anything before the first section left out', () => {
   const profile = parseProfile(
     '# My profile\nIgnored intro.\n<!-- a note\n## About\nnot a heading inside a comment -->\n' +
       '## about\nSam runs Acme.\n<!-- left out -->\nIt builds clinic software.\n\n' +
       '## Hand to the session:\n- the roadmap\n- pricing\n\n' +
       '##  Knowledge   sources ##\n- `~/acme/docs`: the product.\n  ### Detail\n  more\n\n' +
-      '## Never share\n- Revenue.\n\n## NEVER OPEN\n- `~/acme/hr/`\n',
+      '## Never share\n- Revenue.\n\n## NEVER OPEN\n- `~/acme/hr/`\n\n## Backlog\nLinear, team Clinic.\n',
     '/x/profile.md',
   )
   assert.deepEqual(profile.sections, {
@@ -33,9 +33,10 @@ test('the five sections are read by their headings, in any case, with comments a
     sources: '- `~/acme/docs`: the product.\n  ### Detail\n  more',
     neverShare: '- Revenue.',
     neverOpen: '- `~/acme/hr/`',
+    backlog: 'Linear, team Clinic.',
   })
   assert.deepEqual(profile.warnings, [])
-  assert.deepEqual(Object.values(PROFILE_SECTIONS), ['About', 'Hand to the session', 'Knowledge sources', 'Never share', 'Never open'])
+  assert.deepEqual(Object.values(PROFILE_SECTIONS), ['About', 'Hand to the session', 'Knowledge sources', 'Never share', 'Never open', 'Backlog'])
 })
 
 test('an unknown heading is ignored with a warning naming it and the sections there are, so a typo is seen', () => {
@@ -43,7 +44,7 @@ test('an unknown heading is ignored with a warning naming it and the sections th
   assert.equal(profile.sections.about, '', 'its text is not taken as any section')
   assert.equal(profile.sections.neverShare, '- Revenue.')
   assert.equal(profile.warnings.length, 1)
-  assert.match(profile.warnings[0], /^\[profile\] profile\.md: "## Abuot" is not a section the assistant reads \(About, Hand to the session, Knowledge sources, Never share, Never open\), so it is ignored\./)
+  assert.match(profile.warnings[0], /^\[profile\] profile\.md: "## Abuot" is not a section the assistant reads \(About, Hand to the session, Knowledge sources, Never share, Never open, Backlog\), so it is ignored\./)
 })
 
 test('a long About is a warning: it goes into every spoken answer', () => {
@@ -101,7 +102,7 @@ test('Never share is in the rules for spoken answers, over the brief and what th
   assert.doesNotMatch(systemPrompt(identity), /standing rules/)
 })
 
-test('profile.example.md has the five sections and nothing else, and its notes are comments', () => {
+test('profile.example.md has the six sections and nothing else, and its notes are comments', () => {
   const file = path.join(ROOT, 'profile.example.md')
   const profile = readProfile(file, true)
   assert.deepEqual(profile.warnings, [])

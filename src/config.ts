@@ -144,6 +144,22 @@ export function raiseHandSetting(raw: string, warn: (message: string) => void = 
   return onSetting('RAISE_HAND', 'the assistant never raises its hand', raw, warn)
 }
 
+/** What the owner's session does with a meeting's action items: nothing, register the ones the owner picks, or register them by itself. */
+export type ActionItems = 'off' | 'ask' | 'auto'
+
+/**
+ * ACTION_ITEMS: whether the assistant takes down action items, and the owner's session registers them in the owner's backlog
+ * after the meeting (src/channel/action-items.ts). ask, 1 or true: the session asks the owner which. auto: without asking.
+ * Off unless it is one of those, with a warning for anything else, so a typo never turns it on.
+ */
+export function actionItemsSetting(raw: string, warn: (message: string) => void = console.warn): ActionItems {
+  const value = raw.trim().toLowerCase()
+  if (['ask', '1', 'true'].includes(value)) return 'ask'
+  if (value === 'auto') return 'auto'
+  if (value && !['0', 'false', 'off'].includes(value)) warn(`[config] ACTION_ITEMS=${raw.trim()} is not ask or auto, so no action items are registered`)
+  return 'off'
+}
+
 /** The raised hand in a meeting's language: only the English rules exist, so with another MEETING_LANGUAGE it is off, with a warning. */
 export function handInLanguage(on: boolean, language: LanguageCode, warn: (message: string) => void = console.warn): boolean {
   if (on && language !== 'en') warn(`[config] RAISE_HAND works in English only, so with MEETING_LANGUAGE=${language} the assistant never raises its hand`)
@@ -388,6 +404,8 @@ export const config = {
   voice: voiceSettingsFor(voiceModel, voiceSettings({ speed: optional('VOICE_SPEED'), stability: optional('VOICE_STABILITY') })),
   // Whether it raises its hand for a question nobody answers: not unless set, and in English only (raiseHandSetting).
   raiseHand: handInLanguage(raiseHandSetting(optional('RAISE_HAND')), LANGUAGE),
+  // Whether it takes down action items for the owner's session to register in the owner's backlog: not unless set (actionItemsSetting).
+  actionItems: actionItemsSetting(optional('ACTION_ITEMS')),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
   speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).

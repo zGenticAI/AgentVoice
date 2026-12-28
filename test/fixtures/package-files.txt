@@ -50,6 +50,7 @@ src/brain/spoken.ts
 src/brain/text.ts
 src/bridge.ts
 src/brief.ts
+src/channel/action-items.ts
 src/channel/client-text.ts
 src/channel/join-rule.ts
 src/channel/profile-tool.ts

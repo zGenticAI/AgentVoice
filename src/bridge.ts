@@ -75,6 +75,10 @@ export type ToSession =
       no_minutes?: string
       minutes_error?: string
       presentation?: PresentationSummary
+      /** No session had claimed the questions, so more than one was sent this: none registers action items by itself. */
+      several?: boolean
+      /** ACTION_ITEMS was on here, so the meeting's chat notice said that its action items may go into a task list. */
+      action_items?: boolean
     }
   // A presentation's change or problem, for the owner: never one per slide. Its title is the deck's own text.
   | ({ type: 'presentation'; meeting: string } & PresentationEvent)
@@ -453,7 +457,9 @@ export class SessionBridge {
     if (msg.type === 'meeting_ended' && !msg.transcript_file) this.forgetMeeting(msg.meeting)
     if (msg.type === 'meeting_started') this.meetings.add(msg.meeting)
     if (msg.type === 'meeting_ended') this.meetings.delete(msg.meeting)
-    for (const link of this.targets()) this.send(link, msg)
+    const targets = this.targets()
+    const sent = msg.type === 'meeting_ended' && targets.length > 1 ? { ...msg, several: true } : msg
+    for (const link of targets) this.send(link, sent)
     if (msg.type === 'meeting_started') setTimeout(() => this.warnUnconfirmed(), this.unconfirmedAfterMs).unref()
   }
 

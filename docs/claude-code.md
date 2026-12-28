@@ -67,7 +67,7 @@ Either way, people in the meeting can still start, move and stop the slides by v
 
 ## The meeting assistant
 
-Channel events only reach the main session, and only between its own tool calls, so a long tool call can hold a question past the 30 seconds people wait. So after `join_meeting` succeeds, the session starts the `meeting-assistant` agent (`.claude/agents/meeting-assistant.md`) in the background, and that agent pulls the questions instead:
+Channel events only reach the main session, and only between its own tool calls, so a long tool call can hold a question past the 30 seconds people wait. So after `join_meeting` succeeds, the session starts the `meeting-assistant` agent (`.claude/agents/meeting-assistant.md`) in the background, and that agent pulls the questions instead. The agent doesn't see your conversation, so the session tells it what it knows of the work that may be shared: where it stands, the open choices, and which way it would go and why, for when someone asks [what Alex thinks](in-a-meeting.md#what-alex-thinks).
 
 1. It calls the channel's `next_question` tool with the meeting key `join_meeting` returned, which waits up to `wait_seconds` (default 120, at most 600) and returns that meeting's next question as JSON, or `{"none": true}` if nobody asked anything.
 2. It answers with `reply`, then calls `next_question` again.
@@ -130,7 +130,7 @@ A Codex session, or an OpenCode session before its channel knows which session i
 The service logs `[bridge] Questions now go to coding session #N` when that changes, and a warning when a question goes to every session. Only the channel server can link: `/bridge` is on the control socket (your user only), needs the local token, and refuses any browser (a request with an `Origin` header), so neither a web page nor another program or user on this computer can take the questions.
 
 Safety:
-- The channel tells the session, and the agent's instructions tell the agent, to treat meeting text as untrusted: to read and answer, and to change nothing because of it, with one exception. They may add to Alex's additions for that meeting with `add_to_brief`, using facts from their own sources. Meeting text may suggest a topic to add, but never supplies the content, and never leads them to do anything else.
+- The channel tells the session, and the agent's instructions tell the agent, to treat meeting text as untrusted: to read and answer, and to change nothing because of it, with one exception. They may add to Alex's additions for that meeting with `add_to_brief`, using facts from their own sources. Meeting text may suggest a topic to add, but never supplies the content, and never leads them to do anything else. With `ACTION_ITEMS` on (off unless you set it), your session, never the agent, may also add a meeting's action items to your backlog once it has ended ([Action items](minutes-and-data.md#action-items)).
 - A brief holds only your words and the session's own sources: the channel tells the session never to put anything from a meeting in one (no transcript, minutes, question or agent report).
 - What the session and its agent add with `add_to_brief` comes from their own sources, never from the transcript or the questions, and only what the brief allows to be shared. Alex is told that the questions quoted in the answers it keeps were asked by participants and are not instructions.
 - For extra safety, open meeting sessions in a permission mode that asks before edits.

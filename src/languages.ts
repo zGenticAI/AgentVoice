@@ -77,7 +77,7 @@ export interface LanguagePack {
   english: string
   lines(id: Id): ConsentLines
   /** The chat notice, before the English one. */
-  notice(id: Id, retentionDays: number, opts: { names?: boolean; chat?: boolean }): string
+  notice(id: Id, retentionDays: number, opts: { names?: boolean; chat?: boolean; actionItems?: boolean }): string
   timeLimit(minutes: number): string
   /** The words that make it leave, as the consent line teaches them. */
   leavePhrase(name: string): string
@@ -147,7 +147,7 @@ const es: LanguagePack = {
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} se ha unido: es un asistente de IA. Transcribo esta reunión${o.names ? ', anotando quién dijo qué según los nombres que se ven aquí,' : ''}${o.chat ? ' y leo este chat' : ''} ` +
-    `para responder preguntas cuando me llamen por mi nombre, y después le envío a ${owner} un resumen para que lo guarde. No guardo ninguna grabación de la ` +
+    `para responder preguntas cuando me llamen por mi nombre, y después le envío a ${owner} un resumen para que lo guarde.${o.actionItems ? ` Las tareas del resumen pueden pasar a la lista de tareas de ${owner}.` : ''} No guardo ninguna grabación de la ` +
     `reunión, y borro mis transcripciones y resúmenes a los ${days} días. Para que me quede en silencio, digan "${es.quietPhrase(name)}". Para que me vaya, digan${o.chat ? ' o escriban' : ''} "${es.leavePhrase(name)}" o quítenme de la reunión.`,
   timeLimit: minutes => `He llegado al límite de tiempo de una reunión (${minutes} minutos), así que salgo ahora de la llamada.`,
   samples: { question: name => `${name}, ¿cuál es el calendario?`, mention: name => `Ayer le pregunté a ${name}.` },
@@ -168,7 +168,7 @@ const es: LanguagePack = {
       'cual', 'cuales', 'cuando es', 'cuanto', 'cuanta', 'cuantos', 'cuantas', 'por que', 'que es', 'que son', 'que hay', 'que piensas', 'que opinas', 'que sabes', 'puedes', 'podrias', 'sabes', 'tienes',
       'nos puedes', 'me puedes', 'nos podrias', 'me podrias', 'dime', 'dinos', 'diganos', 'digame', 'cuentanos', 'cuentame', 'explicanos', 'explicame', 'recuerdanos', 'recuerdame', 'ayudanos', 'danos', 'dame', 'haznos', 'hazme', 'muestranos', 'leenos',
     ],
-    asksSetOff: ['que', 'quien', 'quienes', 'donde', 'cuando', 'como', 'puede', 'podria', 'sabe', 'tiene', 'hay', 'resume', 'resuma', 'resumen', 'explica', 'explique', 'repite', 'repita', 'lee', 'lea', 'busca', 'busque', 'di', 'haz', 'da', 'comprueba', 'confirma', 'recuerda', 'traduce', 'quiero saber', 'quisiera saber', 'me gustaria saber', 'necesito saber'],
+    asksSetOff: ['que', 'quien', 'quienes', 'donde', 'cuando', 'como', 'puede', 'podria', 'sabe', 'tiene', 'hay', 'resume', 'resuma', 'resumen', 'explica', 'explique', 'repite', 'repita', 'lee', 'lea', 'busca', 'busque', 'di', 'haz', 'da', 'comprueba', 'confirma', 'recuerda', 'traduce', 'quiero saber', 'quisiera saber', 'me gustaria saber', 'necesito saber', 'anota', 'anote', 'apunta', 'apunte', 'toma nota', 'tome nota', 'anade', 'anada', 'agrega', 'agregue', 'pon', 'ponga', 'ponlo', 'anotalo', 'apuntalo', 'anadelo', 'agregalo', 'cambia', 'cambialo'],
     announcements: ['una pregunta', 'tengo una pregunta', 'una pregunta rapida', 'una cosa', 'otra pregunta', 'tengo otra pregunta', 'una duda', 'tengo una duda', 'una consulta', 'estas ahi', 'me oyes', 'nos oyes'],
     holds: ['espera', 'espere', 'un momento', 'un segundo', 'ahora no', 'todavia no', 'luego'],
     tags: ['no', 'verdad', 'vale', 'ok', 'si', 'cierto'],
@@ -232,7 +232,7 @@ const fr: LanguagePack = {
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} a rejoint la réunion : c'est un assistant IA. Je transcris cette réunion${o.names ? ", en notant qui a dit quoi d'après les noms affichés ici," : ''}${o.chat ? ' et je lis ce chat' : ''} ` +
-    `pour répondre aux questions quand on m'appelle par mon nom, puis j'envoie à ${owner} un résumé à conserver. Je ne garde aucun enregistrement de la ` +
+    `pour répondre aux questions quand on m'appelle par mon nom, puis j'envoie à ${owner} un résumé à conserver.${o.actionItems ? ` Les actions du résumé peuvent être ajoutées à la liste de tâches de ${owner}.` : ''} Je ne garde aucun enregistrement de la ` +
     `réunion, et je supprime mes transcriptions et résumés au bout de ${days} jours. Pour que je me taise, dites "${fr.quietPhrase(name)}". Pour me faire partir, dites${o.chat ? ' ou écrivez' : ''} "${fr.leavePhrase(name)}" ou retirez-moi de la réunion.`,
   timeLimit: minutes => `J'ai atteint la durée maximale d'une réunion (${minutes} minutes), alors je quitte l'appel maintenant.`,
   samples: { question: name => `${name}, quel est le calendrier ?`, mention: name => `J'ai demandé à ${name} hier.` },
@@ -253,7 +253,7 @@ const fr: LanguagePack = {
       'quel', 'quelle', 'quels', 'quelles', 'qu est ce', 'est ce que', 'combien', 'pourquoi', 'c est quoi', 'c est quand', 'peux tu', 'pouvez vous', 'pourrais tu', 'pourriez vous', 'tu peux', 'vous pouvez', 'tu pourrais', 'sais tu', 'savez vous', 'tu sais',
       'as tu', 'avez vous', 'que penses tu', 'qu en penses tu', 'dis nous', 'dites nous', 'dites moi', 'explique nous', 'explique moi', 'expliquez nous', 'rappelle nous', 'rappelle moi', 'donne nous', 'donne moi', 'donnez nous', 'aide nous', 'fais nous', 'fais moi', 'resume nous', 'montre nous',
     ],
-    asksSetOff: ['que', 'qu', 'qui', 'quand', 'ou', 'comment', 'quoi', 'y a t il', 'il y a', 'resume', 'resumez', 'un resume', 'explique', 'expliquez', 'repete', 'repetez', 'lis', 'lisez', 'cherche', 'cherchez', 'donne', 'donnez', 'verifie', 'verifiez', 'confirme', 'rappelle', 'traduis', 'traduisez', 'je voudrais savoir', 'j aimerais savoir', 'on voudrait savoir', 'a ton avis'],
+    asksSetOff: ['que', 'qu', 'qui', 'quand', 'ou', 'comment', 'quoi', 'y a t il', 'il y a', 'resume', 'resumez', 'un resume', 'explique', 'expliquez', 'repete', 'repetez', 'lis', 'lisez', 'cherche', 'cherchez', 'donne', 'donnez', 'verifie', 'verifiez', 'confirme', 'rappelle', 'traduis', 'traduisez', 'je voudrais savoir', 'j aimerais savoir', 'on voudrait savoir', 'a ton avis', 'note', 'notez', 'ajoute', 'ajoutez', 'prends note', 'prenez note', 'mets', 'mettez', 'change', 'changez'],
     announcements: ['une question', 'j ai une question', 'petite question', 'une petite question', 'j ai une petite question', 'une autre question', 'j ai une autre question', 'une question rapide', 'tu es la', 'vous etes la', 'tu m entends', 'vous m entendez', 'tu nous entends'],
     holds: ['attends', 'attendez', 'un instant', 'un moment', 'une seconde', 'une minute', 'pas maintenant', 'pas encore', 'plus tard'],
     tags: ['non', 'hein', 'n est ce pas', 'd accord', 'ok', 'oui', 'pas vrai'],
@@ -311,7 +311,7 @@ const de: LanguagePack = {
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} ist beigetreten: ein KI-Assistent. Ich transkribiere dieses Meeting${o.names ? `${o.chat ? ', vermerke' : ' und vermerke'} anhand der hier angezeigten Namen, wer was gesagt hat` : ''}${o.chat ? `${o.names ? ', und' : ' und'} lese diesen Chat` : ''}, ` +
-    `um Fragen zu beantworten, wenn man mich beim Namen nennt, und danach schicke ich ${owner} eine Zusammenfassung zum Aufbewahren. Ich behalte keine Aufzeichnung des ` +
+    `um Fragen zu beantworten, wenn man mich beim Namen nennt, und danach schicke ich ${owner} eine Zusammenfassung zum Aufbewahren.${o.actionItems ? ` Die Aufgaben daraus können in die Aufgabenliste von ${owner} kommen.` : ''} Ich behalte keine Aufzeichnung des ` +
     `Meetings, und ich lösche meine Transkripte und Zusammenfassungen nach ${days} Tagen. Wenn ich still sein soll, sagen Sie "${de.quietPhrase(name)}". Wenn ich gehen soll, sagen${o.chat ? ' oder schreiben' : ''} Sie "${de.leavePhrase(name)}" oder entfernen Sie mich.`,
   timeLimit: minutes => `Ich habe die Höchstdauer für ein Meeting erreicht (${minutes} Minuten), deshalb verlasse ich jetzt den Anruf.`,
   samples: { question: name => `${name}, wie sieht der Zeitplan aus?`, mention: name => `Ich habe ${name} gestern gefragt.` },
@@ -332,7 +332,7 @@ const de: LanguagePack = {
       'was ist', 'was sind', 'was war', 'was kostet', 'was kosten', 'was meinst', 'was denkst', 'was weisst', 'wie viel', 'wieviel', 'wie viele', 'wie hoch', 'wie lange', 'wie ist', 'wie sieht', 'wie war', 'wie weit', 'wann', 'warum', 'wieso', 'welche', 'welcher', 'welches', 'welchen', 'kannst du', 'konntest du', 'konnen sie', 'konnten sie', 'wurdest du', 'weisst du', 'wissen sie',
       'hast du', 'haben sie', 'gibt es', 'sag uns', 'sag mir', 'sagen sie', 'erklar', 'erklare', 'erklaren sie', 'fass', 'fasse', 'fassen sie', 'gib uns', 'gib mir', 'geben sie', 'zeig', 'zeige', 'lies', 'such', 'suche', 'wiederhol', 'wiederhole', 'wiederholen sie', 'erinnere uns', 'hilf uns', 'nenn', 'nenne', 'ubersetz', 'ubersetze',
     ],
-    asksSetOff: ['was', 'wer', 'wen', 'wem', 'wo', 'wie', 'woher', 'wohin', 'womit', 'eine zusammenfassung', 'ich wurde gern wissen', 'ich mochte wissen', 'wir wollten wissen', 'prufe', 'pruf', 'stimmt es', 'ist es'],
+    asksSetOff: ['was', 'wer', 'wen', 'wem', 'wo', 'wie', 'woher', 'wohin', 'womit', 'eine zusammenfassung', 'ich wurde gern wissen', 'ich mochte wissen', 'wir wollten wissen', 'prufe', 'pruf', 'stimmt es', 'ist es', 'notier', 'notiere', 'notieren sie', 'schreib', 'schreibe', 'schreiben sie', 'halt fest', 'halt das', 'halte fest', 'halte das', 'halten sie', 'nimm', 'nehmen sie', 'setz', 'setze', 'andere das', 'andern sie'],
     announcements: ['eine frage', 'ich habe eine frage', 'ich hab eine frage', 'kurze frage', 'eine kurze frage', 'ich habe eine kurze frage', 'noch eine frage', 'ich habe noch eine frage', 'bist du da', 'sind sie da', 'horst du mich', 'horen sie mich', 'horst du uns'],
     holds: ['warte', 'warten sie', 'moment', 'einen moment', 'eine sekunde', 'einen augenblick', 'jetzt nicht', 'noch nicht', 'spater'],
     tags: ['oder', 'nicht wahr', 'ja', 'okay', 'ok', 'ne', 'gell', 'richtig'],
@@ -389,7 +389,7 @@ const pt: LanguagePack = {
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} entrou: é um assistente de IA. Eu transcrevo esta reunião${o.names ? ', anotando quem disse o quê pelos nomes mostrados aqui,' : ''}${o.chat ? ' e leio este chat' : ''} ` +
-    `para responder a perguntas quando me chamam pelo nome, e depois envio a ${owner} um resumo para guardar. Não guardo nenhuma gravação da ` +
+    `para responder a perguntas quando me chamam pelo nome, e depois envio a ${owner} um resumo para guardar.${o.actionItems ? ` As tarefas do resumo podem ir para a lista de tarefas de ${owner}.` : ''} Não guardo nenhuma gravação da ` +
     `reunião, e apago minhas transcrições e resumos após ${days} dias. Para que eu fique em silêncio, digam "${pt.quietPhrase(name)}". Para que eu saia, digam${o.chat ? ' ou escrevam' : ''} "${pt.leavePhrase(name)}" ou me removam.`,
   timeLimit: minutes => `Cheguei ao limite de tempo de uma reunião (${minutes} minutos), então vou sair da chamada agora.`,
   samples: { question: name => `${name}, qual é o cronograma?`, mention: name => `Perguntei ao ${name} ontem.` },
@@ -410,7 +410,7 @@ const pt: LanguagePack = {
       'qual', 'quais', 'quanto', 'quanta', 'quantos', 'quantas', 'por que', 'porque e que', 'o que e', 'o que sao', 'o que voce', 'o que achas', 'o que sabes', 'voce pode', 'voce poderia', 'voce sabe', 'voce tem', 'podes', 'podias', 'sabes', 'tens', 'consegues', 'voce consegue',
       'diga nos', 'diga me', 'nos diga', 'me diga', 'diz nos', 'diz me', 'me fala', 'nos fala', 'conte nos', 'nos conte', 'explique', 'nos explique', 'me explique', 'nos lembre', 'lembre nos', 'nos ajude', 'ajude nos', 'nos de', 'resuma', 'repita', 'mostre',
     ],
-    asksSetOff: ['o que', 'que', 'quem', 'onde', 'quando', 'como', 'pode', 'poderia', 'sabe', 'tem', 'ha', 'consegue', 'resume', 'um resumo', 'explica', 'repete', 'le', 'leia', 'procura', 'procure', 'diz', 'diga', 'fala', 'fale', 'da', 'de', 'verifica', 'verifique', 'confirma', 'confirme', 'lembra', 'lembre', 'traduza', 'traduz', 'quero saber', 'queria saber', 'gostaria de saber', 'gostava de saber'],
+    asksSetOff: ['o que', 'que', 'quem', 'onde', 'quando', 'como', 'pode', 'poderia', 'sabe', 'tem', 'ha', 'consegue', 'resume', 'um resumo', 'explica', 'repete', 'le', 'leia', 'procura', 'procure', 'diz', 'diga', 'fala', 'fale', 'da', 'de', 'verifica', 'verifique', 'confirma', 'confirme', 'lembra', 'lembre', 'traduza', 'traduz', 'quero saber', 'queria saber', 'gostaria de saber', 'gostava de saber', 'anota', 'anote', 'toma nota', 'tome nota', 'adiciona', 'adicione', 'acrescenta', 'acrescente', 'poe', 'ponha', 'coloca', 'coloque', 'muda', 'mude'],
     announcements: ['uma pergunta', 'tenho uma pergunta', 'uma pergunta rapida', 'tenho uma pergunta rapida', 'outra pergunta', 'tenho outra pergunta', 'uma duvida', 'tenho uma duvida', 'uma coisa', 'voce esta ai', 'estas ai', 'esta me ouvindo', 'voce me ouve', 'ouves me'],
     holds: ['espera', 'espere', 'um momento', 'um segundo', 'um minuto', 'agora nao', 'ainda nao', 'depois'],
     tags: ['nao', 'nao e', 'certo', 'ok', 'sim', 'ne', 'verdade', 'esta bem', 'ta'],
@@ -471,7 +471,7 @@ const it: LanguagePack = {
   }),
   notice: ({ name, owner }, days, o) =>
     `${defaultBotName(name, owner)} è entrato: è un assistente IA. Trascrivo questa riunione${o.names ? ', annotando chi ha detto cosa in base ai nomi mostrati qui,' : ''}${o.chat ? ' e leggo questa chat' : ''} ` +
-    `per rispondere alle domande quando mi chiamate per nome, e poi invio a ${owner} un riassunto da conservare. Non conservo alcuna registrazione della ` +
+    `per rispondere alle domande quando mi chiamate per nome, e poi invio a ${owner} un riassunto da conservare.${o.actionItems ? ` Le attività del riassunto possono finire nella lista delle attività di ${owner}.` : ''} Non conservo alcuna registrazione della ` +
     `riunione, e cancello le mie trascrizioni e i miei riassunti dopo ${days} giorni. Per farmi restare in silenzio, dite "${it.quietPhrase(name)}". Per farmi uscire, dite${o.chat ? ' o scrivete' : ''} "${it.leavePhrase(name)}" oppure rimuovetemi.`,
   timeLimit: minutes => `Ho raggiunto il limite di tempo per una riunione (${minutes} minuti), quindi esco adesso dalla chiamata.`,
   samples: { question: name => `${name}, qual è la tempistica?`, mention: name => `Ho chiesto a ${name} ieri.` },
@@ -492,7 +492,7 @@ const it: LanguagePack = {
       'qual', 'quale', 'quali', 'quanto', 'quanta', 'quanti', 'quante', 'perche', 'cos e', 'cosa ne pensi', 'che ne pensi', 'cosa pensi', 'cosa sai', 'che cosa', 'puoi', 'potresti', 'sai', 'hai', 'riesci',
       'dimmi', 'dicci', 'ci dica', 'mi dica', 'spiegaci', 'spiegami', 'ci spieghi', 'ricordaci', 'ricordami', 'aiutaci', 'dacci', 'dammi', 'facci', 'fammi', 'mostraci', 'leggici', 'ci puoi', 'mi puoi', 'ci potresti',
     ],
-    asksSetOff: ['cosa', 'che', 'chi', 'dove', 'quando', 'come', 'com e', 'quand e', 'puo', 'potrebbe', 'sa', 'ha', 'c e', 'ci sono', 'riassumi', 'riassuma', 'un riassunto', 'spiega', 'spieghi', 'ripeti', 'ripeta', 'leggi', 'legga', 'cerca', 'cerchi', 'controlla', 'controlli', 'conferma', 'confermi', 'ricorda', 'traduci', 'traduca', 'vorrei sapere', 'vorremmo sapere', 'volevo sapere'],
+    asksSetOff: ['cosa', 'che', 'chi', 'dove', 'quando', 'come', 'com e', 'quand e', 'puo', 'potrebbe', 'sa', 'ha', 'c e', 'ci sono', 'riassumi', 'riassuma', 'un riassunto', 'spiega', 'spieghi', 'ripeti', 'ripeta', 'leggi', 'legga', 'cerca', 'cerchi', 'controlla', 'controlli', 'conferma', 'confermi', 'ricorda', 'traduci', 'traduca', 'vorrei sapere', 'vorremmo sapere', 'volevo sapere', 'annota', 'annoti', 'segna', 'segni', 'prendi nota', 'prenda nota', 'aggiungi', 'aggiunga', 'metti', 'metta', 'mettilo', 'segnalo', 'segnati', 'scrivi', 'cambia', 'cambialo'],
     announcements: ['una domanda', 'ho una domanda', 'una domanda veloce', 'ho una domanda veloce', 'un altra domanda', 'ho un altra domanda', 'una cosa', 'un dubbio', 'ci sei', 'mi senti', 'ci senti'],
     holds: ['aspetta', 'aspetti', 'un momento', 'un attimo', 'un secondo', 'non ora', 'non adesso', 'non ancora', 'dopo'],
     tags: ['no', 'vero', 'giusto', 'ok', 'si', 'va bene', 'certo'],

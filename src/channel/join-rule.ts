@@ -5,7 +5,7 @@
 import { type Names, identity } from '../identity.ts'
 
 /** The chats as the rules quote them: "1" or "2". */
-function quoted(chats: string[]): string {
+export function quoted(chats: readonly string[]): string {
   return chats.map(chat => `"${chat}"`).join(' or ')
 }
 

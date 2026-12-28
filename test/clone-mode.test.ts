@@ -112,6 +112,7 @@ test("a clone's npm run check says what it said: .env, npm run, docs/ and the pr
     '  Speaker names: off, so everyone but Alex is "Speaker" (SPEAKER_NAMES: docs/speaker-names.md)',
     '  Questions in the meeting chat: not read (CHAT_QUESTIONS)',
     '  Raised hand: never (RAISE_HAND)',
+    '  Action items: only in the minutes (ACTION_ITEMS)',
     '  Details of an answer: posted in the meeting chat when they are better read than heard (CHAT_DETAILS)',
     '  Jokes: answered in a few words, unless a meeting\'s brief says "Humour: off" (HUMOUR)',
     '  Voice: as it is set in your ElevenLabs account (VOICE_SPEED, VOICE_STABILITY)',
@@ -232,7 +233,7 @@ test("package.json's scripts are 0.2.0's, with no compiled code kept in /tmp (TS
   const test020 =
     'TSX_DISABLE_CACHE=1 AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
     'PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ' +
-    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= CHAT_DETAILS= RAISE_HAND= HUMOUR= VOICE_MODEL= VOICE_EXPRESSIONS= VOICE_SPEED= VOICE_STABILITY= MEETING_LANGUAGE= SLIDES_PLATFORMS= SLIDES_FOLLOW_UP_SECONDS= SESSION_ANSWER_SECONDS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
+    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= CHAT_DETAILS= RAISE_HAND= ACTION_ITEMS= HUMOUR= VOICE_MODEL= VOICE_EXPRESSIONS= VOICE_SPEED= VOICE_STABILITY= MEETING_LANGUAGE= SLIDES_PLATFORMS= SLIDES_FOLLOW_UP_SECONDS= SESSION_ANSWER_SECONDS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
   assert.deepEqual(scripts, {
     start: 'TSX_DISABLE_CACHE=1 tsx src/server.ts',
     join: 'TSX_DISABLE_CACHE=1 tsx src/cli/join.ts',

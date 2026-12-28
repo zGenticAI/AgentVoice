@@ -50,6 +50,9 @@ function sentencesOf(text: string): Sentence[] {
   return out
 }
 
+/** "Assistant", folded, in the languages of src/languages.ts. */
+const ASSISTANT = /^(?:asistente|assistante?|assistente?)$/
+
 /** The attention rules of one language for one assistant's names. */
 export interface LocalRules {
   attention(text: string): Attention
@@ -115,6 +118,8 @@ export function makeLocalRules(words: AddressWords, sets: Names, englishCounts: 
     const first = past(said, 0, fillers, phrases.please)
     if (at(said, first, ...lists)) return true
     const comma = said.findIndex(t => t.comma)
+    // "Alex, el asistente de Sam, toma nota de la reunión." introduces it: "takes notes" is spelled as "take note" there.
+    if (setOff && said.slice(0, comma + 1).some(t => ASSISTANT.test(t.text))) return false
     return comma >= 0 && comma + 1 < said.length && at(said, past(said, comma + 1, fillers, calls, phrases.please), ...lists) > 0
   }
 

@@ -1,13 +1,14 @@
 // The owner's profile: standing prose about the owner and their work, in a markdown file of its own (PROFILE_FILE,
 // profile.md in this folder unless set; gitignored, with profile.example.md to copy). The short values that go into
 // sentences (the names, the company) are in .env instead (src/identity.ts). Markdown, because the readers are
-// language models and the writer need not be a programmer. Five sections, each optional:
+// language models and the writer need not be a programmer. Six sections, each optional:
 //
 // - "## About": one to three sentences of standing context. The spoken answers' rules start with it (src/brain/brain.ts).
 // - "## Hand to the session": which questions the assistant hands to the owner's coding session.
 // - "## Knowledge sources": where the meeting-assistant agent looks, what each source is for, and any rule per source.
 // - "## Never share": standing disclosure rules for the session and the agent, on top of their own.
 // - "## Never open": more paths the agent must not read, on top of its own.
+// - "## Backlog": where the session registers a meeting's action items (ACTION_ITEMS), and any rule for it.
 //
 // A missing profile.md, or a missing section, means the generic default (see the uses). A file PROFILE_FILE names that
 // isn't there, or a profile that is there but can't be read, is a problem: the service and the channel refuse to
@@ -28,6 +29,7 @@ export const PROFILE_SECTIONS = {
   sources: 'Knowledge sources',
   neverShare: 'Never share',
   neverOpen: 'Never open',
+  backlog: 'Backlog',
 } as const
 
 export type ProfileSection = keyof typeof PROFILE_SECTIONS
@@ -54,7 +56,7 @@ export const DEFAULT_HAND_OFF = 'current work, repos, documents, decisions, plan
 /** The most the About section should hold, in characters: it goes into every spoken answer's prompt. */
 export const MAX_ABOUT_CHARS = 600
 
-const EMPTY: Record<ProfileSection, string> = { about: '', handOff: '', sources: '', neverShare: '', neverOpen: '' }
+const EMPTY: Record<ProfileSection, string> = { about: '', handOff: '', sources: '', neverShare: '', neverOpen: '', backlog: '' }
 
 /** A heading as compared: spaces collapsed, lower case, a closing colon dropped. */
 const headingKey = (heading: string) => heading.replace(/\s+/g, ' ').replace(/:$/, '').trim().toLowerCase()
@@ -66,7 +68,7 @@ export function parseProfile(text: string, file: string): OwnerProfile {
   const warnings: string[] = []
   const name = path.basename(file)
   let current: ProfileSection | null = null
-  const kept: Record<ProfileSection, string[]> = { about: [], handOff: [], sources: [], neverShare: [], neverOpen: [] }
+  const kept: Record<ProfileSection, string[]> = { about: [], handOff: [], sources: [], neverShare: [], neverOpen: [], backlog: [] }
   for (const line of text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').split('\n')) {
     const heading = /^##(?!#)\s*(.*?)\s*#*\s*$/.exec(line)
     if (heading) {

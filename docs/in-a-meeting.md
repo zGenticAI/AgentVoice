@@ -64,6 +64,15 @@ This has not been tried in a real meeting yet.
 
 Removing Alex from the meeting (from the participant list, or from the waiting room) counts the same as "Alex, please leave": once Recall says the host removed the bot, the transcript and any minutes of the meeting are deleted and no minutes are written. See "How it ended" under [Minutes](minutes-and-data.md#minutes).
 
+## What Alex thinks
+
+"Alex, what do you think?", "Alex, which option would you go with?" or "Let's hear Alex's thoughts on the launch plan": when it is about your work, the question goes to your coding session, which knows the work behind it. Alex says "let me check" and then gives a view and the main reason, with more in the chat if there is more. About anything else, such as what was just said, Alex answers by itself.
+
+- **It is Alex's view, not yours.** It says "I'd go with May", never "Sam thinks", and it decides and promises nothing.
+- **What it rests on:** when the session starts the meeting-assistant, it tells it where the work stands, which choices are open, and which way it would go and why. The assistant also reads your [knowledge sources](make-it-yours.md) (in Codex, only if you [turn its shell on](codex.md#the-meeting-assistants-tools)). So for a better view, talk the topic through with your session before you send Alex in, or put your position in the brief.
+- **What it won't do:** give a view on a person, or one whose real reason may not be shared. To have it give none in a meeting, write that in the brief ("Give no opinions in this meeting"), or in your profile's `## Never share` for every meeting.
+- **When the session has no answer in time,** Alex says so, as for any question ([While your session looks something up](#while-your-session-looks-something-up)).
+
 ## Details in the chat
 
 Alex says a short answer, and posts what is better read than heard in the meeting chat: exact figures, dates, a link, a list. It also does when someone asks ("Alex, can you put that in the chat?"). Most answers need no post.

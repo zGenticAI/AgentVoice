@@ -5,7 +5,7 @@
      private paths. These notes are comments, left out when it is read, so
      they can stay.
 
-     Only the five "## " sections below are read; any other "## " heading is ignored, with a warning (npm run check
+     Only the six "## " sections below are read; any other "## " heading is ignored, with a warning (npm run check
      lists the sections it found). Leave a section out, or empty, for its generic default. Short values that go into
      sentences (your name, your full name, your company) are in .env: OWNER_NAME, OWNER_FULL_NAME, COMPANY_NAME. -->
 
@@ -50,3 +50,11 @@ current work, repos, documents, decisions, plans, design detail, the product roa
      and OpenCode don't read that file: see "The floor" in docs/codex.md and docs/opencode.md for what holds there. -->
 - `~/work/acme-docs/hr/`
 - `~/work/acme-ops/secrets/`
+
+## Backlog
+
+<!-- Where your coding session registers a meeting's action items, with ACTION_ITEMS on in .env
+     (docs/minutes-and-data.md: "Action items"), and any rule of yours for it. It needs a tool that reaches it: the gh
+     command, or a connector (MCP server) for Linear, Jira and the like. Without it: the backlog the session already uses
+     for your project, else it asks you. -->
+GitHub issues in `acme/scheduler`, a private repository, with the label `from-meeting`. Only items for Sam.
