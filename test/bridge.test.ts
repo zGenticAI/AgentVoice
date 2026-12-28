@@ -661,7 +661,8 @@ test("post_chat carries the meeting's key to the voice service, and its answer b
 
 /** A bridge served for one test, closed after it whether it passes or fails (an open server would keep the file running). */
 function served(t: { after: (fn: () => unknown) => void }, handlers: Partial<ConstructorParameters<typeof SessionBridge>[0]> = {}) {
-  const { wss, port } = serve(new SessionBridge({ ...quiet(), ...handlers }))
+  const bridge = new SessionBridge({ ...quiet(), ...handlers })
+  const { wss, port } = serve(bridge)
   t.after(() => {
     for (const ws of wss.clients) ws.terminate()
     wss.close()
@@ -671,7 +672,7 @@ function served(t: { after: (fn: () => unknown) => void }, handlers: Partial<Con
     t.after(() => l.ws.terminate())
     return l
   }
-  return { port, linked }
+  return { bridge, port, linked }
 }
 
 test('every link hears first what the voice service can do', async t => {
@@ -683,7 +684,7 @@ test('every link hears first what the voice service can do', async t => {
     setTimeout(() => resolve('nothing within 2 s'), 2000).unref()
   })
   assert.deepEqual(await first, { type: 'service', features: [...SERVICE_FEATURES] })
-  assert.deepEqual([...SERVICE_FEATURES], ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts'])
+  assert.deepEqual([...SERVICE_FEATURES], ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts', 'share_view'])
 })
 
 test('a set_brief the voice service cannot save is acknowledged with why, and nothing is left to crash it', async t => {
@@ -1204,4 +1205,55 @@ test('a session that links during a meeting and takes its questions is not asked
   bridge.notify({ type: 'meeting_ended', meeting: 'k2', transcript_file: '/t.md', questions: [], minutes_file: '' })
   await settle(400)
   assert.deepEqual(warned, [])
+})
+
+test('the talk of a meeting goes only to a session whose meeting-assistant is taking the questions, and share_view moves no questions', async t => {
+  const shared: unknown[] = []
+  const { bridge, linked } = served(t, {
+    shareView: (view, meeting) => {
+      shared.push([view, meeting])
+      if (view.about === 'broken') throw new Error('no such luck')
+      return { ok: view.about === 'the launch', note: 'a note' }
+    },
+  })
+  const y = await linked()
+  const x = await linked()
+  assert.equal(bridge.talk('m', 1, 'Speaker: hello'), false, 'nobody has claimed the questions')
+  y.send({ type: 'claim' })
+  await settle()
+  assert.equal(bridge.talk('m', 1, 'Speaker: hello'), false, 'no assistant is waiting: each piece would start a turn of the session')
+  y.send({ type: 'claim', hold_until: Date.now() + 5000 })
+  await settle()
+  assert.equal(bridge.talk('m', 1, 'Speaker: hello', { about: 'x', outcome: 'said' }), true)
+  x.send({ type: 'share_view', request_id: 's1', about: 'the launch', spoken: 'June is safer.', detail: ' ', heard: 1, meeting: 'm' })
+  x.send({ type: 'share_view', request_id: 's2', about: 'other', spoken: 'x', detail: 'More.' })
+  x.send({ type: 'share_view', request_id: 's3', about: 'broken', spoken: 'x' })
+  await settle()
+  assert.deepEqual(y.got.filter(m => m.type === 'talk'), [{ type: 'talk', meeting: 'm', n: 1, text: 'Speaker: hello', view: { about: 'x', outcome: 'said' } }])
+  assert.deepEqual(x.got.filter(m => m.type === 'talk'), [])
+  assert.deepEqual(shared.slice(0, 2), [
+    [{ about: 'the launch', spoken: 'June is safer.', heard: 1 }, 'm'],
+    [{ about: 'other', spoken: 'x', detail: 'More.', heard: 0 }, undefined],
+  ])
+  assert.deepEqual(
+    x.got.filter(m => m.type === 'ack').map(({ request_id, ok, note }) => [request_id, ok, note]),
+    [['s1', true, 'a note'], ['s2', false, 'a note'], ['s3', false, 'no such luck']],
+  )
+  void bridge.ask(question, 100)
+  await settle()
+  assert.deepEqual([y.questions().length, x.questions().length], [1, 0])
+
+  // Two sessions, each with an assistant for a meeting of its own: each gets its own meeting's talk, whoever claimed last.
+  y.send({ type: 'claim', hold_until: Date.now() + 5000, meetings: ['m'] })
+  x.send({ type: 'claim', hold_until: Date.now() + 5000, meetings: ['m2'] })
+  await settle()
+  assert.deepEqual(['m', 'm2', 'm3'].map(meeting => bridge.talk(meeting, 2, `Speaker: in ${meeting}`)), [true, true, false])
+  await settle()
+  const texts = (link: typeof x) => link.got.filter(m => m.type === 'talk' && m.n === 2).map(m => m.text)
+  assert.deepEqual([texts(y), texts(x)], [['Speaker: in m'], ['Speaker: in m2']])
+  // The end of a meeting goes to the session the questions go to; one that had its talk lets that go.
+  bridge.notify({ type: 'meeting_ended', meeting: 'm', transcript_file: '', questions: [] } as never)
+  await settle()
+  assert.deepEqual(y.got.filter(m => m.type === 'talk_over').map(m => m.meeting), ['m'])
+  assert.deepEqual(x.got.filter(m => m.type === 'talk_over'), [])
 })

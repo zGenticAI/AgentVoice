@@ -57,6 +57,9 @@ class FakeSession implements ServiceSession {
   async postChat() {
     return true
   }
+  shareView() {
+    return { ok: true }
+  }
   whyNotAnswered() {
     return { ok: true, lines: [] }
   }

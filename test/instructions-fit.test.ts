@@ -33,7 +33,7 @@ async function said(t: TestContext, env: Record<string, string>) {
 }
 
 const LONGER_NAMES = { AGENT_NAME: 'Cassandra', OWNER_NAME: 'Christopher' }
-const EVERYTHING = { ZOOM_JOIN_TELEGRAM_CHATS: '1234567890,9876543210', ACTION_ITEMS: 'auto' }
+const EVERYTHING = { ZOOM_JOIN_TELEGRAM_CHATS: '1234567890,9876543210', ACTION_ITEMS: 'auto', SHARE_VIEWS: 'aloud' }
 
 test('the instructions and every tool description fit in what Claude Code shows, whatever is turned on', { timeout: 90_000 }, async t => {
   const settings: Record<string, string>[] = [{}, EVERYTHING, { ...EVERYTHING, ...LONGER_NAMES }]

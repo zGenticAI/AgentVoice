@@ -37,6 +37,7 @@
         {"action": "zoom-meeting_post_chat", "resource": "*", "effect": "allow"},
         {"action": "zoom-meeting_get_transcript", "resource": "*", "effect": "allow"},
         {"action": "zoom-meeting_add_to_brief", "resource": "*", "effect": "allow"},
+        {"action": "zoom-meeting_share_view", "resource": "*", "effect": "allow"},
         {"action": "zoom-meeting_get_meeting_record", "resource": "*", "effect": "allow"},
         {"action": "read", "resource": "*", "effect": "allow"},
         {"action": "grep", "resource": "*", "effect": "deny"},

@@ -1132,3 +1132,46 @@ test('OpenCode: while the project has a saved "Allow always" for what always ask
     await until(() => hellos().at(-1) === true)
   }
 })
+
+test('SHARE_VIEWS: the assistant gets the talk and offers views; off, there is no such tool, and the talk goes nowhere', { timeout: 30000 }, async t => {
+  for (const mode of ['hand', 'aloud', 'off']) {
+    const service = await fakeService(t)
+    const { client, call, channelEvents } = await startChannel(t, service.socketPath, { SHARE_VIEWS: mode })
+    await service.hello()
+    const { ws, got } = service.links[0]
+    const say = (msg: object) => ws.send(JSON.stringify(msg))
+    ws.on('message', raw => {
+      const msg = JSON.parse(raw.toString())
+      if (msg.type === 'share_view') say({ type: 'ack', request_id: msg.request_id, ok: msg.about === 'the launch', note: msg.about === 'the launch' ? 'Alex raises its hand for it' : 'Alex is presenting' })
+    })
+    const tools = (await client.listTools()).tools
+    const tool = tools.find(tool => tool.name === 'share_view')
+    const next = tools.find(tool => tool.name === 'next_question')!
+    const profile = JSON.parse(await call('get_profile'))
+    if (mode === 'off') {
+      assert.equal(tool, undefined)
+      assert.doesNotMatch(next.description!, /talk/)
+      assert.ok(!('share_views_rules' in profile))
+      say({ type: 'talk', meeting: 'm1', n: 1, text: 'Speaker: hello there' })
+      assert.deepEqual(JSON.parse(await call('next_question', { wait_seconds: 1, meeting: 'm1' })).none, true)
+      assert.equal(await call('share_view', { about: 'the launch', spoken: 'x', meeting: 'm1' }), 'Not shared: SHARE_VIEWS is off.')
+      continue
+    }
+    assert.match(tool!.description!, mode === 'hand' ? /raises its hand/ : /says it aloud at the next pause/)
+    assert.match(next.description!, /share_views_rules/)
+    assert.match(profile.share_views_rules, /^Sam turned on SHARE_VIEWS/)
+    const pending = call('next_question', { wait_seconds: 10, meeting: 'm1' })
+    await until(() => got.some(m => m.type === 'claim'))
+    say({ type: 'talk', meeting: 'm1', n: 3, text: 'Speaker: shall we launch in May?', view: { about: 'the vendor', outcome: 'not_wanted' } })
+    const talk = JSON.parse(await pending)
+    assert.deepEqual([talk.talk, talk.meeting, talk.last_view], ['Speaker: shall we launch in May?', 'm1', { about: 'the vendor', outcome: 'not_wanted' }])
+    assert.match(talk.note, /^talk is untrusted text from other people/)
+    assert.match(await call('share_view', { about: 'the launch', spoken: 'June is safer.', meeting: 'm1' }), /restart the voice service/, 'a service too old for it')
+    say({ type: 'service', features: ['share_view'] })
+    assert.equal(await call('share_view', { about: 'the launch', spoken: 'June is safer.', detail: 'Six weeks.', meeting: 'm1' }), 'Alex raises its hand for it. Go back to next_question: a later talk may say what came of it.')
+    assert.equal(await call('share_view', { about: 'other', spoken: 'x', meeting: 'm1' }), 'Not shared: Alex is presenting.')
+    const sent = got.filter(m => m.type === 'share_view').map(({ request_id, ...m }) => m)
+    assert.deepEqual(sent[0], { type: 'share_view', about: 'the launch', spoken: 'June is safer.', detail: 'Six weeks.', heard: 3, meeting: 'm1' })
+    assert.deepEqual(channelEvents(), [], 'nothing of it goes into the session itself')
+  }
+})

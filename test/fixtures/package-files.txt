@@ -48,6 +48,7 @@ src/brain/humour.ts
 src/brain/mode.ts
 src/brain/spoken.ts
 src/brain/text.ts
+src/brain/views.ts
 src/bridge.ts
 src/brief.ts
 src/channel/action-items.ts
@@ -58,6 +59,7 @@ src/channel/push-opencode.ts
 src/channel/questions.ts
 src/channel/record-tool.ts
 src/channel/server.ts
+src/channel/share-views.ts
 src/channel/sink.ts
 src/chat.ts
 src/cli/agentvoice.ts
@@ -97,6 +99,7 @@ src/pages.ts
 src/pipeline/deepgram.ts
 src/pipeline/hand.ts
 src/pipeline/line-cache.ts
+src/pipeline/listen.ts
 src/pipeline/playback.ts
 src/pipeline/session.ts
 src/pipeline/timing.ts

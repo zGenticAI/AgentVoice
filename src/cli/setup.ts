@@ -142,7 +142,7 @@ async function setup(args: SetupArgs): Promise<void> {
     console.log(
       [
         `Done. The zoom-meeting channel is registered for ${folder} only, with the floor and the meeting-assistant agent.`,
-        'Allowed for the meeting-assistant in .claude/settings.local.json: its seven channel tools. Allow your knowledge',
+        'Allowed for the meeting-assistant in .claude/settings.local.json: its eight channel tools. Allow your knowledge',
         `sources there too (see ${WORDS.doc('claude-code')}).`,
         'Before a meeting, start Claude Code in this folder with the channel loaded:',
         `  cd ${shellArg(folder)} && claude --dangerously-load-development-channels server:zoom-meeting`,

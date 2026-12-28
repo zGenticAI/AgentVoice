@@ -108,13 +108,13 @@ test("the owner's session is asked before joining, setting the brief and steerin
   for (const [action, resource] of [['edit', 'README.md'], ['webfetch', 'https://example.com/'], ['external_directory', '/av-test-home/sam/work/*']]) {
     assert.equal(evaluate(action, resource, rules), 'ask', action)
   }
-  for (const tool of ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'get_meeting_record', 'slides_status', 'why_not_answered']) {
+  for (const tool of ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'share_view', 'get_meeting_record', 'slides_status', 'why_not_answered']) {
     assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'allow', tool)
   }
   assert.equal(evaluate('read', 'docs/setup.md', rules), 'allow')
 })
 
-const SEVEN = ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'get_meeting_record']
+const EIGHT = ['next_question', 'get_profile', 'reply', 'post_chat', 'get_transcript', 'add_to_brief', 'share_view', 'get_meeting_record']
 
 test("OpenCode's built-in General subagent may use none of the channel's tools, whatever is saved as always allowed", () => {
   // General has every tool the session has (packages/core/src/plugin/agent.ts at 2.3.2 denies it only question and
@@ -124,7 +124,7 @@ test("OpenCode's built-in General subagent may use none of the channel's tools, 
   const GENERAL: Rule[] = CONFIG.agents.general.permissions
   const builtIn: Rule[] = [{ action: 'question', resource: '*', effect: 'deny' }, { action: 'subagent', resource: '*', effect: 'deny' }]
   const rules = [...BASE, ...GLOBAL, ...builtIn, ...GENERAL]
-  for (const tool of [...SEVEN, 'join_meeting', 'set_brief', 'slides_status', 'slides_control', 'why_not_answered']) {
+  for (const tool of [...EIGHT, 'join_meeting', 'set_brief', 'slides_status', 'slides_control', 'why_not_answered']) {
     assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'deny', tool)
   }
   // Its other tools are as the session's.
@@ -133,10 +133,10 @@ test("OpenCode's built-in General subagent may use none of the channel's tools, 
   assert.deepEqual(Object.keys(CONFIG.agents.general), ['permissions'], 'nothing else of it is changed')
 })
 
-test('the meeting-assistant may use its seven tools and read, and nothing else', () => {
+test('the meeting-assistant may use its eight tools and read, and nothing else', () => {
   const rules = [...BASE, ...GLOBAL, ...AGENT_RULES]
   assert.deepEqual(AGENT_RULES[0], { action: '*', resource: '*', effect: 'deny' }, 'everything is denied first')
-  for (const tool of SEVEN) assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'allow', tool)
+  for (const tool of EIGHT) assert.equal(evaluate(`zoom-meeting_${tool}`, '*', rules), 'allow', tool)
   assert.equal(evaluate('read', 'docs/setup.md', rules), 'allow')
   // Not the data folder, other meetings' briefs, or an AgentVoice folder a --source folder may hold.
   for (const file of ['data/agent-voice.log', 'briefs/acme.md', '/av-test-home/sam/.agentvoice/briefs/acme.md']) assert.equal(evaluate('read', file, rules), 'deny', file)

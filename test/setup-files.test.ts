@@ -30,7 +30,7 @@ const AV = '/av-test-home/sam/.agentvoice'
 const DATA = `${AV}/data`
 
 // --- Claude Code ---------------------------------------------------------------------------------------------------
-test("Claude Code: the floor and the meeting-assistant are the package's, byte for byte; settings.local.json gains the seven tools", () => {
+test("Claude Code: the floor and the meeting-assistant are the package's, byte for byte; settings.local.json gains the eight tools", () => {
   const files = byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA }))
   assert.deepEqual(Object.keys(files), [CLAUDE_SETTINGS, CLAUDE_AGENT, CLAUDE_LOCAL])
   assert.equal(files[CLAUDE_SETTINGS].content, read('.claude/settings.json'))
@@ -45,12 +45,13 @@ test("Claude Code: the floor and the meeting-assistant are the package's, byte f
         'mcp__zoom-meeting__reply',
         'mcp__zoom-meeting__post_chat',
         'mcp__zoom-meeting__add_to_brief',
+        'mcp__zoom-meeting__share_view',
         'mcp__zoom-meeting__get_transcript',
         'mcp__zoom-meeting__get_meeting_record',
       ],
     },
   })
-  // The seven are the meeting-assistant's own tools, as its frontmatter lists them.
+  // The eight are the meeting-assistant's own tools, as its frontmatter lists them.
   const tools = /^tools: (.*)$/m.exec(read('.claude/agents/meeting-assistant.md'))?.[1].split(/,\s*/) ?? []
   assert.deepEqual(CLAUDE_CHANNEL_TOOLS.filter(tool => !tools.includes(tool)), [])
   assert.deepEqual(tools.filter(tool => tool.startsWith('mcp__')).sort(), [...CLAUDE_CHANNEL_TOOLS].sort())
@@ -69,7 +70,7 @@ test("Claude Code: settings.local.json is yours: what is there stays, only what 
   assert.deepEqual(merged.permissions.additionalDirectories, ['/av-test-home/sam/work'])
   assert.deepEqual(merged.permissions.allow.slice(0, 3), yours.permissions.allow, 'yours first, as they were')
   assert.equal(merged.permissions.allow.filter((rule: string) => rule === 'mcp__zoom-meeting__reply').length, 1, 'no rule twice')
-  assert.equal(merged.permissions.allow.length, 3 + 6)
+  assert.equal(merged.permissions.allow.length, 3 + 7)
   const text = byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA, local: JSON.stringify(yours) }))[CLAUDE_LOCAL].content
   assert.equal(byRel(renderClaudeCode({ packageDir: ROOT, dataDir: DATA, local: text }))[CLAUDE_LOCAL].content, text, 'a second run changes nothing')
   // The reads an earlier version allowed are taken out again: the records come through the channel.

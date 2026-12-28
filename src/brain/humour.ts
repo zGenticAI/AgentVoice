@@ -41,17 +41,21 @@ const ON = new RegExp(
   '^(?:you (?:can|may)|feel free to|its (?:ok|okay|fine) to|go ahead and) (?:joke|be funny|(?:make|crack|tell) jokes)(?: around)?' + END + `|^(?:jokes are|humou?r is) (?:ok|okay|fine|allowed|back on|welcome)${END}`,
 )
 
+/**
+ * What a line asks of the assistant: its words without the name, which opens it (after polite words) or ends it. Null when the
+ * name is not in it, or is anywhere else. polite: takes the polite words off.
+ */
+export function saidToIt(names: ReadonlySet<string>, line: string, apostrophe: '' | ' ', polite: (words: string) => string): string | null {
+  const words = [...fold(line).replace(/['’]/g, apostrophe).matchAll(/[\p{L}\p{N}]+/gu)].map(m => m[0])
+  const at = words.findIndex(w => names.has(w))
+  if (at < 0) return null
+  if (at === words.length - 1) return polite(words.slice(0, at).join(' '))
+  return polite(`${words.slice(0, at).join(' ')} `.trimStart()) === '' ? polite(words.slice(at + 1).join(' ')) : null
+}
+
 /** Reads a line as "Alex, no jokes" ('off') or "Alex, you can joke again" ('on'), said to it by name and as all of the line. Else null. */
 export function makeJokesRequest(agent: AgentName, pack: LanguagePack | null = PACK): (line: string) => 'off' | 'on' | null {
   const names = new Set([agent.name, ...agent.variants].map(fold))
-  /** The line without the name, which opens it (after polite words) or ends it. */
-  const request = (line: string, apostrophe: '' | ' ', polite: (words: string) => string): string | null => {
-    const words = [...fold(line).replace(/['’]/g, apostrophe).matchAll(/[\p{L}\p{N}]+/gu)].map(m => m[0])
-    const at = words.findIndex(w => names.has(w))
-    if (at < 0) return null
-    if (at === words.length - 1) return polite(words.slice(0, at).join(' '))
-    return polite(`${words.slice(0, at).join(' ')} `.trimStart()) === '' ? polite(words.slice(at + 1).join(' ')) : null
-  }
   // What it leaves out can also open a phrase ("du darfst wieder scherzen"), so the pack's phrases go through it too.
   const local = (words: string): string => {
     const { please, tails, calls } = pack!.words
@@ -70,10 +74,10 @@ export function makeJokesRequest(agent: AgentName, pack: LanguagePack | null = P
   const [off, on] = pack ? [pack.words.noJokes, pack.words.jokesAgain].map(phrases => new Set(phrases.map(local))) : []
   return line => {
     if (line.length > 160) return null
-    const said = request(line, '', words => words.replace(POLITE, '').trimEnd())
+    const said = saidToIt(names, line, '', words => words.replace(POLITE, '').trimEnd())
     if (said && OFF.test(said)) return 'off'
     if (said && ON.test(said)) return 'on'
-    const inPack = pack && request(line, ' ', local)
+    const inPack = pack && saidToIt(names, line, ' ', local)
     if (!inPack) return null
     return off!.has(inPack) ? 'off' : on!.has(inPack) ? 'on' : null
   }

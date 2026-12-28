@@ -25,9 +25,10 @@ export const CLOSED_WINDOW_SHOWN_MS = 60_000
  * Alex said in two goes. filler: only "um" or "uh". cancel: "Alex, never mind".
  * hand: "Go ahead, Alex" or "Not now, Alex", while its hand is raised (src/pipeline/hand.ts).
  * jokes: "Alex, no jokes".
+ * views: "Alex, only speak when asked", where it may offer views (src/pipeline/listen.ts).
  * mode: "Alex, stay quiet", "Alex, answer in the chat" or "Alex, you can talk again". page_away: heard while the bot page was reconnecting. slides: a slide command, in a meeting with slides to present.
  */
-export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides' | 'mode' | 'hand' | 'jokes'
+export type Reading = Attention | 'reply' | 'after_call' | 'follow_on' | 'filler' | 'cancel' | 'page_away' | 'slides' | 'mode' | 'hand' | 'jokes' | 'views'
 
 /** What Alex did with a line. Those taken change as the answer goes on (waiting, answering, handed, then the end). */
 export type Outcome =
@@ -58,6 +59,8 @@ export type Outcome =
   | 'greeted'
   | 'light'
   | 'no_jokes'
+  | 'no_views'
+  | 'gave_view'
 
 /** A window Alex had opened (see Reading) that closed before a line it would have taken: which, and how long before (ms). */
 export interface ClosedWindow {
@@ -114,6 +117,7 @@ const READINGS: Record<Reading, (v: Verdict) => string> = {
   cancel: () => `Told never mind, or to stop.`,
   mode: () => `Read as how the meeting wants ${NAME}'s answers from then on ("${NAME}, stay quiet", "${NAME}, answer in the chat", "${NAME}, you can talk again").`,
   jokes: () => `Read as asking ${NAME} for no jokes ("${NAME}, no jokes").`,
+  views: () => `Read as asking ${NAME} to speak only when asked ("${NAME}, only speak when we ask").`,
   hand: () => `Read as the answer to ${NAME}'s raised hand ("Go ahead, ${NAME}", "Not now, ${NAME}").`,
   page_away: () => `Heard while ${NAME}'s bot page was reconnecting: kept in the transcript, but not answered, since ${NAME} could not have said the answer.`,
   slides: v =>
@@ -129,6 +133,8 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
   greeted: () => `${NAME} said hello or goodbye back, and nothing more.`,
   light: () => `${NAME} took it as a joke, and said a light line back (HUMOUR, or "Humour: off" in the brief, turns that off).`,
   no_jokes: () => `${NAME} makes no jokes in this meeting from then on, until someone says "${NAME}, you can joke again".`,
+  no_views: () => `${NAME} offers no views of its own in this meeting from then on, until someone says "${NAME}, you can share your views again".`,
+  gave_view: () => `${NAME} gave the view its hand was up for, which ${OWNER}'s session had it offer (SHARE_VIEWS).`,
   lowered_hand: () => `${NAME} lowered its hand and said nothing.`,
   stopped: v => `${NAME} stopped what it was doing and said nothing.${v.duringConsent ? ' The consent line went on: it is always said in full.' : ''}`,
   waiting: () => `${NAME} answers once the consent line is over.`,

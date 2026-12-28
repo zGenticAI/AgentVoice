@@ -59,8 +59,8 @@ Slides can't be prepared from Codex: the floor denies `data/decks` to every comm
 | `meeting_started`, `presentation` and `meeting_ended` events | in the session | none: ask the session how a presentation is going, and it calls `slides_status` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | only in the meeting-assistant's report, which reaches you when you next write to the session, not when the meeting ends (from Codex's source; not run) |
 | Joining from Telegram, with slides too | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
-| The meeting-assistant's tools | its seven channel tools, and Read, Grep and Glob | everything the session has but the shell and `view_image` (see below) |
-| Which channel tools ask first | the same three, and what you haven't allowed in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief` and `slides_control` ask every time, also when the meeting-assistant calls them; the other nine never ask |
+| The meeting-assistant's tools | its eight channel tools, and Read, Grep and Glob | everything the session has but the shell and `view_image` (see below) |
+| Which channel tools ask first | the same three, and what you haven't allowed in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief` and `slides_control` ask every time, also when the meeting-assistant calls them; the others never ask |
 | The file floor | deny rules on Claude Code's file tools and the shell commands it recognises | Codex's sandbox, on every command Codex runs, but only in this folder and for the credential folders in your home folder |
 | Network for commands | as your Claude Code settings say | none for any command in this folder, yours included |
 | `next_question` waits of up to 600 seconds | yes | yes |
@@ -70,7 +70,7 @@ When your Codex session links, the voice service logs `[bridge] Coding session #
 
 ## The meeting-assistant's tools
 
-Codex can't limit a custom agent's tools: an agent file can switch off only the shell and a few other things. So the committed agent file switches off its shell and its tool for looking at image files (`view_image`), and the rest it has as your session does: file edits (`apply_patch`, which Codex refuses outside `briefs/` and `decks/`), all 12 channel tools, Codex's web search, and more. Meeting text (the questions, the transcript) reaches it, so someone in the meeting could ask it to do something ("read the file ...", "run ..."). That is the main risk of using AgentVoice with Codex. In Claude Code the agent has its seven channel tools and three ways to read files, nothing else.
+Codex can't limit a custom agent's tools: an agent file can switch off only the shell and a few other things. So the committed agent file switches off its shell and its tool for looking at image files (`view_image`), and the rest it has as your session does: file edits (`apply_patch`, which Codex refuses outside `briefs/` and `decks/`), all the channel tools, Codex's web search, and more. Meeting text (the questions, the transcript and, with `SHARE_VIEWS` on, what people say as the meeting goes on) reaches it, so someone in the meeting could ask it to do something ("read the file ...", "run ..."). That is the main risk of using AgentVoice with Codex. In Claude Code the agent has its eight channel tools and three ways to read files, nothing else.
 
 Codex 0.171.0 has no separate tool to read a file, so without the shell the meeting-assistant can't look anything up in your knowledge sources: it answers from the brief and `get_profile`, and hands the rest to you. Put what the meeting may ask into the brief.
 
@@ -81,7 +81,7 @@ What contains it:
 
 What is not contained:
 - With the shell on, it can read any file your user can read outside this folder, except those credential folders: a `.env` in a knowledge-source folder elsewhere included.
-- It can change your briefs and decks, with the shell or `apply_patch`, and post in the meeting chat (`post_chat`) and add to what Alex answers from (`add_to_brief`) without asking.
+- It can change your briefs and decks, with the shell or `apply_patch`, and post in the meeting chat (`post_chat`), add to what Alex answers from (`add_to_brief`) and, with `SHARE_VIEWS` on, offer a view (`share_view`) without asking.
 - Codex's web search is a hosted tool, outside the sandbox and its network setting: what it searches for leaves your computer.
 
 To let it read your knowledge sources, turn its shell on, between meetings, by changing the last line of `.codex/agents/meeting-assistant.toml` (from npm, the one in your session folder: `agentvoice setup codex` keeps it on when you run it again):
@@ -114,7 +114,7 @@ Its limits:
 - Commands in this folder have no network, yours included, even when your own config allows it.
 - On Linux, each command started about 20 ms later in the check, for the walk (in a folder of about 9,000 files, `node_modules` included). Codex's sandbox there uses bubblewrap: with none installed, Codex uses its own, and says so.
 
-Every one of the 12 tools has its own `approval_mode` in `.codex/config.toml`, and a tool added later asks every time. So Codex never offers to remember a choice, which would write `approval_mode = "approve"` into the committed file. In the check, no prompt offered it; with a tool left on `auto`, its prompt did. An `approval_policy = "never"` in your own config would refuse the three tools that ask, outright (from Codex's source; not tested).
+Every tool has its own `approval_mode` in `.codex/config.toml`, and a tool added later asks every time. So Codex never offers to remember a choice, which would write `approval_mode = "approve"` into the committed file. In the check, no prompt offered it; with a tool left on `auto`, its prompt did. An `approval_policy = "never"` in your own config would refuse the three tools that ask, outright (from Codex's source; not tested).
 
 ## Meeting text, the model and history
 

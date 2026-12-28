@@ -16,8 +16,8 @@ import { parseToml, type TomlTable } from './toml.ts'
 
 const SERVER = (CODEX_CONFIG.mcp_servers as TomlTable)['zoom-meeting'] as TomlTable
 type Tool = { name: string; annotations?: { readOnlyHint?: boolean } | null; inputSchema: { properties: Record<string, { maximum?: number }> } }
-/** The channel's tools, as it lists them (pinned in the Claude Code fixture; the names are the same for every client). */
-const TOOLS: Tool[] = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/fixtures/claude-code/tools.json'), 'utf8'))
+/** The channel's tools, as it lists them (pinned in the Claude Code fixture; the names are the same for every client), with the one SHARE_VIEWS adds. */
+const TOOLS: Tool[] = [...JSON.parse(fs.readFileSync(path.join(ROOT, 'test/fixtures/claude-code/tools.json'), 'utf8')), { name: 'share_view', inputSchema: { properties: {} } }]
 
 test('the channel is zoom-meeting, started from the folder Codex starts in, as Codex, with room for the longest wait', () => {
   assert.deepEqual(Object.keys(CODEX_CONFIG.mcp_servers as TomlTable), ['zoom-meeting'])
@@ -48,13 +48,13 @@ function asks(tool: Tool): boolean {
   return !readOnly
 }
 
-test("each of the channel's tools has its own approval mode: the agent's seven and two that only read run at once; joining, the brief and slides always ask", () => {
+test("each of the channel's tools has its own approval mode: the agent's eight and two that only read run at once; joining, the brief and slides always ask", () => {
   assert.deepEqual(Object.keys(SERVER.tools as TomlTable).sort(), TOOLS.map(tool => tool.name).sort(), 'every tool, and only those')
   for (const [name, settings] of Object.entries(SERVER.tools as TomlTable)) assert.deepEqual(Object.keys(settings as TomlTable), ['approval_mode'], name)
   const asking = TOOLS.filter(asks).map(tool => tool.name).sort()
   assert.deepEqual(asking, ['join_meeting', 'set_brief', 'slides_control'])
   const running = TOOLS.filter(tool => !asks(tool)).map(tool => tool.name).sort()
-  assert.deepEqual(running, ['add_to_brief', 'get_meeting_record', 'get_profile', 'get_transcript', 'next_question', 'post_chat', 'reply', 'slides_status', 'why_not_answered'])
+  assert.deepEqual(running, ['add_to_brief', 'get_meeting_record', 'get_profile', 'get_transcript', 'next_question', 'post_chat', 'reply', 'share_view', 'slides_status', 'why_not_answered'])
   // Only auto offers to remember a choice, which Codex writes into the file that defines the server: this one.
   for (const tool of TOOLS) assert.notEqual(modeOf(tool.name), 'auto', tool.name)
   // A tool added later, and not listed yet, asks every time.

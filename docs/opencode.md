@@ -59,7 +59,7 @@ Setup rewrites `opencode.json` when you run it again, after upgrading AgentVoice
 | `meeting_started`, `presentation` and `meeting_ended` events | `<channel>` events in the session | messages in your session, each starting `[AgentVoice zoom-meeting event]` |
 | The minutes | in `meeting_ended`, and in the meeting-assistant's report | the same |
 | Joining from Telegram, with slides too | yes | no: `ZOOM_JOIN_TELEGRAM_CHATS` is ignored, with a warning |
-| The meeting-assistant's tools | its seven channel tools, and Read, Grep and Glob | its seven channel tools and `read`, by exact path, but not in `data/` or `briefs/`; `grep`, `glob` and the shell are denied |
+| The meeting-assistant's tools | its eight channel tools, and Read, Grep and Glob | its eight channel tools and `read`, by exact path, but not in `data/` or `briefs/`; `grep`, `glob` and the shell are denied |
 | Its reading outside this folder | the folders you allow in `settings.local.json` | the folders you give `install-opencode.sh --source` (or `agentvoice setup opencode --source`) |
 | What asks first | `join_meeting`, `set_brief`, `slides_control`, `npm run join`, `npm run slides` and reading `briefs/`, and what you haven't allowed in `settings.local.json` | the same for everyone, committed: `join_meeting`, `set_brief`, `slides_control`, every shell command, every edit, fetching a web page and any folder outside this one; everything else runs without asking |
 | The file floor | deny rules on Claude Code's file tools and the shell commands it recognises | policies on OpenCode's `read` tool, anywhere on disk; not on `grep`, `glob` or the shell; no sandbox |
@@ -112,7 +112,7 @@ Its limits:
 - The channel itself reads `.env` and the data folder, as with every client. That is why `join_meeting` takes a brief or a script as text, never a path.
 - **No trust step.** OpenCode loads `opencode.json` and `.opencode/` from a folder without asking. Read changes to them, as you would code, before you start OpenCode after a pull (from npm, after `agentvoice setup opencode` or an upgrade).
 
-The meeting-assistant: `agents.meeting-assistant` in `opencode.json` denies it everything, then allows its seven channel tools and `read`, and denies `grep`, `glob`, the shell, and `read` in `data/`, `briefs/` and any `.agentvoice` folder. An ended meeting's transcript and minutes come from `get_meeting_record`, by the meeting's key, for one of the last 20 meetings the channel heard end. In the check, before that tool was added, its tools were exactly `read`, `skill` (listed, but refused when used) and the other six. Outside this folder it reads only in the folders you gave `--source` (another folder outside gave "Permission denied: external_directory"), and the floor's names stay denied there too.
+The meeting-assistant: `agents.meeting-assistant` in `opencode.json` denies it everything, then allows its eight channel tools and `read`, and denies `grep`, `glob`, the shell, and `read` in `data/`, `briefs/` and any `.agentvoice` folder. An ended meeting's transcript and minutes come from `get_meeting_record`, by the meeting's key, for one of the last 20 meetings the channel heard end. In the check, before that tool was added, its tools were exactly `read`, `skill` (listed, but refused when used) and the other six. Outside this folder it reads only in the folders you gave `--source` (another folder outside gave "Permission denied: external_directory"), and the floor's names stay denied there too.
 
 ## Meeting text, the model and history
 

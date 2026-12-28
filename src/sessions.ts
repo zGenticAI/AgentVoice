@@ -3,7 +3,7 @@
 // Alex did with its latest lines (why_not_answered), and the slides it presents (slides_status, slides_control, and
 // npm run slides -- status and control through the control socket).
 // Kept apart from server.ts so it can be tested without starting the service.
-import type { BridgeHandlers, LineVerdict, SessionAnswer } from './bridge.ts'
+import type { BridgeHandlers, LineVerdict, OfferedView, SessionAnswer } from './bridge.ts'
 import { quotedQuestion } from './brain/additions.ts'
 import { identity } from './identity.ts'
 import { OWNER_ACTIONS, type OwnerAction, type PresenterStatus } from './slides/presenter.ts'
@@ -20,6 +20,8 @@ export interface LiveSession {
   /** Refused, with a note, once Alex was asked to leave or removed, or the session has ended. */
   addToBrief(text: string): { ok: boolean; note?: string }
   postChat(message: string): Promise<boolean>
+  /** Offers a view nobody asked for (SHARE_VIEWS), or refuses with a note. */
+  shareView(view: OfferedView): { ok: boolean; note?: string }
   /** Posts an answer that came too late to be said, with its question, unless Alex is to stay out of the chat. Whether it does. */
   postLate(question: string, answer: SessionAnswer, typed?: boolean): Promise<boolean> | null
   /** What Alex did with the latest lines, and why. Refused, with a note, once Alex was asked to leave or removed, or the session has ended. */
@@ -73,7 +75,7 @@ export function lateAnswerText(question: string, answer: SessionAnswer): string 
   )
 }
 
-type SessionHandlers = Required<Pick<BridgeHandlers, 'transcript' | 'postChat' | 'addToBrief' | 'lateAnswer' | 'postLate' | 'whyNotAnswered'>>
+type SessionHandlers = Required<Pick<BridgeHandlers, 'transcript' | 'postChat' | 'addToBrief' | 'shareView' | 'lateAnswer' | 'postLate' | 'whyNotAnswered'>>
 
 /** The bridge handlers that act on the live sessions (server.ts adds setBrief and joinMeeting). */
 export function sessionHandlers(sessions: Iterable<LiveSession>): SessionHandlers {
@@ -104,6 +106,13 @@ export function sessionHandlers(sessions: Iterable<LiveSession>): SessionHandler
       const session = findSession(sessions, meeting)
       if (!session) return { ok: false, note: `${NAME} is not in ${meeting ? 'that meeting' : 'a meeting'} right now` }
       return session.addToBrief(text)
+    },
+    shareView: (view, meeting) => {
+      // As with a post, never in whichever meeting started last.
+      if (!meeting && meetingCount(sessions) > 1) return { ok: false, note: `${NAME} is in more than one meeting right now: pass the meeting key as "meeting"` }
+      const session = findSession(sessions, meeting)
+      if (!session) return { ok: false, note: `${NAME} is not in ${meeting ? 'that meeting' : 'a meeting'} right now` }
+      return session.shareView(view)
     },
     whyNotAnswered: (lines, meeting) => {
       const session = findSession(sessions, meeting)

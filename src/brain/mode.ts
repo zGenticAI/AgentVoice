@@ -21,7 +21,8 @@ const LEAD = new RegExp(
     "(?:i|we) (?:need|want) you to|(?:i|we)(?:d| would) like you to)(?: , | |$)",
 )
 const TAIL = '(?: ,)?(?: (?:please|now|then|thanks|thank you|again|actually|ok|okay|for now|from now on|from here on|for (?:the|this) (?:meeting|call)|instead|and (?:just )?listen))*'
-// How long for: any words may follow, but not "until we ask you", which is what the assistant does anyway.
+// How long for: any words may follow, but not "until we ask you", which is what the assistant does anyway
+// (views of its own, with SHARE_VIEWS, stop at that: views.ts).
 const FOR_LONG = 'for (?:a|an|the|this|now|\\w+ (?:seconds?|minutes?|hours?))|the (?:rest|whole|entire)|until|till|while|during|as long as|through'
 const WHILE = `(?: ,)? (?:${FOR_LONG})\\b.*`
 // The same for answers in the chat, where "for the ..." can also say which answer: "for the question about the budget".

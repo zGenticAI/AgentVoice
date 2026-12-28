@@ -3,10 +3,13 @@
 // Only the names in it are settings: the assistant's and its owner's (src/identity.ts), filled in once, at start-up.
 // The company is never in it. Whoever runs the assistant is responsible for the wording being right where they and
 // the people they meet are: review it against the recording and consent rules that apply there before use.
-import { config } from './config.ts'
+import { type ShareViews, config } from './config.ts'
 import { type Names, defaultBotName, identity } from './identity.ts'
 import type { Source } from './brain/details.ts'
 import { type LanguagePack, PACK } from './languages.ts'
+
+/** Said where it may offer views, once someone has asked it not to. In English only, as the views are. */
+export const NO_VIEWS_LINE = "Sure. I'll speak only when asked."
 
 /** Everything the assistant says word for word, for one assistant and owner. */
 export interface ConsentLines {
@@ -40,12 +43,20 @@ export interface ConsentLines {
   goodbye: string
   /** Said once someone has asked for no jokes (src/brain/humour.ts). */
   noJokes: string
+  /** Said once someone has asked it to speak only when asked, where it may offer views (src/brain/views.ts): in English only. */
+  noViews?: string
   /** Under an answer's details in the chat: where it came from (src/brain/details.ts). */
   sources: Record<Source, string>
 }
 
-/** The fixed lines for this assistant and owner. They name the owner, never with a pronoun, so none needs setting. */
-export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
+/** What the joining line says of the views it may offer unasked (SHARE_VIEWS). */
+const VIEWS_JOIN: Record<ShareViews, string> = { off: '', hand: ', and raise my hand when I have a view to offer', aloud: ', and now and then offer a view of my own' }
+
+/**
+ * The fixed lines for this assistant and owner. They name the owner, never with a pronoun, so none needs setting. views: SHARE_VIEWS,
+ * which the joining line then tells the meeting.
+ */
+export function consentLines(id: Pick<Names, 'name' | 'owner'>, views: ShareViews = 'off'): ConsentLines {
   const { name, owner } = id
   return {
     // Said when the assistant joins, and always in full, since it tells the meeting how to make it leave: talking
@@ -53,7 +64,7 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     // (src/pipeline/session.ts). The phrase it teaches is checked at start-up to be a leave request (src/name-check.ts).
     join:
       `Hi everyone, I'm ${name}, ${owner}'s AI assistant. I'm transcribing this meeting so I can answer questions ` +
-      `when you say my name. I can't agree to anything for ${owner}. ` +
+      `when you say my name${VIEWS_JOIN[views]}. I can't agree to anything for ${owner}. ` +
       `If you'd like me to leave, say "${name}, please leave", or remove me from the meeting.`,
     leave: "Of course. I'm leaving now, and I'll delete my transcript of this meeting.",
     // Said while a question goes to the owner's session: the question is sent first, so the session is already on it
@@ -74,6 +85,7 @@ export function consentLines(id: Pick<Names, 'name' | 'owner'>): ConsentLines {
     hello: 'Hi there.',
     goodbye: 'Bye, take care.',
     noJokes: 'Sure, no more jokes.',
+    ...(views === 'off' ? {} : { noViews: NO_VIEWS_LINE }),
     sources: {
       brief: `From ${owner}'s brief for this meeting.`,
       session: `From ${owner}'s notes.`,
@@ -97,13 +109,14 @@ export function handPost(topic: string, name = identity.name): string {
  * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. With chat:
  * it says the assistant reads this chat, and that a leave request may be typed. With hand (English only): it says the assistant
  * may look for an answer that nobody asked it for, and raise its hand. With actionItems: that
- * the summary's action items may go into the owner's task list. It is set when the bot is created, so it
+ * the summary's action items may go into the owner's task list. With views (English only): that the owner's session follows
+ * the talk, and may have it offer a view, and how to stop that. It is set when the bot is created, so it
  * never changes later.
  */
 export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
-  opts: { slides?: boolean; names?: boolean; chat?: boolean; hand?: boolean; actionItems?: boolean } = {},
+  opts: { slides?: boolean; names?: boolean; chat?: boolean; hand?: boolean; actionItems?: boolean; views?: ShareViews } = {},
   pack: LanguagePack | null = PACK,
 ): string {
   // In a meeting that isn't in English: in its language first, then in English, for whoever doesn't read it.
@@ -114,17 +127,20 @@ export function joinChatMessage(
   const say = opts.chat ? 'say or type' : 'say'
   const hand = opts.hand ? ' If nobody answers a question, I may check whether I have the answer, and raise my hand on my camera and in this chat.' : ''
   const items = opts.actionItems ? ` Its action items may go into ${owner}'s task list.` : ''
+  const offers = opts.views === 'aloud' ? 'offer a view of my own' : 'raise my hand to offer a view'
+  const views =
+    !opts.views || opts.views === 'off' ? '' : ` ${owner}'s AI coding session follows the talk too, and may have me ${offers}: to stop that, ${say} "${name}, only speak when asked".`
   if (opts.slides) {
     return (
       `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
-      `and I'll present slides ${owner} prepared when asked.${hand} Afterwards I send ${owner} a summary to keep.${items} I keep no ` +
+      `and I'll present slides ${owner} prepared when asked.${hand}${views} Afterwards I send ${owner} a summary to keep.${items} I keep no ` +
       `recording of the meeting, and I delete my own transcripts and summaries after ${retentionDays} days. To pause my ` +
       `slides, say "${name}, pause". To stop me, ${say} "${name}, please leave" or remove me.`
     )
   }
   return (
     `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
-    `and afterwards I send ${owner} a summary to keep.${items}${hand} I keep no recording of the meeting, and I delete my own ` +
+    `and afterwards I send ${owner} a summary to keep.${items}${hand}${views} I keep no recording of the meeting, and I delete my own ` +
     `transcripts and summaries after ${retentionDays} days. To keep me quiet, say "${name}, stay quiet". To stop me, ${say} "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).
   )
@@ -186,13 +202,13 @@ export interface SlidesLines {
 }
 
 /** The fixed lines of a meeting with slides, for this assistant and owner (slidesLines). */
-export function slidesLines(id: Pick<Names, 'name' | 'owner'>): SlidesLines {
+export function slidesLines(id: Pick<Names, 'name' | 'owner'>, views: ShareViews = 'off'): SlidesLines {
   const { name, owner } = id
   const again = `then say "${name}, start the presentation" again.`
   return {
     join:
       `Hi everyone, I'm ${name}, ${owner}'s AI assistant. I'm transcribing this meeting so I can answer questions ` +
-      `when you say my name. I also have slides to present for ${owner}: say "${name}, start the presentation" when ` +
+      `when you say my name${VIEWS_JOIN[views]}. I also have slides to present for ${owner}: say "${name}, start the presentation" when ` +
       `you're ready. I can't agree to anything for ${owner}. ` +
       `If you'd like me to leave, say "${name}, please leave", or remove me from the meeting.`,
     sharing: "I'm sharing my slides now. They can take a few seconds to appear.",
@@ -234,11 +250,11 @@ export function slidesFixedLines(lines: SlidesLines): readonly string[] {
  * makes new lines, so their audio is made again at the next start, and the old files are removed.
  */
 export function fixedLines(lines: ConsentLines): readonly string[] {
-  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.notYet, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted, lines.hello, lines.goodbye, lines.noJokes]
+  return [lines.join, lines.leave, ...lines.checking, ...lines.progress, lines.offline, lines.notYet, lines.refusal, ...lines.slow, lines.failed, lines.back, lines.posted, lines.hello, lines.goodbye, lines.noJokes, ...(lines.noViews ? [lines.noViews] : [])]
 }
 
 // The lines for the assistant this process is, in the language of its meetings (MEETING_LANGUAGE, src/languages.ts).
-const LINES = PACK ? PACK.lines(identity) : consentLines(identity)
+const LINES: ConsentLines = PACK ? PACK.lines(identity) : consentLines(identity, config.shareViews)
 
 export const JOIN_LINE = LINES.join
 export const LEAVE_LINE = LINES.leave
@@ -260,11 +276,19 @@ export const HELLO_LINE = LINES.hello
 export const GOODBYE_LINE = LINES.goodbye
 export const NO_JOKES_LINE = LINES.noJokes
 export const SOURCE_LINES = LINES.sources
-export const FIXED_LINES: readonly string[] = fixedLines(LINES)
+// A meeting whose brief says "Views: off" is not told of any (joinLine).
+const NO_VIEWS_JOINS = PACK || config.shareViews === 'off' ? null : [consentLines(identity).join, slidesLines(identity).join]
+export const FIXED_LINES: readonly string[] = [...fixedLines(LINES), ...(NO_VIEWS_JOINS ? [NO_VIEWS_JOINS[0]] : [])]
 
 // The lines of a meeting with slides, for the assistant this process is.
-export const SLIDES_LINES = slidesLines(identity)
-export const SLIDES_FIXED_LINES: readonly string[] = slidesFixedLines(SLIDES_LINES)
+export const SLIDES_LINES = slidesLines(identity, PACK ? 'off' : config.shareViews)
+export const SLIDES_FIXED_LINES: readonly string[] = [...slidesFixedLines(SLIDES_LINES), ...(NO_VIEWS_JOINS ? [NO_VIEWS_JOINS[1]] : [])]
+
+/** The line one meeting is told on joining: with slides or without, and with the views it may be offered. */
+export function joinLine(slides: boolean, views: ShareViews): string {
+  if (PACK) return slides ? SLIDES_LINES.join : LINES.join
+  return slides ? slidesLines(identity, views).join : consentLines(identity, views).join
+}
 
 /**
  * The lines the line cache keeps: the fixed lines, and the slides lines too once presenting is on for any platform

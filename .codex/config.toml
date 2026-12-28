@@ -21,7 +21,7 @@ tool_timeout_sec = 900
 # file). A tool missing from the list asks every time.
 default_tools_approval_mode = "prompt"
 
-# The meeting-assistant's seven tools and two that only read run without asking.
+# The meeting-assistant's eight tools and two that only read run without asking.
 [mcp_servers.zoom-meeting.tools.next_question]
 approval_mode = "approve"
 
@@ -38,6 +38,10 @@ approval_mode = "approve"
 approval_mode = "approve"
 
 [mcp_servers.zoom-meeting.tools.add_to_brief]
+approval_mode = "approve"
+
+# Only there with SHARE_VIEWS on.
+[mcp_servers.zoom-meeting.tools.share_view]
 approval_mode = "approve"
 
 [mcp_servers.zoom-meeting.tools.get_meeting_record]

@@ -27,10 +27,11 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
 import { Brain } from './brain/brain.ts'
+import { viewsOffByBrief } from './brain/views.ts'
 import { type BriefFor, SERVICE_FEATURES, SessionBridge } from './bridge.ts'
 import { type BriefInUse, MAX_BRIEF_CHARS, SHARED_BRIEF_FILE, briefProblem, briefTooLong, readSharedBrief } from './brief.ts'
 import { WORDS } from './commands.ts'
-import { INSTALL_MODE, OWNER_DIR, ROOT, type SlidesPlatform, config, publicUrlProblem, recallRegionProblem, retiredSettings } from './config.ts'
+import { INSTALL_MODE, OWNER_DIR, ROOT, type ShareViews, type SlidesPlatform, config, publicUrlProblem, recallRegionProblem, retiredSettings } from './config.ts'
 import { cachedLines } from './consent.ts'
 import { prepareControlSocket } from './control-socket.ts'
 import { identity } from './identity.ts'
@@ -297,6 +298,8 @@ export interface ServiceConfig {
   raiseHand?: boolean
   /** ACTION_ITEMS: the owner's session may register a meeting's action items, and the chat notice says so. Off unless set. */
   actionItems?: boolean
+  /** SHARE_VIEWS: the owner's session may have it offer a view nobody asked for, and the chat notice says so. Off unless set. */
+  shareViews?: ShareViews
   /** How long Recall's events connection may stay unheard before it is cut, and how often it is pinged (ms). */
   recallSilenceMs?: number
   recallPingMs?: number
@@ -356,7 +359,7 @@ export interface ServiceDeps<S extends ServiceSession> {
   startSession(
     ws: WebSocket,
     opts: SessionOptions,
-    ctx: { bridge: SessionBridge; brief: () => string; reconnectMs: number; speakerProbe?: SpeakerProbe; speakerNames?: SpeakerNames; slides?: SessionSlides },
+    ctx: { bridge: SessionBridge; brief: () => string; reconnectMs: number; speakerProbe?: SpeakerProbe; speakerNames?: SpeakerNames; slides?: SessionSlides; shareViews?: 'hand' | 'aloud' },
   ): S
   /**
    * Starts and stops a bot's screen share, resolving with Recall's HTTP status (recall.startScreenshare and
@@ -435,6 +438,8 @@ interface Meeting<S> {
    * the shared one. In memory only (never in a file, nor in PENDING_BOTS_FILE), until its session is over.
    */
   brief?: string
+  /** How the assistant may offer a view nobody asked for in it (SHARE_VIEWS); left out when it may not. */
+  views?: 'hand' | 'aloud'
   /** Its session is over, or its bot is being asked to leave: get_brief says it has no brief, not even the shared one. */
   over?: boolean
   /** Its participant events from Recall: for its speaker names, the questions typed in its chat, or its speaker probe alone. */
@@ -784,6 +789,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const eventsToken = probing || naming || chatting ? randomBytes(32).toString('base64url') : ''
     // With slides, the chat notice that says so and a silence timer that allows for a presentation; without, exactly
     // what it always was.
+    // Views nobody asks for, where SHARE_VIEWS is on. Settled here for the whole meeting, as it is told on joining: not beside the
+    // probe either, nor where the owner's brief says "Views: off".
+    const views = !probing && cfg.shareViews && cfg.shareViews !== 'off' && !viewsOffByBrief(own ?? sharedBrief()) ? cfg.shareViews : undefined
     const plan: recall.BotPlan = {
       meetingUrl,
       pageUrl,
@@ -792,6 +800,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ...(chatting ? { chat: true } : {}),
       ...(!probing && cfg.raiseHand ? { hand: true } : {}),
       ...(cfg.actionItems ? { actionItems: true } : {}),
+      ...(views ? { views } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
     const creation = deps.createBot(plan, { ...patience, signal: patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal })
@@ -808,7 +817,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       creating.delete(creation)
     }
     const pageWait = cfg.pageWaitMs ?? PAGE_WAIT_MS
-    const meeting: Meeting<S> = { key, botId: bot.id, platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own }
+    const meeting: Meeting<S> = { key, botId: bot.id, platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own, ...(views ? { views } : {}) }
     if (eventsToken) {
       // "Please leave", or a removal: Recall's connection goes at once, and takes nothing more.
       const onDiscard = () => meeting.events?.terminate()
@@ -958,8 +967,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   )
 
   const bridge = new SessionBridge({
-    // get_transcript, post_chat, add_to_brief and late answers, each for the meeting named, else the newest
-    // meeting the assistant is in; post_chat without a key is refused while it is in more than one (src/sessions.ts).
+    // get_transcript, post_chat, share_view, add_to_brief and late answers, each for the meeting named, else the newest
+    // meeting the assistant is in; post_chat and share_view without a key are refused while it is in more than one (src/sessions.ts).
     ...sessionHandlers(sessions),
     ...slideControls,
     setBrief: markdown => {
@@ -1005,7 +1014,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ? { slides: { surface: deck.share, slides: deck.deck.slides, platform: deck.platform, from: deck.deck.from, title: deck.deck.name, timing: { followUpMs: config.slidesFollowUpSeconds * 1000 } } }
       : {}
     try {
-      session = deps.startSession(ws, opts, { bridge, brief, reconnectMs: cfg.reconnectMs ?? RECONNECT_MS, speakerProbe: meeting.probe, speakerNames: meeting.names, ...slidesCtx })
+      session = deps.startSession(ws, opts, { bridge, brief, reconnectMs: cfg.reconnectMs ?? RECONNECT_MS, speakerProbe: meeting.probe, speakerNames: meeting.names, ...(meeting.views ? { shareViews: meeting.views } : {}), ...slidesCtx })
     } catch (err) {
       console.error('[audio]', (err as Error).message)
       ws.send(JSON.stringify({ type: 'error', message: PAGE_ERRORS.start }))
@@ -1652,15 +1661,18 @@ async function main(): Promise<void> {
       chatQuestions: config.chatQuestions,
       raiseHand: config.raiseHand,
       actionItems: config.actionItems !== 'off',
+      shareViews: config.shareViews,
     },
     {
       createBot: recall.createBot,
       leaveCall: recall.leaveCall,
-      startSession: (ws, opts, { bridge, brief, reconnectMs, speakerProbe, speakerNames, slides }) =>
+      startSession: (ws, opts, { bridge, brief, reconnectMs, speakerProbe, speakerNames, slides, shareViews }) =>
         new MeetingSession(ws, opts, {
           brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, speakerNames, slides,
           // Not beside the speaker probe, which changes nothing of a meeting.
           ...(config.raiseHand && !speakerProbe ? { raiseHand: {} } : {}),
+          ...(shareViews ? { shareViews: { how: shareViews } } : {}),
+          ...(config.shareViews !== 'off' && !speakerProbe ? { viewWords: true } : {}),
         }),
       screenshare: { start: recall.startScreenshare, stop: recall.stopScreenshare },
     },

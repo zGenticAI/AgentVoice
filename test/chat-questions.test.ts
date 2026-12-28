@@ -11,7 +11,7 @@ import { WebSocket } from 'ws'
 import { type BrainEvent, Brain, systemPrompt } from '../src/brain/brain.ts'
 import type { ToSession } from '../src/bridge.ts'
 import { CHAT_LIMITS, ChatBudget, MAX_TYPED_HANDOFFS, chatText, ownMessage, typedToAgent } from '../src/chat.ts'
-import { chatQuestionsSetting } from '../src/config.ts'
+import { type ShareViews, chatQuestionsSetting } from '../src/config.ts'
 import { CHECKING_LINES, FAILED_LINE, REFUSAL_LINE, SESSION_OFFLINE_LINE, joinChatMessage } from '../src/consent.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import { type MinutesInput, minutesSystem } from '../src/minutes.ts'
@@ -408,7 +408,7 @@ test('CHAT_QUESTIONS is off unless 1 or true, with a warning for anything else',
 
 // --- The server --------------------------------------------------------------------------------------------------------
 
-async function serve(t: TestContext, over: { chatQuestions?: boolean; raiseHand?: boolean; actionItems?: boolean; speakerProbe?: boolean }) {
+async function serve(t: TestContext, over: { chatQuestions?: boolean; raiseHand?: boolean; actionItems?: boolean; shareViews?: ShareViews; speakerProbe?: boolean }) {
   const dataDir = fs.mkdtempSync(path.join('/tmp', 'av-cq-'))
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
   const localToken = ensureLocalToken(dataDir)
@@ -486,4 +486,19 @@ test('RAISE_HAND: the bot is made with the notice that says so, but not in a tes
   const probe = await serve(t, { raiseHand: true, speakerProbe: true })
   assert.equal(await probe.join({ speaker_probe: true }), 200)
   assert.equal(probe.plans[0].hand, undefined)
+})
+
+test('SHARE_VIEWS: the bot is made with the notice that says so, but not beside the speaker probe, nor where the brief says "Views: off"', async t => {
+  for (const how of ['hand', 'aloud'] as const) {
+    const on = await serve(t, { shareViews: how })
+    assert.equal(await on.join({ brief: 'The launch is in May.' }), 200)
+    assert.equal(await on.join({ brief: 'The launch is in May.\nViews: off' }), 200)
+    assert.deepEqual(on.plans.map(plan => plan.views), [how, undefined])
+  }
+  const off = await serve(t, { shareViews: 'off' })
+  assert.equal(await off.join(), 200)
+  assert.equal(off.plans[0].views, undefined)
+  const probe = await serve(t, { shareViews: 'hand', speakerProbe: true })
+  assert.equal(await probe.join({ speaker_probe: true }), 200)
+  assert.equal(probe.plans[0].views, undefined)
 })

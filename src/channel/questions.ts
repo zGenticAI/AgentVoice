@@ -18,7 +18,12 @@
 // the end of the latest meeting, on every call, until another meeting starts or this session sends
 // Alex into one. So an assistant that was busy when the meeting ended still finishes, and one
 // started for the next meeting never acts on the previous meeting's end.
+//
+// While SHARE_VIEWS is on, the voice service also sends what people say in the meeting, a piece at a time ('talk'), and an
+// assistant gets it from the same calls, when there is no question and no end. What none was waiting for is kept, joined, for
+// the next call: never more than TALK_CHARS of it, and never pushed into the session.
 
+import type { ViewOutcome } from '../bridge.ts'
 import { config } from '../config.ts'
 
 export const ATTACH_GRACE_MS = 45_000
@@ -27,6 +32,8 @@ export const ATTACH_GRACE_MS = 45_000
 export const COLLECT_MS = Math.min(20_000, Math.round((config.sessionAnswerSeconds * 2000) / 3))
 // Ended meetings remembered for assistants that name theirs.
 const ENDS_KEPT = 20
+/** The most talk kept for an assistant that isn't asking (characters), the latest of it. */
+export const TALK_CHARS = 6000
 // Stands for the meeting join_meeting is sending Alex into, until it starts.
 const JOINING = '\0joining'
 // Attachment of an assistant that named no meeting.
@@ -53,7 +60,16 @@ export interface MeetingEnd {
   action_items?: string
 }
 
-export type Delivery = { question: Question } | { meeting_ended: MeetingEnd } | { none: true }
+/** What people said in a meeting since the last such piece. n: the voice service's number for it. */
+export interface Talk {
+  meeting: string
+  n: number
+  text: string
+  /** What came of the last view offered there, once. */
+  view?: ViewOutcome
+}
+
+export type Delivery = { question: Question } | { meeting_ended: MeetingEnd } | { talk: Talk } | { none: true }
 
 interface Waiter {
   meeting?: string
@@ -79,6 +95,9 @@ export class QuestionDesk {
   private waiters: Waiter[] = []
   private queue: { question: Question; timer: NodeJS.Timeout }[] = []
   private ends = new Map<string, MeetingEnd>()
+  // What was said in each meeting that no assistant has had yet, and the number of the last piece one had.
+  private talks = new Map<string, Talk>()
+  private had = new Map<string, number>()
   // The end of the latest meeting, until another one starts or is joined.
   private over: MeetingEnd | null = null
   // The meeting that started last, JOINING while join_meeting's meeting has not started, or null.
@@ -111,9 +130,16 @@ export class QuestionDesk {
     return until > Date.now() ? until : 0
   }
 
+  /** The meetings the attached assistants named, or undefined when one named none, so takes any. */
+  get attachedTo(): string[] | undefined {
+    const now = Date.now()
+    const keys = [...this.waiters.map(w => w.meeting ?? ANY), ...[...this.returnedAt].filter(([, at]) => now - at < this.graceMs).map(([key]) => key)]
+    return keys.includes(ANY) ? undefined : [...new Set(keys)]
+  }
+
   /** True when next(…, meeting) would return at once. */
   ready(meeting?: string): boolean {
-    return this.queue.some(item => takes(meeting, item.question.meeting)) || this.endFor(meeting) !== null
+    return this.queue.some(item => takes(meeting, item.question.meeting)) || this.endFor(meeting) !== null || this.talkFor(meeting) !== undefined
   }
 
   /** A question from Alex. */
@@ -139,6 +165,41 @@ export class QuestionDesk {
     this.queue.push(item)
   }
 
+  /** What people said in a meeting: to an assistant that is waiting, else kept for the next call. */
+  talk(talk: Talk): void {
+    if (this.ends.has(talk.meeting)) return
+    const before = this.talks.get(talk.meeting)
+    const text = before ? `${before.text}\n${talk.text}` : talk.text
+    const view = talk.view ?? before?.view
+    this.talks.set(talk.meeting, { ...talk, text: text.slice(-TALK_CHARS).toWellFormed(), ...(view ? { view } : {}) })
+    const waiter = this.waiters.find(w => takes(w.meeting, talk.meeting))
+    if (!waiter) return
+    this.waiters = this.waiters.filter(w => w !== waiter)
+    waiter.deliver(this.takeTalk(talk.meeting))
+  }
+
+  /** The meeting is over: nothing of its talk is kept. */
+  forgetTalk(meeting: string): void {
+    this.talks.delete(meeting)
+    this.had.delete(meeting)
+  }
+
+  /** The number of the last piece of a meeting's talk an assistant here had, 0 for none. With no meeting named, of the only one. */
+  hadTalk(meeting?: string): number {
+    return (meeting === undefined ? (this.had.size === 1 ? [...this.had.values()][0] : 0) : this.had.get(meeting)) ?? 0
+  }
+
+  private talkFor(meeting: string | undefined): Talk | undefined {
+    return meeting === undefined ? this.talks.values().next().value : this.talks.get(meeting)
+  }
+
+  private takeTalk(meeting: string): Delivery {
+    const talk = this.talks.get(meeting)!
+    this.talks.delete(meeting)
+    this.had.set(meeting, talk.n)
+    return { talk }
+  }
+
   /** A question no assistant takes: pushed into the session if it can be, else back as one nobody here can take. */
   private handOff(question: Question): void {
     if (this.reach.canPush()) this.toSession(question)
@@ -156,6 +217,8 @@ export class QuestionDesk {
     this.over = null
     this.current = meeting
     this.ends.delete(meeting)
+    // The voice service counts the pieces from the start again.
+    this.forgetTalk(meeting)
   }
 
   /** A meeting ended. Its assistant hears it on this and every later call. The main session is told separately. */
@@ -163,6 +226,7 @@ export class QuestionDesk {
     this.ends.delete(end.meeting)
     this.ends.set(end.meeting, end)
     for (const key of [...this.ends.keys()].slice(0, Math.max(0, this.ends.size - ENDS_KEPT))) this.ends.delete(key)
+    this.forgetTalk(end.meeting)
     // Unless a newer meeting has started or is being joined, this is now the latest meeting's end.
     const latest = this.current === null || this.current === end.meeting
     if (latest) {
@@ -186,7 +250,7 @@ export class QuestionDesk {
 
   /**
    * For next_question: the oldest queued question (of `meeting`, if named), else the end of the
-   * meeting, else whatever arrives within waitMs, else { none: true }. A cancelled call (signal)
+   * meeting, else what people have said, else whatever arrives within waitMs, else { none: true }. A cancelled call (signal)
    * takes nothing.
    */
   next(waitMs: number, signal?: AbortSignal, meeting?: string): Promise<Delivery> {
@@ -223,7 +287,9 @@ export class QuestionDesk {
       return { question: item.question }
     }
     const end = this.endFor(meeting)
-    return end ? { meeting_ended: end } : null
+    if (end) return { meeting_ended: end }
+    const talk = this.talkFor(meeting)
+    return talk ? this.takeTalk(talk.meeting) : null
   }
 
   /** Removes a queued question and its timer. False if it was no longer queued. */
