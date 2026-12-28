@@ -185,14 +185,19 @@ test("installed, the channel's instructions name agentvoice, its messages the Ag
   await client.connect(transport)
   assert.deepEqual(client.getServerVersion(), { name: 'zoom-meeting', version: '0.0.0-test' })
 
-  const clone = fs.readFileSync(path.join(ROOT, 'test/fixtures/claude-code/instructions.txt'), 'utf8')
+  const fixture = (file: string) => fs.readFileSync(path.join(ROOT, 'test/fixtures/claude-code', file), 'utf8')
+  assert.equal(client.getInstructions(), fixture('instructions.txt'))
+  // The commands a session is told to run are in the tools' descriptions.
+  const tools = (await client.listTools()).tools
+  delete tools.find(tool => tool.name === 'get_transcript')!.annotations
+  const clone = fixture('tools.json')
   const expected = clone
     .replaceAll('npm run slides -- prepare', 'agentvoice slides prepare')
     .replaceAll('npm run slides -- check', 'agentvoice slides check')
     .replaceAll('npm run join', 'agentvoice join')
   assert.notEqual(expected, clone, 'the clone names npm run')
-  assert.equal(client.getInstructions(), expected)
-  assert.doesNotMatch(client.getInstructions() ?? '', /npm run|\bdocs\/|\.env\b/)
+  assert.deepEqual(tools, JSON.parse(expected))
+  assert.doesNotMatch(`${client.getInstructions()}${JSON.stringify(tools)}`, /npm run|\bdocs\/|\.env\b/)
 
   // Nothing listens on the socket: the channel says how to start the service, and that both must use the same folder.
   for (let i = 0; i < 200 && !/The voice service is not running/.test(stderr); i++) await new Promise(r => setTimeout(r, 50))
