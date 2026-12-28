@@ -81,6 +81,8 @@ interface SaidView {
   sounded: boolean
   /** What stopped it was no word against it: the connection dropped, or someone asked the assistant something. */
   excused: boolean
+  /** When whoever stopped it had said so (by the clock): what they say next may be the rest of a question to the assistant. */
+  cutAt?: number
 }
 
 export class Listener {
@@ -114,6 +116,7 @@ export class Listener {
     this.count++
     this.lines.push(text)
     if (this.lines.length > LINES_KEPT) this.lines.shift()
+    if (this.last?.heard.outcome === 'cut_off') this.last.cutAt ??= this.host.clock()
     if (this.waiting) {
       this.waiting.since.push(text)
       if (wordsThatCount(text) >= TALKED_ON_WORDS) this.waiting.unread = true
@@ -198,8 +201,8 @@ export class Listener {
     const { last } = this
     // Not while the meeting may still hear it: it can still be stopped.
     if (!last || last.heard.outcome === 'answering' || !this.host.free()) return
-    // Whoever stopped it is still talking: what they say tells why.
-    if (last.heard.outcome === 'cut_off' && this.host.quietMs() === 0) return
+    // Whoever stopped it is still talking, or may go on: what they say tells why.
+    if (last.heard.outcome === 'cut_off' && (this.host.quietMs() === 0 || this.host.clock() - (last.cutAt ?? -Infinity) < this.timing.lullMs)) return
     this.last = null
     const unwanted = last.sounded && !last.excused && last.heard.outcome === 'cut_off'
     if (unwanted) this.record.unwanted++

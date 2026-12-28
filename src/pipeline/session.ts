@@ -15,7 +15,7 @@ import { type LightRecord, jokesRequest, lightLine, mayBeLight, plainByBrief } f
 import { type Mode, modeRequest } from '../brain/mode.ts'
 import { spoken } from '../brain/spoken.ts'
 import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
-import { invitesView, viewsOffByBrief, viewsRequest } from '../brain/views.ts'
+import { asksToStop, invitesView, viewsOffByBrief, viewsRequest } from '../brain/views.ts'
 import { type GaveUp, type LineVerdict, type OfferedView, type SessionAnswer, type SessionBridge, type ToSession, wholeAnswer } from '../bridge.ts'
 import {
   BACK_LINE, CHECKING_LINES, FAILED_LINE, GOODBYE_LINE, HELLO_LINE, type HintPlatform, IN_CHAT_POST, LEAVE_LINE, NOT_YET_LINE, NO_JOKES_LINE, NO_VIEWS_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, handPost, joinLine,
@@ -625,7 +625,7 @@ export class MeetingSession {
   // The turn someone is in the middle of, and the latest line Alex did not take, with when it ended: a question said in
   // two goes may only be one for Alex once both are heard (see onUtterance). Only in memory.
   private talk: Talk | null = null
-  private untaken: (Said & { how: Attention; at: number; verdict: Verdict }) | null = null
+  private untaken: (Said & { how: Attention; at: number; verdict: Verdict; overView: boolean }) | null = null
   /** How many answers are on their way to the chat. */
   private posting = 0
   /** Details that wait until the answer before them has been heard. */
@@ -1086,11 +1086,8 @@ export class MeetingSession {
     if (views) this.wantsViews(views)
     if (views === 'off') {
       // "Alex, stop. Only speak when asked."
-      if (isCancelRequest(text)) {
-        this.stopTyping(m.pid)
-        this.cancel()
-      }
-      if (this.records.chat.allows(m.pid)) void this.postTyped(NO_VIEWS_LINE)
+      if (isCancelRequest(text)) this.typedCancel(m.pid, text)
+      if (this.records.chat.allows(m.pid)) void this.postTyped(this.records.mode === 'quiet' ? QUIET_POST : NO_VIEWS_LINE)
       return
     }
     const wanted = modeRequest(text, this.records.mode)
@@ -1106,17 +1103,7 @@ export class MeetingSession {
       if (this.records.chat.allows(m.pid)) void this.postTyped(NO_JOKES_LINE)
       return
     }
-    if (isCancelRequest(text)) {
-      this.stopTyping(m.pid)
-      if (NOT_WANTED.test(text)) {
-        // Their own questions, typed here; with none, the one asked aloud, as when it is said.
-        const theirs = this.typedPromises.filter(p => p.pid === m.pid)
-        for (const p of theirs) p.withdraw()
-        this.typedPromises = this.typedPromises.filter(p => p.pid !== m.pid)
-        if (!theirs.length) this.promisedLast?.promised?.()
-      }
-      return this.cancel()
-    }
+    if (isCancelRequest(text)) return this.typedCancel(m.pid, text)
     if (!typedToAgent(text)) return
     if (this.toType.length >= MAX_TYPED_WAITING || !this.records.chat.allows(m.pid)) {
       if (this.records.chat.warns()) console.warn(`[chat] bot ${this.opts.botId}: more questions typed than are answered, so some are left out`)
@@ -1563,9 +1550,13 @@ export class MeetingSession {
       this.untaken = null
       const heard = verdict('views', 'no_views')
       // "Alex, stop. Only speak when asked."
-      if (isCancelRequest(text)) this.cancel()
+      if (isCancelRequest(text)) {
+        if (NOT_WANTED.test(text)) this.promisedLast?.promised?.()
+        this.cancel()
+      }
       if (this.records.mode === 'aloud' && this.mayChime()) return this.chime(NO_VIEWS_LINE, heard)
-      return void this.postTyped(NO_VIEWS_LINE)
+      // Asked to stay quiet before, it still doesn't answer.
+      return void this.postTyped(this.records.mode === 'quiet' ? QUIET_POST : NO_VIEWS_LINE)
     }
     // "Alex, stay quiet", "Alex, answer in the chat" or "Alex, you can talk again": from now on, for everyone. Before
     // "never mind", which "be quiet for now" is one of too.
@@ -1654,9 +1645,9 @@ export class MeetingSession {
     const whole = !follows && (!awaiting || passes || before?.verdict.another) && before && talk && talk.from - before.at <= FOLLOW_ON_MS && this.completes(before, text, how) ? before : null
     const addressed = how === 'asked' || (awaiting && !another && !passes) || follows !== null || whole !== null
     // Asked something over a view it was saying, that was no word against the view.
-    const overView = talk?.cutView === true || (awaiting && window?.kind === 'called' && this.calledOverView)
+    const overView = talk?.cutView === true || (awaiting && window?.kind === 'called' && this.calledOverView) || whole?.overView === true
     if (!filler) this.calledOverView = overView && how === 'called'
-    if (addressed && overView) this.listener?.excuse(true)
+    if (addressed && overView && !asksToStop(text)) this.listener?.excuse(true)
     if (!addressed && how === 'called') {
       this.awaitingUntil = Date.now() + (this.deps.calledWindowMs ?? CALLED_WINDOW_MS)
       this.windowKind = 'called'
@@ -1671,7 +1662,7 @@ export class MeetingSession {
     if (!addressed) {
       const left = verdict(filler ? 'filler' : how)
       if (!filler && this.withSession()) this.question!.since?.push({ text, span })
-      if (!filler) this.untaken = { text, span, how, at: this.clock(), verdict: left }
+      if (!filler) this.untaken = { text, span, how, at: this.clock(), verdict: left, overView }
       if (!filler) this.hand?.heard(text, left)
       if (another && another !== 'follow_on') this.lookAgain({ text, span }, left, turnEnd)
       if (!filler && !another) this.answerLightly(text, how, left)
@@ -2581,6 +2572,19 @@ export class MeetingSession {
     this.hand?.lower('off')
     // Said over one: it stops, whatever little of it is left.
     if (this.question?.view) this.cancel()
+  }
+
+  /** "Alex, never mind", typed by this participant. */
+  private typedCancel(pid: number, text: string): void {
+    this.stopTyping(pid)
+    if (NOT_WANTED.test(text)) {
+      // Their own questions, typed here; with none, the one asked aloud, as when it is said.
+      const theirs = this.typedPromises.filter(p => p.pid === pid)
+      for (const p of theirs) p.withdraw()
+      this.typedPromises = this.typedPromises.filter(p => p.pid !== pid)
+      if (!theirs.length) this.promisedLast?.promised?.()
+    }
+    this.cancel()
   }
 
   /** Whether it takes "only speak when we ask" and the like for what they are. */

@@ -6,12 +6,12 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { Brain, type BrainEvent, viewFitsPrompt } from '../src/brain/brain.ts'
 import { subjectOf } from '../src/brain/hand.ts'
-import { invitesView, makeViewWords, viewsOffByBrief, viewsRequest } from '../src/brain/views.ts'
+import { asksToStop, invitesView, makeViewWords, viewsOffByBrief, viewsRequest } from '../src/brain/views.ts'
 import type { OfferedView, ViewOutcome } from '../src/bridge.ts'
 import { QuestionDesk, TALK_CHARS } from '../src/channel/questions.ts'
 import { shareViewDescription, shareViewsRule } from '../src/channel/share-views.ts'
 import { shareViewsSetting, viewsInLanguage } from '../src/config.ts'
-import { cachedLines, consentLines, fixedLines, joinChatMessage, joinLine, slidesLines } from '../src/consent.ts'
+import { QUIET_POST, cachedLines, consentLines, fixedLines, joinChatMessage, joinLine, slidesLines } from '../src/consent.ts'
 import { MAX_UNWANTED } from '../src/pipeline/hand.ts'
 import { LISTEN_TIMING, Listener, MAX_VIEWS, MAX_VIEW_CHARS } from '../src/pipeline/listen.ts'
 import type { Verdict } from '../src/pipeline/verdicts.ts'
@@ -44,8 +44,9 @@ test('asked to speak only when asked, by name', () => {
     'Alex, only share your views when we ask for them.', 'Alex, you should only speak when asked.', 'Alex, you can only speak when asked.', "Alex, we'd like you to stay quiet until asked.", "Alex, we'll ask you when we need you.", 'Alex, no opinions please.', 'Alex, no unsolicited opinions.',
     'Not now, Alex. Only speak when asked.', 'Alex, not now, only speak when we ask.', 'Alex, stop. Only speak when we ask, okay?', 'Alex, shut up. Only speak when asked.', 'Alex, put your hand down. Only speak when asked.', 'No thanks, Alex. Only speak when asked.',
     'Stop interrupting, Alex, please.', "Alex, stop. Don't interrupt us.", 'Alex, stop, no more suggestions.', 'No more suggestions, Alex, thanks.', 'Alex, no more suggestions, okay?',
+    'Stop interrupting us. Alex, stop.', 'Only interrupt when asked. Okay, Alex?', "Please don't interrupt, thanks Alex.", 'Alex? No more suggestions.', 'Alex? Stop. Only speak when asked.', 'Hey Alex? Enough. No more suggestions.',
   ]) assert.equal(viewsRequest(line), 'off', line)
-  for (const line of ['Alex, you can share your views again.', 'Alex, you can speak up again.', 'Alex, feel free to chime in.', 'Alex, you can raise your hand again.', "Alex, it's OK to share your opinion.", 'Alex, chime in any time.', 'Alex, share your thoughts whenever you like.', 'Alex, share your views again.', 'Alex, you can share views again.', 'Alex, raise your hand if you have something.', 'Alex, jump in if you have something to add.']) assert.equal(viewsRequest(line), 'on', line)
+  for (const line of ['Alex, you can share your views again.', 'Alex, you can speak up again.', 'Alex, feel free to chime in.', 'Alex, you can raise your hand again.', "Alex, it's OK to share your opinion.", 'Alex, chime in any time.', 'Alex, share your thoughts whenever you like.', 'Alex, share your views again.', 'Alex, you can share views again.', 'Alex, raise your hand if you have something.', 'Alex, jump in if you have something to add.', 'Alex, can you chime in whenever you have something?']) assert.equal(viewsRequest(line), 'on', line)
   for (const line of [
     'Only speak when we ask.', 'Priya, keep your opinions to yourself.', 'Alex, stay quiet.', 'Alex, never mind.', "Alex, what's your view on the launch?", 'Alex, what do you think?', "Alex, don't share the budget.", 'I told Alex to keep its views to itself.', 'Alex, stop.', 'Alex, stop the presentation.',
     'Alex, no opinions from the vendor yet?', 'Alex, only the budget matters.', 'Alex, only answer when we ask about pricing and tell me the budget.', 'Alex, please leave.', 'Alex, stop sharing your screen.', 'Alex, stop sharing.',
@@ -54,19 +55,20 @@ test('asked to speak only when asked, by name', () => {
   for (const line of [
     'Alex, share your thoughts.', 'Alex, give us your opinion.', 'Alex, can you share your view?', 'Alex, speak up.', 'Alex, can you speak up?', 'Alex, please raise your hand.', 'Alex, go ahead and share your thoughts.',
     'Alex, no suggestions?', 'No thoughts, Alex?', 'No opinions, Alex?', 'No opinions, Alex.', 'No comments, Alex.', 'No further comments, Alex.', 'Please stop interrupting Alex.', "Don't interrupt Alex.", "Alex, stop. What's the timeline?", "Alex, what's the budget? Only speak when asked.",
-    "Please don't interrupt. Sorry, Alex.", 'Please stop interrupting. Sorry, Alex.', "Please don't interrupt. Thanks, Alex.", 'No more suggestions, Alex? Okay, thanks.', 'Alex, no opinions? Okay, thanks.', 'Alex, share your view again.', 'Alex, can you share your views again?', 'Not now, Alex.', "Not now, Alex. What's the budget?",
+    "Please don't interrupt. Sorry, Alex.", 'Please stop interrupting. Sorry, Alex.', "Please don't interrupt. Thanks, Alex.", 'No more suggestions, Alex? Okay, thanks.', 'Alex, no opinions? Okay, thanks.', 'Alex, share your view again.', 'Alex, can you share your views again?', 'Alex, can you share your views again', 'Alex, give us your views again.', "Please don't interrupt, sorry, Alex.", 'No more interruptions. Sorry, Alex.', "Please don't jump in. Sorry, Alex.", "Don't interrupt. Alex, sorry.", 'Alex? No more suggestions?', 'Not now, Alex.', "Not now, Alex. What's the budget?",
   ]) assert.equal(viewsRequest(line), null, line)
   const nova = makeViewWords({ name: 'Nova', variants: [], misheard: [], leaveMisheard: [] })
   assert.deepEqual([nova.request('Nova, only speak when asked.'), nova.request('Alex, only speak when asked.')], ['off', null])
-  for (const line of ["What's your view, Alex?", 'Alex, what do you think?', "Alex, what's on your mind?", "Let's hear your thoughts, Alex.", 'Alex, share your view.']) assert.ok(invitesView(line), line)
+  for (const line of ["What's your view, Alex?", 'Alex, what do you think?', "Alex, what's on your mind?", "Let's hear your thoughts, Alex.", 'Alex, share your view.', 'Feel free to share your view, Alex.', 'Alex, you can share your view now.', 'Alex, you can speak up.']) assert.ok(invitesView(line), line)
   for (const line of ["Alex, what's your view on the budget?", 'What do you think, Priya?', 'What do you think?']) assert.ok(!invitesView(line), line)
 })
 
 test('a line in the brief turns them off, and nothing else in it does', () => {
   for (const text of ['Views: off', '# Acme\n- Opinions: none\n', '**Views:** off', 'No opinions.', 'Give no views', 'views are off', 'Offer no opinions in this one', "Don't offer opinions", 'Share views: off', 'SHARE_VIEWS=off', 'Views and opinions: off', 'Budget.\nViews: off for this meeting.\nMore',
     // With a remark after it.
-    'Views: off (customer meeting)', 'Views: off, customers are on the call', 'Views: off - customer call', '**Views: off** (customers)', 'Views: off for this customer meeting', 'Views: off today', 'Views: off. Humour: off.', 'Views: none (customer meeting)', 'Give no opinions in this meeting, the customer is there.', 'Give no opinions to the customer', 'No views unless asked', 'No opinions, please, customers are there']) assert.ok(viewsOffByBrief(text), text)
-  for (const text of ['', 'Views: on', "Acme's views on pricing", 'Priya has no opinions on it', 'Reviews: none', 'Views: 0.5M a month', 'Views: no changes since May', 'Views are no longer stored', 'Opinions: no one agrees yet', 'No opinions on the vendor yet', 'Page views: 0', 'Views: off by 20%', 'Views: off the charts', 'Views: off-peak 200', 'No opinions on the vendor yet, from legal', 'Views: none of the vendors fit']) assert.ok(!viewsOffByBrief(text), text)
+    'Views: off (customer meeting)', 'Views: off, customers are on the call', 'Views: off - customer call', '**Views: off** (customers)', 'Views: off for this customer meeting', 'Views: off today', 'Views: off. Humour: off.', 'Views: none (customer meeting)', 'Give no opinions in this meeting, the customer is there.', 'Give no opinions to the customer', 'No views unless asked', 'No opinions, please, customers are there',
+    'Views off (customer meeting)', 'Views off for this customer meeting', 'Views: off (3 customers on the call)', 'Views: off (1:1 with Acme)', 'Views: off please (customer meeting)', 'Views: off and humour: off', 'Views: off here', 'Views: off if customers are there', 'Views: off from now on', 'Views: off the whole meeting', 'No opinions today', 'No opinions in this meeting: customers are there', 'Give no opinions in front of the customer']) assert.ok(viewsOffByBrief(text), text)
+  for (const text of ['', 'Views: on', "Acme's views on pricing", 'Priya has no opinions on it', 'Reviews: none', 'Views: 0.5M a month', 'Views: no changes since May', 'Views are no longer stored', 'Opinions: no one agrees yet', 'No opinions on the vendor yet', 'Page views: 0', 'Views: off by 20%', 'Views: off the charts', 'Views: off-peak 200', 'No opinions on the vendor yet, from legal', 'Views: none of the vendors fit', 'Views off by 20%', 'Views: off 20% since May', 'Opinions off the record', 'Views off to a good start', 'Views offline']) assert.ok(!viewsOffByBrief(text), text)
 })
 
 test('the subject shown is a few plain words, and nothing the chat makes a link of', () => {
@@ -447,7 +449,8 @@ test('a view cut off by the page going, or by someone asking Alex something, was
   await until(() => s.inside.consent === 'sent' && !s.inside.turn)
   await sleep(20)
   // At its start, and once most of it has been heard; and with the name in a line of its own.
-  for (const [i, after, called] of [[1, 30, false], [2, 1500, false], [3, 2500, false], [4, 1500, true]] as const) {
+  for (const [i, after, called] of [[1, 30, ''], [2, 1500, ''], [3, 2500, ''], [4, 1500, 'first'], [5, 1500, 'last']] as const) {
+    s.inside.records.hand.views = 0
     s.spoken.length = 0
     assert.ok(s.session.shareView(VIEW).ok, String(i))
     await until(() => s.spoken.length === 1)
@@ -455,9 +458,12 @@ test('a view cut off by the page going, or by someone asking Alex something, was
     s.flux.turn('StartOfTurn')
     s.flux.turn('Update', 'alex why june')
     if (called) {
-      s.flux.says('Alex?')
-      await sleep(50)
-      s.flux.says('Why June and not May?')
+      const said = ['Alex?', 'Why June and not May?']
+      if (called === 'last') said.reverse()
+      s.flux.says(said[0])
+      await sleep(20)
+      s.flux.turn('StartOfTurn')
+      s.flux.says(said[1])
     } else s.flux.says('Alex, why June and not May?')
     await until(() => s.asked.length === i)
     await until(() => !s.inside.turn)
@@ -474,6 +480,46 @@ test('a view cut off by the page going, or by someone asking Alex something, was
   gone.ws.emit('close')
   await sleep(100)
   assert.equal(gone.inside.records.hand.unwanted, 0)
+})
+
+test('told politely to stop over a view, it was not wanted', async t => {
+  for (const line of ['Alex, can you stop?', 'Can you please stop talking, Alex?', 'Alex, can you let us finish?', 'Alex, please let Priya finish her point.', 'Alex, can you be quiet?']) assert.ok(asksToStop(line), line)
+  for (const line of ['Alex, why June and not May?', 'Alex, can you stop the recording?', 'Alex, can you let us know when they finish?']) assert.ok(!asksToStop(line), line)
+  const s = setup(t, { soundMs: 3000 })
+  await until(() => s.inside.consent === 'sent' && !s.inside.turn)
+  await sleep(20)
+  assert.ok(s.session.shareView(VIEW).ok)
+  await until(() => s.spoken.includes(VIEW.spoken))
+  await sleep(1500)
+  s.flux.turn('StartOfTurn')
+  s.flux.turn('Update', 'alex let us finish')
+  s.flux.says('Alex, let us finish please.')
+  await until(() => !s.inside.turn)
+  s.flux.says('So the vendor needs six weeks, and then we test it for two more.')
+  await until(() => s.inside.records.hand.unwanted === 1)
+})
+
+test('"Feel free to share your view, Alex", to its raised hand, is a yes', async t => {
+  for (const line of ['Feel free to share your view, Alex.', 'Alex, you can share your view.']) {
+    const s = setup(t, { how: 'hand' })
+    await s.ready()
+    assert.ok(s.session.shareView(VIEW).ok)
+    await until(() => s.ws.doing().at(-1) === 'raised hand')
+    s.flux.says(line)
+    await until(() => s.spoken.includes(VIEW.spoken), line)
+    assert.equal(s.inside.records.hand.unwanted, 0)
+  }
+})
+
+test('while it is quiet, "only speak when asked" is not answered as if it would answer', async t => {
+  const s = setup(t)
+  await s.ready()
+  s.flux.says('Alex, stay quiet.')
+  await until(() => s.posts.length === 1)
+  s.flux.says('Alex, only speak when asked.')
+  await until(() => s.posts.length === 2)
+  assert.equal(s.posts[1], QUIET_POST)
+  assert.equal(s.inside.records.views, false)
 })
 
 test('a view people had talked over stays unwanted when the page goes after that', () => {

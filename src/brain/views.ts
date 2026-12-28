@@ -7,9 +7,11 @@ import { saidToIt } from './humour.ts'
 const [KEY, OFF_VALUE] = ['(?:shar(?:e|ing)[ _]|unasked )?(?:views?|opinions?)(?: (?:and|or) (?:views?|opinions?))?', '(?:off|no|none|never|0|false)']
 const [MARK, GAP] = ['(?:[^\\p{L}\\p{N}\\n]|\\d+[.)])*', '[^\\p{L}\\p{N}\\n:=]*']
 const NONE = '(?:(?:(?:give|share|offer|volunteer) )?no (?:unasked )?(?:views|opinions)|(?:do not|don[\'’]?t|never) (?:give|share|offer|volunteer)(?: any)?(?: unasked)? (?:views|opinions))'
-const TAILS = '(?:please|by default|unasked|unless (?:we ask|asked)|to (?:the |our |any )?(?:customers?|clients?)|(?:in|for|during) (?:this|the) (?:meeting|call|one)|(?:in|for) this)(?![\\p{L}\\p{N}])'
+const TAILS = '(?:please|by default|unasked|today|here|unless (?:we ask|asked)|(?:to|with|in front of) (?:the |our |any )?(?:customers?|clients?)|(?:in|for|during) (?:this|the) (?:meeting|call|one)|(?:in|for) this)(?![\\p{L}\\p{N}])'
 // What a remark on the request opens with: "(customer meeting)", ", customers are on the call". Not "0.5M".
-const REMARK = '["\'*_`]*\\s*(?:[(,.;!](?!\\d)|[-–—#](?=\\s))'
+const REMARK = '["\'*_`]*\\s*(?:[(;:!]|[.,](?!\\d)|[-–—#](?=\\s))'
+// What makes "off" a fact and no setting: "off by a third", "off the charts", "off-peak".
+const NOT_A_FACT = '(?![\\p{L}\\p{N}]|-\\p{L}|\\s+(?:by|\\d|to an?|the (?:charts?|records?|marks?|scale|coast|back|table))(?![\\p{L}]))'
 const VALUE = `${KEY}${GAP}(?:[:=]|(?:is|are)\\b)${GAP}`
 /**
  * Whether what the owner wrote for the meeting turns its views off: a line of its own such as "Views: off", "Opinions: none" or
@@ -18,8 +20,8 @@ const VALUE = `${KEY}${GAP}(?:[:=]|(?:is|are)\\b)${GAP}`
  */
 const OFF_BY_BRIEF = new RegExp(
   `^${MARK}(?:` +
-    `(?:${VALUE}${OFF_VALUE}|${KEY}${GAP}off|${NONE}|only speak when (?:asked|spoken to))(?:[^\\p{L}\\p{N}\\n]|${TAILS})*$` +
-    `|${VALUE}(?:off|false)(?:${REMARK}|\\s+(?:for|in|during|at|on|with|today|now|because|since|as|when|while|unless|until)\\b)` +
+    `(?:${VALUE}${OFF_VALUE}|${NONE}|only speak when (?:asked|spoken to))(?:[^\\p{L}\\p{N}\\n]|${TAILS})*$` +
+    `|(?:${VALUE}(?:off|false)|${KEY}${GAP}off)${NOT_A_FACT}` +
     `|(?:${VALUE}(?:none|no|never)|${NONE}|only speak when (?:asked|spoken to))(?: ${TAILS})*${REMARK})`,
   'imu',
 )
@@ -57,17 +59,30 @@ const OFFER = `(?:(?:share|give|offer)(?: us)? your ${VIEWS}|speak up|${CHIME}|r
 const HAVING = '(?:when|if|whenever) you (?:have|see|think of|want to say) (?:something|anything|one|any)(?: to (?:say|add|share))?'
 const WHENEVER = `(?:any ?time|whenever you (?:like|want)|${HAVING})`
 const ON = new RegExp(
-  `^(?:(?:you (?:can|may)|feel free to|its (?:ok|okay|fine) to) (?:${OFFER}|(?:share|give|offer) (?:views|opinions))(?: (?:again|too|as well|${WHENEVER}))*|${OFFER}(?: again)? ${WHENEVER}|(?:share|give|offer)(?: us)? your (?:views|opinions) again)${END}`,
+  `^(?:(?:you (?:can|may)|feel free to|its (?:ok|okay|fine) to) (?:${OFFER}|(?:share|give|offer) (?:views|opinions))(?: (?:again|too|as well|${WHENEVER}))*|${OFFER}(?: again)? ${WHENEVER}|(?:share|offer) your (?:views|opinions) again)${END}`,
 )
+const LASTS = new RegExp(` ${WHENEVER}`)
+// "You can share your view", to its raised hand, is "go ahead".
+const NOW = new RegExp(`^(?:you (?:can|may)|feel free to|its (?:ok|okay|fine) to) (?:(?:share|give|offer)(?: us)? your ${VIEWS}|speak(?: up)?|share|${CHIME})${END}`)
+// The request, and then a "sorry" to the assistant: said to whoever interrupted it.
+const CUT_IN = `(?:\\binterrupt(?:ing)?|\\binterruptions|\\b${CHIME}|\\b(?:chiming|jumping|butting|cutting|weighing|stepping) in)`
+const DEFENDS = new RegExp(`${CUT_IN}(?: us| me)?(?: (?:im|so|very))* sorry$`)
+const CUTS_IN = new RegExp(CUT_IN)
 const HEAR = new RegExp(`^(?:(?:whats|what is|what are|(?:lets )?(?:hear|have)|give us|tell us|share|we(?:d| would) (?:like|love) to hear|id (?:like|love) to hear) your (?:view|opinion|thought|take|point|idea|suggestion|comment)s?|what do you think|what are you thinking|what (?:did|do) you want to say|whats on your mind|what is on your mind)(?: (?:then|about (?:this|that|it)|on (?:this|that|it)))?${END}`)
 // What may stand beside the request, in a sentence of its own: "Alex, stop. Only speak when asked."
 const BESIDE = /^(?:(?:please|thanks|thank you|ok|okay|no|hey|sorry|not (?:now|yet)|never ?mind|shut up|(?:put|take) your hand down|lower your hand|stop(?: it| that| talking| there)?|enough|thats enough|be quiet|quiet|shh+|hush)(?: |$))*$/
+
+// Said over a view, these ask something of the assistant, but no question: it is to stop.
+const STOPS =
+  /(?:^| )(?:(?:can|could|would|will) you (?:please |just )?(?:stop(?: it| that| there| talking| speaking| interrupting(?: us| me)?)?|be quiet)|let [\p{L}\p{N}]+ (?:finish|speak|talk)(?: (?:her|his|their|my|our|the|that|this) \p{L}+)?)(?: (?:please|now|first|for now))*$/u
 
 export interface ViewWords {
   /** "Alex, only speak when we ask" ('off') or "Alex, you can speak up again" ('on'), said to it by name. Else null. */
   request(line: string): 'off' | 'on' | null
   /** "What's your view, Alex?": an invitation, when its hand is up for a view. */
   invites(line: string): boolean
+  /** "Alex, can you stop?", "Alex, let Priya finish": no question about what it was saying. */
+  stops(line: string): boolean
 }
 
 /** The rules for these names. Pure, as makeJokesRequest is. */
@@ -99,17 +114,33 @@ export function makeViewWords(agent: AgentName): ViewWords {
   }
   /** "Please don't interrupt. Sorry, Alex." is said to whoever interrupted it. */
   const toSomeoneElse = (line: string): boolean => {
+    const words = wordsOf(line)
+    const at = words.findIndex(word => names.has(word))
+    if (at === words.length - 1 && DEFENDS.test(words.slice(0, at).join(' '))) return true
     const sentences = line.split(/[.!?…]+/).map(wordsOf)
-    const at = sentences.findIndex(words => words.some(word => /^interrupt(?:ing)?$/.test(word)))
-    return at >= 0 && sentences.findIndex(words => words.some(word => names.has(word))) > at
+    const named = sentences.findIndex(sentence => sentence.some(word => names.has(word)))
+    const then = (sentences[named] ?? []).map(word => (names.has(word) ? '@' : word)).join(' ')
+    return CUTS_IN.test(sentences.slice(0, Math.max(0, named)).flat().join(' ')) && /^(?:(?:(?:im|so|very) )*sorry @|@ (?:(?:im|so|very) )*sorry|(?:thanks|thank you) @$)/.test(then)
   }
-  // "Can you share your views again?" asks to hear them once more.
-  const allows = (line: string) => ON.test(said(line) ?? '') && !(/\?\s*$/.test(line) && /\b(?:can|could|would|will) you\b/i.test(line))
+  /** "Alex? No more suggestions." calls it first: no question. */
+  const called = (line: string): string => {
+    const at = line.indexOf('?')
+    const words = wordsOf(line.slice(0, Math.max(0, at)))
+    const rest = line.slice(at + 1)
+    return words.some(word => names.has(word)) && words.every(word => names.has(word) || /^(?:hey|ok|okay|sorry)$/.test(word)) && wordsOf(rest).length ? `${line.slice(0, at)},${rest}` : line
+  }
+  // "Can you share your views again?" asks to hear them once more, unless it is for "whenever you have something".
+  const allows = (line: string) => ON.test(said(line) ?? '') && (!/\b(?:can|could|would|will) you\b/i.test(line) || LASTS.test(wordsOf(line).join(' ')))
   return {
-    request: line => ((isOff(line) || partIsOff(line)) && !toSomeoneElse(line) ? 'off' : allows(line) ? 'on' : null),
-    invites: line => HEAR.test(said(line) ?? ''),
+    request: raw => {
+      const line = called(raw)
+      return (isOff(line) || partIsOff(line)) && !toSomeoneElse(line) ? 'off' : allows(line) ? 'on' : null
+    },
+    invites: line => [HEAR, NOW].some(rule => rule.test(said(line) ?? '')),
+    stops: line => STOPS.test(wordsOf(line).filter((word, i, words) => i < words.length - 1 || !names.has(word)).join(' ')),
   }
 }
 const RULES = makeViewWords(identity)
 export const viewsRequest = RULES.request
 export const invitesView = RULES.invites
+export const asksToStop = RULES.stops

@@ -47,6 +47,8 @@ function setup(opts: {
   chat?: string[]
   /** A local test has no bot. */
   bot?: false
+  /** SHARE_VIEWS is on. */
+  viewWords?: boolean
 }) {
   const ws = new FakeSocket()
   const flux = new FakeFlux()
@@ -55,6 +57,7 @@ function setup(opts: {
   const meetingKey = `handoff-${process.pid}-${++meetings}`
   const session = new MeetingSession(ws as any, { meetingKey, botId: opts.bot === false ? undefined : `bot-${meetingKey}`, platform: 'Zoom' }, {
     brain: { async *respond({ latest, unanswered }: { latest: string; unanswered?: string }) { yield* reply(latest, unanswered) } } as any,
+    ...(opts.viewWords ? { viewWords: true } : {}),
     bridge: opts.bridge ?? ({ ask: opts.ask ?? (async () => ({ spoken: 'Here is the answer.' })), notify: () => {} } as any),
     brief: () => '',
     flux: () => flux as any,
@@ -546,6 +549,24 @@ test('a question typed in the chat: its promised answer comes there though Alex 
     const ack = await reply({ spoken: 'In March.' })
     assert.deepEqual([ack.kept, ack.posted], [true, posted || undefined], how)
     assert.equal(chat.length - before, posted ? 1 : 0, how)
+    session.transcript.delete()
+  }
+})
+
+test('with SHARE_VIEWS on, "never mind" beside "only speak when asked" takes the promised answer back too', async () => {
+  for (const [line, how, posted] of [['Alex, never mind. Only speak when asked.', 'said', false], ['Alex, never mind. Only speak when asked.', 'typed', false], ['Alex, only speak when asked.', 'said', true]] as const) {
+    const { sessions, bridge, reply } = silentSession(40)
+    const chat: string[] = []
+    const { flux, spoken, session } = setup({ bridge, chat, viewWords: true, reply: (latest, unanswered) => (unanswered ? [] : [{ kind: 'ask_session', question: latest }]) })
+    sessions.add(session)
+    flux.endTurn('Alex, when does the pilot start?')
+    await until(() => spoken.includes(NOT_YET_LINE))
+    await settle()
+    if (how === 'typed') session.chatMessage({ pid: 7, name: 'Priya', text: line, toEveryone: true, botId: 'bot-1' })
+    else flux.endTurn(line)
+    await settle()
+    await reply({ spoken: 'In March.' })
+    assert.equal(chat.some(post => post.includes('In March.')), posted, `${how}: ${line}`)
     session.transcript.delete()
   }
 })
