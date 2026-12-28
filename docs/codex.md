@@ -90,7 +90,7 @@ To let it read your knowledge sources, turn its shell on, between meetings, by c
 view_image = false
 shell_tool = true
 ```
-Do that only where nothing secret is within your user's reach outside this folder, or for a meeting whose people you trust: what it can read, someone in the meeting can ask it for. With the shell off it keeps everything else (checked: `exec_command` and `write_stdin` went, and `view_image` with its own switch). A model that edits with `apply_patch` keeps that tool: in the check it wrote a file in `briefs/`, and was refused one beside it. In a clone the file is committed, so `git status` shows your change: keep it out of your commits.
+Do that only where nothing secret is within your user's reach outside this folder, or for a meeting whose people you trust: what it can read, someone in the meeting can ask it for. With the shell off it keeps everything else (checked: `exec_command` and `write_stdin` went, and `view_image` with its own switch). A model that edits with `apply_patch` keeps that tool: in the check it wrote a file in `briefs/`, and was refused one beside it. In a clone the file is committed, so `git status` shows your change: keep it out of your commits, and when you update, run `git stash` before `git pull` and `git stash pop` after it.
 
 ## The floor
 
