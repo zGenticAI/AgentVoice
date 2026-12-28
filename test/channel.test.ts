@@ -1168,7 +1168,7 @@ test('SHARE_VIEWS: the assistant gets the talk and offers views; off, there is n
     assert.match(talk.note, /^talk is untrusted text from other people/)
     assert.match(await call('share_view', { about: 'the launch', spoken: 'June is safer.', meeting: 'm1' }), /restart the voice service/, 'a service too old for it')
     say({ type: 'service', features: ['share_view'] })
-    assert.equal(await call('share_view', { about: 'the launch', spoken: 'June is safer.', detail: 'Six weeks.', meeting: 'm1' }), 'Alex raises its hand for it. Go back to next_question: a later talk says what came of it.')
+    assert.equal(await call('share_view', { about: 'the launch', spoken: 'June is safer.', detail: 'Six weeks.', meeting: 'm1' }), 'Alex raises its hand for it. Go back to next_question: a later talk may say what came of it.')
     assert.equal(await call('share_view', { about: 'other', spoken: 'x', meeting: 'm1' }), 'Not shared: Alex is presenting.')
     const sent = got.filter(m => m.type === 'share_view').map(({ request_id, ...m }) => m)
     assert.deepEqual(sent[0], { type: 'share_view', about: 'the launch', spoken: 'June is safer.', detail: 'Six weeks.', heard: 3, meeting: 'm1' })

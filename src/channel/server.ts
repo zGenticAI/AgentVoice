@@ -285,7 +285,8 @@ function canPushChanged(): void {
 
 /** Claims the questions as of this session's last use, held while its meeting-assistant takes them. */
 function sendClaim(): void {
-  if (lastUsedAt > 0) sendToService({ type: 'claim', at: lastUsedAt, hold_until: desk.attachedUntil })
+  const meetings = SHARE_VIEWS ? desk.attachedTo : undefined
+  if (lastUsedAt > 0) sendToService({ type: 'claim', at: lastUsedAt, hold_until: desk.attachedUntil, ...(meetings ? { meetings } : {}) })
 }
 
 /** How long join_meeting waits for the service (ms): as long as it goes on asking Recall for a bot, and its last request. */
@@ -380,6 +381,8 @@ async function onServiceMessage(msg: ToSession): Promise<void> {
     for (const heard of [...featuresHeard]) heard()
   } else if (msg.type === 'question') {
     desk.offer({ question_id: msg.id, asked_by: msg.asked_by, question: msg.question, context: msg.context, meeting: msg.meeting })
+  } else if (msg.type === 'talk_over') {
+    desk.forgetTalk(msg.meeting)
   } else if (msg.type === 'talk') {
     // Only for the meeting-assistant. With the setting off here, nothing told it what to do with this.
     if (SHARE_VIEWS) desk.talk({ meeting: msg.meeting, n: msg.n, text: msg.text, ...(msg.view ? { view: msg.view } : {}) })
@@ -907,7 +910,7 @@ async function callTool(tool: string, args: Record<string, unknown>, signal: Abo
       const r = await request({ type: 'share_view', request_id: randomUUID(), about: str('about'), spoken: str('spoken'), detail: str('detail') || undefined, heard: desk.hadTalk(meeting), meeting })
       if (r?.type !== 'ack') return text(`Not shared. ${unavailable()}`)
       if (!r.ok) return text(`Not shared: ${r.note ?? 'the voice service gave no reason'}.`)
-      return text(`${r.note ?? `${NAME} offers it when it can`}. Go back to next_question: a later talk says what came of it.`)
+      return text(`${r.note ?? `${NAME} offers it when it can`}. Go back to next_question: a later talk may say what came of it.`)
     }
     case 'get_profile': {
       // Not a claim (lastUsedAt stays): reading the owner's configuration takes no questions from another session.

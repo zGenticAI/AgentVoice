@@ -130,6 +130,13 @@ export class QuestionDesk {
     return until > Date.now() ? until : 0
   }
 
+  /** The meetings the attached assistants named, or undefined when one named none, so takes any. */
+  get attachedTo(): string[] | undefined {
+    const now = Date.now()
+    const keys = [...this.waiters.map(w => w.meeting ?? ANY), ...[...this.returnedAt].filter(([, at]) => now - at < this.graceMs).map(([key]) => key)]
+    return keys.includes(ANY) ? undefined : [...new Set(keys)]
+  }
+
   /** True when next(…, meeting) would return at once. */
   ready(meeting?: string): boolean {
     return this.queue.some(item => takes(meeting, item.question.meeting)) || this.endFor(meeting) !== null || this.talkFor(meeting) !== undefined
@@ -171,6 +178,12 @@ export class QuestionDesk {
     waiter.deliver(this.takeTalk(talk.meeting))
   }
 
+  /** The meeting is over: nothing of its talk is kept. */
+  forgetTalk(meeting: string): void {
+    this.talks.delete(meeting)
+    this.had.delete(meeting)
+  }
+
   /** The number of the last piece of a meeting's talk an assistant here had, 0 for none. With no meeting named, of the only one. */
   hadTalk(meeting?: string): number {
     return (meeting === undefined ? (this.had.size === 1 ? [...this.had.values()][0] : 0) : this.had.get(meeting)) ?? 0
@@ -205,8 +218,7 @@ export class QuestionDesk {
     this.current = meeting
     this.ends.delete(meeting)
     // The voice service counts the pieces from the start again.
-    this.talks.delete(meeting)
-    this.had.delete(meeting)
+    this.forgetTalk(meeting)
   }
 
   /** A meeting ended. Its assistant hears it on this and every later call. The main session is told separately. */
@@ -214,8 +226,7 @@ export class QuestionDesk {
     this.ends.delete(end.meeting)
     this.ends.set(end.meeting, end)
     for (const key of [...this.ends.keys()].slice(0, Math.max(0, this.ends.size - ENDS_KEPT))) this.ends.delete(key)
-    this.talks.delete(end.meeting)
-    this.had.delete(end.meeting)
+    this.forgetTalk(end.meeting)
     // Unless a newer meeting has started or is being joined, this is now the latest meeting's end.
     const latest = this.current === null || this.current === end.meeting
     if (latest) {

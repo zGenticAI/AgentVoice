@@ -1242,4 +1242,18 @@ test('the talk of a meeting goes only to a session whose meeting-assistant is ta
   void bridge.ask(question, 100)
   await settle()
   assert.deepEqual([y.questions().length, x.questions().length], [1, 0])
+
+  // Two sessions, each with an assistant for a meeting of its own: each gets its own meeting's talk, whoever claimed last.
+  y.send({ type: 'claim', hold_until: Date.now() + 5000, meetings: ['m'] })
+  x.send({ type: 'claim', hold_until: Date.now() + 5000, meetings: ['m2'] })
+  await settle()
+  assert.deepEqual(['m', 'm2', 'm3'].map(meeting => bridge.talk(meeting, 2, `Speaker: in ${meeting}`)), [true, true, false])
+  await settle()
+  const texts = (link: typeof x) => link.got.filter(m => m.type === 'talk' && m.n === 2).map(m => m.text)
+  assert.deepEqual([texts(y), texts(x)], [['Speaker: in m'], ['Speaker: in m2']])
+  // The end of a meeting goes to the session the questions go to; one that had its talk lets that go.
+  bridge.notify({ type: 'meeting_ended', meeting: 'm', transcript_file: '', questions: [] } as never)
+  await settle()
+  assert.deepEqual(y.got.filter(m => m.type === 'talk_over').map(m => m.meeting), ['m'])
+  assert.deepEqual(x.got.filter(m => m.type === 'talk_over'), [])
 })

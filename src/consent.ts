@@ -276,11 +276,19 @@ export const HELLO_LINE = LINES.hello
 export const GOODBYE_LINE = LINES.goodbye
 export const NO_JOKES_LINE = LINES.noJokes
 export const SOURCE_LINES = LINES.sources
-export const FIXED_LINES: readonly string[] = fixedLines(LINES)
+// A meeting whose brief says "Views: off" is not told of any (joinLine).
+const NO_VIEWS_JOINS = PACK || config.shareViews === 'off' ? null : [consentLines(identity).join, slidesLines(identity).join]
+export const FIXED_LINES: readonly string[] = [...fixedLines(LINES), ...(NO_VIEWS_JOINS ? [NO_VIEWS_JOINS[0]] : [])]
 
 // The lines of a meeting with slides, for the assistant this process is.
 export const SLIDES_LINES = slidesLines(identity, PACK ? 'off' : config.shareViews)
-export const SLIDES_FIXED_LINES: readonly string[] = slidesFixedLines(SLIDES_LINES)
+export const SLIDES_FIXED_LINES: readonly string[] = [...slidesFixedLines(SLIDES_LINES), ...(NO_VIEWS_JOINS ? [NO_VIEWS_JOINS[1]] : [])]
+
+/** The line one meeting is told on joining: with slides or without, and with the views it may be offered. */
+export function joinLine(slides: boolean, views: ShareViews): string {
+  if (PACK) return slides ? SLIDES_LINES.join : LINES.join
+  return slides ? slidesLines(identity, views).join : consentLines(identity, views).join
+}
 
 /**
  * The lines the line cache keeps: the fixed lines, and the slides lines too once presenting is on for any platform

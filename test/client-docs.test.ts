@@ -47,7 +47,7 @@ test('the pages say exactly which tools ask first, as the committed configs set 
   const prompts = Object.keys(tools).filter(name => (tools[name] as TomlTable).approval_mode === 'prompt')
   assert.equal(prompts.length, 3)
   const listed = `\`${prompts.slice(0, -1).join('`, `')}\` and \`${prompts.at(-1)}\``
-  assert.ok(CODEX.includes(`${listed} ask every time, also when the meeting-assistant calls them; the other nine never ask`), listed)
+  assert.ok(CODEX.includes(`${listed} ask every time, also when the meeting-assistant calls them; the others never ask`), listed)
   const asks = (OPENCODE_CONFIG.permissions as OpenCodeRule[]).filter(rule => rule.effect === 'ask')
   const words: Record<string, string> = { shell: 'every shell command', edit: 'every edit', webfetch: 'fetching a web page', external_directory: 'any folder outside this one' }
   // (npm run join and npm run slides have rules of their own beside the one for every command.)

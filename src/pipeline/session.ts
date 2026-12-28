@@ -18,7 +18,7 @@ import { isCancelRequest, isLeaveReply, isLeaveRequest } from '../brain/text.ts'
 import { invitesView, viewsOffByBrief, viewsRequest } from '../brain/views.ts'
 import { type GaveUp, type LineVerdict, type OfferedView, type SessionAnswer, type SessionBridge, type ToSession, wholeAnswer } from '../bridge.ts'
 import {
-  BACK_LINE, CHECKING_LINES, FAILED_LINE, GOODBYE_LINE, HELLO_LINE, type HintPlatform, IN_CHAT_POST, JOIN_LINE, LEAVE_LINE, NOT_YET_LINE, NO_JOKES_LINE, NO_VIEWS_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, handPost,
+  BACK_LINE, CHECKING_LINES, FAILED_LINE, GOODBYE_LINE, HELLO_LINE, type HintPlatform, IN_CHAT_POST, LEAVE_LINE, NOT_YET_LINE, NO_JOKES_LINE, NO_VIEWS_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, REFUSAL_LINE, SESSION_OFFLINE_LINE, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, handPost, joinLine,
 } from '../consent.ts'
 import { config } from '../config.ts'
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
@@ -378,8 +378,11 @@ interface OpenQuestion {
     given: OfferedView
     /** Someone told Alex, with its hand up for it, to go ahead. Else Alex says it of its own accord. */
     invited: boolean
-    /** Called once the meeting begins to hear it, or has it in the chat. */
+    /** Called once, when the meeting begins to hear it, or has it in the chat. */
     sounded: () => void
+    /** The meeting has it, and its detail: said again, neither goes out twice. */
+    had?: boolean
+    detailed?: boolean
   }
   timer: AnswerTimer
 }
@@ -830,6 +833,7 @@ export class MeetingSession {
     this.forgetQuestion()
     this.hand?.lower('off')
     this.listener?.drop()
+    this.listener?.excuse()
     if (this.playback.paused) this.playback.stop()
     // A consent line cut off is said again, in full, once the page is back.
     if (this.consent === 'saying') this.consent = 'due'
@@ -968,7 +972,7 @@ export class MeetingSession {
     if (replaced) replaced.byConsent = true
     const greeting = this.runTurn(async signal => {
       // A meeting with slides has its own consent line, which says how to start them.
-      const complete = await this.say(this.presenter ? SLIDES_LINES.join : JOIN_LINE, signal)
+      const complete = await this.say(joinLine(this.presenter !== null, this.listener ? this.deps.shareViews!.how : 'off'), signal)
       // Not when it was stopped: by then the timings may already be the goodbye's.
       if (signal.aborted) return
       // Where it ends in what went out to the page: a page that drops and comes back having had less is told it again.
@@ -1279,7 +1283,7 @@ export class MeetingSession {
   shareView(view: OfferedView): { ok: boolean; note?: string } {
     const refused = this.refusal()
     if (refused) return refused
-    if (!this.listener) return { ok: false, note: `the voice service is running without SHARE_VIEWS (or in another language than English), so ${identity.name} speaks only when asked` }
+    if (!this.listener) return { ok: false, note: `the voice service runs without SHARE_VIEWS (or in another language than English), or the brief ${identity.name} joined with says "Views: off", so ${identity.name} speaks only when asked` }
     return this.listener.offer(view)
   }
 
@@ -1544,6 +1548,8 @@ export class MeetingSession {
     if (views === 'off') {
       this.untaken = null
       const heard = verdict('views', 'no_views')
+      // "Alex, stop. Only speak when asked."
+      if (isCancelRequest(text)) this.cancel()
       if (this.records.mode === 'aloud' && this.mayChime()) return this.chime(NO_VIEWS_LINE, heard)
       return void this.postTyped(NO_VIEWS_LINE)
     }
@@ -1633,6 +1639,8 @@ export class MeetingSession {
     if (!filler) this.untaken = null
     const whole = !follows && (!awaiting || passes || before?.verdict.another) && before && talk && talk.from - before.at <= FOLLOW_ON_MS && this.completes(before, text, how) ? before : null
     const addressed = how === 'asked' || (awaiting && !another && !passes) || follows !== null || whole !== null
+    // Asked something over a view it was saying, that was no word against the view.
+    if (addressed && talk?.cut) this.listener?.excuse()
     if (!addressed && how === 'called') {
       this.awaitingUntil = Date.now() + (this.deps.calledWindowMs ?? CALLED_WINDOW_MS)
       this.windowKind = 'called'
@@ -1704,6 +1712,7 @@ export class MeetingSession {
     const talk = opts.talk ?? null
     const { question } = this
     const changed = this.records.mode !== mode
+    if (changed && this.records.mode === 'quiet') this.listener?.skip()
     this.records.mode = mode
     // What it is doing stops, as for "never mind", the slides included.
     if (mode === 'quiet') this.cancel()
@@ -2483,7 +2492,12 @@ export class MeetingSession {
 
   /** Someone told Alex, whose hand was raised, to go ahead: it answers the question the hand was raised for. */
   private answerHand({ question, view }: Raised, heard: Verdict, turnEnd: TurnEnd = {}): Promise<void> {
-    if (view) return this.take(this.viewOf(view, heard, { invited: true, sounded: () => {} }, turnEnd))
+    if (view) {
+      const asked = this.viewOf(view, heard, { invited: true, sounded: () => this.listener?.lowered(view, 'said') }, turnEnd)
+      return this.take(asked).finally(() => {
+        if (!asked.view!.had) this.listener?.lowered(view, 'passed')
+      })
+    }
     this.questions.push(question)
     this.presenter?.hold('question')
     return this.take({ text: question, lines: [{ text: question, span: null }], askers: [], last: question, added: 0, inParts: false, verdict: heard, at: this.clock(), signal: null, sound: null, timer: new AnswerTimer(turnEnd) })
@@ -2504,18 +2518,24 @@ export class MeetingSession {
    * Gives a view the owner's session had Alex offer: aloud, or in the chat, as the meeting wants its answers. One nobody asked for
    * is not said once people have talked on: say() leaves it, as it does an answer nobody waits for.
    */
-  private async giveView(question: OpenQuestion, { given, invited, sounded }: NonNullable<OpenQuestion['view']>, signal: AbortSignal, heard: Verdict): Promise<void> {
-    const { about, spoken: words, detail } = given
+  private async giveView(question: OpenQuestion, view: NonNullable<OpenQuestion['view']>, signal: AbortSignal, heard: Verdict): Promise<void> {
+    const { given, invited } = view
+    const { about, spoken: words } = given
+    const detail = view.detailed ? undefined : given.detail
     const gave = () => {
       heard.outcome = 'gave_view'
-      sounded()
+      view.detailed = true
+      if (view.had) return
+      view.had = true
+      view.sounded()
       if (!invited) this.keepView(given)
     }
     if (this.records.mode === 'chat') {
       question.posted = true
       await this.postAnswerTo(question, () => this.postAnswer(about, { spoken: words, ...(detail ? { detail } : {}) }))
-      if (question.sent) gave()
-      return
+      if (question.sent) return gave()
+      // The host has turned the chat off, say: aloud then, as an answer is, if someone asked to hear it.
+      if (signal.aborted || !invited) return
     }
     question.rest = !invited
     question.onSound = () => {
@@ -2536,6 +2556,7 @@ export class MeetingSession {
 
   /** "Alex, only speak when we ask" ('off'), or that it may offer views again. */
   private wantsViews(views: 'off' | 'on'): void {
+    if (views === 'on' && !this.records.views) this.listener?.skip()
     this.records.views = views === 'on'
     // Its hand stays down too, for questions nobody answers as well (RAISE_HAND).
     this.records.hand.unwanted = views === 'on' ? 0 : MAX_UNWANTED
@@ -2555,7 +2576,8 @@ export class MeetingSession {
 
   /** What the session's views use of this one (src/pipeline/listen.ts). */
   private listenHost(): ListenHost {
-    let told: Line | null = null
+    // Not a place in the transcript: a line nobody heard is taken out of it again.
+    const told = new WeakSet<Line>()
     return {
       clock: () => this.clock(),
       quietMs: () => this.quietMs(),
@@ -2573,14 +2595,16 @@ export class MeetingSession {
       },
       tell: (n, maxChars, view) => {
         const { lines } = this.transcript
-        const from = told ? lines.lastIndexOf(told) + 1 : 0
         // Not the script of its slides, which the session has. The latest of it, when there is more than fits.
-        const said = lines.slice(from).filter(l => !l.kind).map(l => `${l.speaker}: ${l.text}`)
+        const said = lines.filter(l => !l.kind && !told.has(l)).map(l => `${l.speaker}: ${l.text}`)
         while (said.length > 1 && said.join('\n').length > maxChars) said.shift()
         const text = said.join('\n').slice(-maxChars).toWellFormed()
         if (!text || !(this.deps.bridge.talk?.(this.opts.meetingKey, n, text, view) ?? false)) return false
-        told = lines.at(-1) ?? null
+        for (const line of lines) told.add(line)
         return true
+      },
+      skip: () => {
+        for (const line of this.transcript.lines) told.add(line)
       },
       fits: async (view, since, signal) => (await this.deps.brain.viewFits?.({ about: view.about, view: view.spoken, since: since.slice(-TALKED_ON_LINES), signal }).catch(() => null)) ?? null,
       raise: view => {
@@ -2615,7 +2639,8 @@ export class MeetingSession {
       },
       lowered: (how, { view }) => {
         console.log(`[hand] its hand is down: ${how}`)
-        if (view) this.listener?.lowered(view, how === 'taken' ? 'said' : how === 'ignored' || how === 'declined' ? 'not_wanted' : 'passed')
+        // Told to go ahead, what comes of it is known once it has been said (answerHand).
+        if (view && how !== 'taken') this.listener?.lowered(view, how === 'ignored' || how === 'declined' ? 'not_wanted' : 'passed')
         this.showDoing()
       },
     }

@@ -62,6 +62,8 @@ export type ToSession =
   // SHARE_VIEWS: what has been said in the meeting since the last one, for the meeting-assistant that takes its questions, and
   // for nobody else. n counts them. view: what came of the last view it offered, once. An older channel ignores it.
   | { type: 'talk'; meeting: string; n: number; text: string; view?: ViewOutcome }
+  // That meeting is over, for a session that was sent talk of it and doesn't hear of its end: what it still has of it goes.
+  | { type: 'talk_over'; meeting: string }
   // To a session that is not known to get what it is sent, while a meeting is on whose questions would reach nobody: its
   // channel checks (src/channel/sink.ts, EventCheck). An older channel ignores it.
   | { type: 'check_events'; meeting: string }
@@ -125,7 +127,8 @@ export type FromSession =
   | { type: 'no_taker'; id: string }
   // "Send the questions to me". at: when this session last used join_meeting, reply or next_question
   // (epoch ms; now if left out). hold_until: until when its meeting-assistant is taking questions.
-  | { type: 'claim'; at?: number; hold_until?: number }
+  // meetings: the ones they are for, left out when they take any. Only with SHARE_VIEWS on, for the talk.
+  | { type: 'claim'; at?: number; hold_until?: number; meetings?: string[] }
   // request_id: acknowledged with whether Alex will say it (older channel servers leave it out: no ack).
   // more: this is not all of the answer, and the next part follows (only to a service with 'reply_parts').
   | { type: 'reply'; id: string; spoken: string; detail?: string; more?: boolean; request_id?: string }
@@ -364,6 +367,10 @@ interface Link {
   at: number
   /** Until when its meeting-assistant is taking questions (epoch ms). */
   holdUntil: number
+  /** The meetings its meeting-assistant named, or undefined when it takes any. */
+  meetings?: string[]
+  /** The meetings it was sent talk of. */
+  talkOf: Set<string>
   /** Orders claims made in the same millisecond. */
   seq: number
   /** Whether it can be sent a question no meeting-assistant is taking (its hello says; an older channel can). */
@@ -460,7 +467,7 @@ export class SessionBridge {
   }
 
   attach(ws: WebSocket): void {
-    const link: Link = { ws, n: ++this.linked, at: 0, holdUntil: 0, seq: 0, canPush: true, unconfirmed: false, joins: new Map() }
+    const link: Link = { ws, n: ++this.linked, at: 0, holdUntil: 0, seq: 0, canPush: true, unconfirmed: false, talkOf: new Set(), joins: new Map() }
     this.links.push(link)
     console.log(`[bridge] Coding session linked (${this.links.length} linked)`)
     this.send(link, { type: 'service', features: [...SERVICE_FEATURES] })
@@ -491,17 +498,25 @@ export class SessionBridge {
     const targets = this.targets()
     const sent = msg.type === 'meeting_ended' && targets.length > 1 ? { ...msg, several: true } : msg
     for (const link of targets) this.send(link, sent)
+    if (msg.type === 'meeting_ended') {
+      // Another session's meeting-assistant may still have some of its talk to take.
+      for (const link of this.links) if (link.talkOf.delete(msg.meeting) && !targets.includes(link)) this.send(link, { type: 'talk_over', meeting: msg.meeting })
+    }
     if (msg.type === 'meeting_started') setTimeout(() => this.warnUnconfirmed(), this.unconfirmedAfterMs).unref()
   }
 
   /**
-   * Gives what was said in a meeting to the session whose meeting-assistant is taking the questions. Whether there is one: the talk
-   * never goes into a session itself, where each piece would start a turn.
+   * Gives what was said in a meeting to the session whose meeting-assistant takes that meeting's questions, or any meeting's.
+   * Whether there is one: the talk never goes into a session itself, where each piece would start a turn, nor to an assistant
+   * that is there for another meeting.
    */
   talk(meeting: string, n: number, text: string, view?: ViewOutcome): boolean {
-    const { active } = this
-    if (!active || active.holdUntil <= Date.now()) return false
-    this.send(active, { type: 'talk', meeting, n, text, ...(view ? { view } : {}) })
+    const now = Date.now()
+    const takers = this.links.filter(l => isOpen(l) && l.holdUntil > now && (!l.meetings || l.meetings.includes(meeting)))
+    const [taker] = takers.sort((a, b) => Number(Boolean(b.meetings)) - Number(Boolean(a.meetings)) || byLatestUse(a, b))
+    if (!taker) return false
+    taker.talkOf.add(meeting)
+    this.send(taker, { type: 'talk', meeting, n, text, ...(view ? { view } : {}) })
     return true
   }
 
@@ -784,6 +799,7 @@ export class SessionBridge {
       }
       case 'claim':
         this.claim(link, num(msg.at), num(msg.hold_until))
+        link.meetings = Array.isArray(msg.meetings) ? msg.meetings.filter(m => typeof m === 'string').slice(0, 100) : undefined
         break
       case 'reply': {
         // Answering a question claims the next ones, keeping any hold its assistant has.

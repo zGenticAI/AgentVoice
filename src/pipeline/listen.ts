@@ -54,6 +54,8 @@ export interface ListenHost {
   quietMs(): number
   /** Gives the session what was said since the last piece (the latest maxChars of it). False with no session to give it to. */
   tell(n: number, maxChars: number, view?: ViewOutcome): boolean
+  /** What has been said so far is not given to the session as talk. */
+  skip(): void
   /** Whether a view is still worth offering, after what was said since. Never throws: null when that can't be told. */
   fits(view: OfferedView, since: readonly string[], signal: AbortSignal): Promise<boolean | null>
   /** Raises its hand for the view. */
@@ -77,6 +79,8 @@ interface SaidView {
   about: string
   heard: Verdict
   sounded: boolean
+  /** What stopped it was no word against it: the connection dropped, or someone asked the assistant something. */
+  excused: boolean
 }
 
 export class Listener {
@@ -127,7 +131,8 @@ export class Listener {
     const spoken = view.spoken.toWellFormed().trim()
     if (!spoken) return { ok: false, note: '"spoken" was empty' }
     if (spoken.length > MAX_VIEW_CHARS) return { ok: false, note: `"spoken" is longer than two short sentences (${MAX_VIEW_CHARS} characters at most): put the rest in "detail"` }
-    const at = this.pieces.get(view.heard ?? 0) ?? this.count
+    // Of a piece it doesn't know (one from before a restart, say), all it has kept counts as said since.
+    const at = this.pieces.get(view.heard ?? 0) ?? this.count - this.lines.length
     const since = this.lines.slice(Math.max(0, this.lines.length - (this.count - at)))
     const unread = since.reduce((words, line) => words + wordsThatCount(line), 0) >= TALKED_ON_WORDS
     this.waiting = { view: { about, spoken, ...(view.detail?.trim() ? { detail: view.detail.trim() } : {}) }, at: this.host.clock(), since: at === this.count ? [] : since, unread: at !== this.count && unread, looks: 0, look: null }
@@ -141,6 +146,17 @@ export class Listener {
   /** What came of the view its hand was up for. */
   lowered(view: OfferedView, outcome: ViewOutcome['outcome']): void {
     this.outcome = { about: view.about, outcome }
+  }
+
+  /** The view being said is not stopped for being unwanted, whatever stops it now. */
+  excuse(): void {
+    if (this.last) this.last.excused = true
+  }
+
+  /** The meeting wanted it out of what was said until now: "stay quiet", or "only speak when we ask". The session is not sent that afterwards. */
+  skip(): void {
+    this.words = 0
+    this.host.skip()
   }
 
   /** Lets go of a view not offered yet. */
@@ -179,8 +195,10 @@ export class Listener {
     const { last } = this
     // Not while the meeting may still hear it: it can still be stopped.
     if (!last || last.heard.outcome === 'answering' || !this.host.free()) return
+    // Whoever stopped it is still talking: what they say tells why.
+    if (last.heard.outcome === 'cut_off' && this.host.quietMs() === 0) return
     this.last = null
-    const unwanted = last.sounded && last.heard.outcome === 'cut_off'
+    const unwanted = last.sounded && !last.excused && last.heard.outcome === 'cut_off'
     if (unwanted) this.record.unwanted++
     this.outcome = { about: last.about, outcome: unwanted ? 'not_wanted' : last.sounded ? 'said' : 'passed' }
   }
@@ -198,7 +216,8 @@ export class Listener {
     // While it could offer nothing, the session needn't follow: it is given the latest of it once it could again.
     this.settle()
     // Nor before it can say what came of the last one: that takes a moment more.
-    if (this.last || this.closed()) return
+    // Nor while the assistant is busy: whoever it asks for an answer has to be waiting for a question then, not reading talk.
+    if (this.last || !host.free() || this.closed()) return
     this.tell()
   }
 
@@ -244,7 +263,7 @@ export class Listener {
       return host.raise(view)
     }
     const heard: Verdict = { at: Date.now(), text: view.about, reading: 'views', outcome: 'answering', duringConsent: false, handed: false }
-    const last: SaidView = { about: view.about, heard, sounded: false }
+    const last: SaidView = { about: view.about, heard, sounded: false, excused: false }
     this.last = last
     host.say(view, heard, () => {
       if (last.sounded) return

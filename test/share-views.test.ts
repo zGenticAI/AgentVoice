@@ -11,9 +11,9 @@ import type { OfferedView, ViewOutcome } from '../src/bridge.ts'
 import { QuestionDesk, TALK_CHARS } from '../src/channel/questions.ts'
 import { shareViewDescription, shareViewsRule } from '../src/channel/share-views.ts'
 import { shareViewsSetting, viewsInLanguage } from '../src/config.ts'
-import { cachedLines, consentLines, fixedLines, joinChatMessage, slidesLines } from '../src/consent.ts'
+import { cachedLines, consentLines, fixedLines, joinChatMessage, joinLine, slidesLines } from '../src/consent.ts'
 import { MAX_UNWANTED } from '../src/pipeline/hand.ts'
-import { MAX_VIEWS, MAX_VIEW_CHARS } from '../src/pipeline/listen.ts'
+import { LISTEN_TIMING, MAX_VIEWS, MAX_VIEW_CHARS } from '../src/pipeline/listen.ts'
 import { MeetingSession } from '../src/pipeline/session.ts'
 import { botRequest } from '../src/recall.ts'
 
@@ -38,12 +38,20 @@ test('asked to speak only when asked, by name', () => {
     'Alex, only speak when we ask.', 'Alex, only speak when asked.', 'Alex, please only speak when spoken to.', "Alex, don't speak unless we ask you.", 'Alex, keep your views to yourself.', 'Alex, keep your opinions to yourself, please.', 'No more opinions, Alex.',
     "Alex, don't share your views.", 'Alex, stop sharing your opinions.', 'Alex, stop raising your hand.', 'Please stop interrupting, Alex.', 'Alex, stop interrupting us.', 'Alex, just answer when asked.', 'Okay Alex, from now on only speak when someone asks you.', 'Alex, stay quiet unless we ask you.',
     "Alex, only chime in when you're asked.", 'Alex, speak only when we call on you.', 'No more suggestions, Alex.', "Alex, don't raise your hand again.", 'Alex, stop volunteering opinions.',
+    // With "stop" or "thanks" beside it, and more ways to say it.
+    'Alex, stop. Only speak when asked.', "Alex, that's enough, only speak when asked.", 'Alex, stop talking. Only speak when we ask.', 'Only speak when asked, Alex, please.', "Alex, don't interrupt us.", "Alex, don't chime in.", 'Alex, stop talking unless asked.',
+    'Alex, only share your views when we ask for them.', 'Alex, you should only speak when asked.', 'Alex, you can only speak when asked.', "Alex, we'd like you to stay quiet until asked.", "Alex, we'll ask you when we need you.", 'Alex, no opinions please.', 'Alex, no unsolicited opinions.',
   ]) assert.equal(viewsRequest(line), 'off', line)
-  for (const line of ['Alex, you can share your views again.', 'Alex, you can speak up again.', 'Alex, feel free to chime in.', 'Alex, you can raise your hand again.']) assert.equal(viewsRequest(line), 'on', line)
+  for (const line of ['Alex, you can share your views again.', 'Alex, you can speak up again.', 'Alex, feel free to chime in.', 'Alex, you can raise your hand again.', "Alex, it's OK to share your opinion.", 'Alex, chime in any time.', 'Alex, share your thoughts whenever you like.']) assert.equal(viewsRequest(line), 'on', line)
   for (const line of [
     'Only speak when we ask.', 'Priya, keep your opinions to yourself.', 'Alex, stay quiet.', 'Alex, never mind.', "Alex, what's your view on the launch?", 'Alex, what do you think?', "Alex, don't share the budget.", 'I told Alex to keep its views to itself.', 'Alex, stop.', 'Alex, stop the presentation.',
     'Alex, no opinions from the vendor yet?', 'Alex, only the budget matters.', 'Alex, only answer when we ask about pricing and tell me the budget.', 'Alex, please leave.', 'Alex, stop sharing your screen.', 'Alex, stop sharing.',
   ]) assert.notEqual(viewsRequest(line), 'off', line)
+  // Asked for one view, or to speak louder, it is not told that it may offer them again; and none of these asks for silence.
+  for (const line of [
+    'Alex, share your thoughts.', 'Alex, give us your opinion.', 'Alex, can you share your view?', 'Alex, speak up.', 'Alex, can you speak up?', 'Alex, please raise your hand.', 'Alex, go ahead and share your thoughts.',
+    'Alex, no suggestions?', 'No thoughts, Alex?', 'No opinions, Alex?', 'No opinions, Alex.', 'No comments, Alex.', 'No further comments, Alex.', 'Please stop interrupting Alex.', "Don't interrupt Alex.", "Alex, stop. What's the timeline?", "Alex, what's the budget? Only speak when asked.",
+  ]) assert.equal(viewsRequest(line), null, line)
   const nova = makeViewWords({ name: 'Nova', variants: [], misheard: [], leaveMisheard: [] })
   assert.deepEqual([nova.request('Nova, only speak when asked.'), nova.request('Alex, only speak when asked.')], ['off', null])
   for (const line of ["What's your view, Alex?", 'Alex, what do you think?', "Alex, what's on your mind?", "Let's hear your thoughts, Alex.", 'Alex, share your view.']) assert.ok(invitesView(line), line)
@@ -51,8 +59,8 @@ test('asked to speak only when asked, by name', () => {
 })
 
 test('a line in the brief turns them off, and nothing else in it does', () => {
-  for (const text of ['Views: off', '# Acme\n- Opinions: none\n', '**Views:** off', 'No opinions.', 'Give no views', 'views are off', 'Offer no opinions in this one']) assert.ok(viewsOffByBrief(text), text)
-  for (const text of ['', 'Views: on', "Acme's views on pricing", 'Priya has no opinions on it', 'Reviews: none']) assert.ok(!viewsOffByBrief(text), text)
+  for (const text of ['Views: off', '# Acme\n- Opinions: none\n', '**Views:** off', 'No opinions.', 'Give no views', 'views are off', 'Offer no opinions in this one', "Don't offer opinions", 'Share views: off', 'SHARE_VIEWS=off', 'Views and opinions: off', 'Budget.\nViews: off for this meeting.\nMore']) assert.ok(viewsOffByBrief(text), text)
+  for (const text of ['', 'Views: on', "Acme's views on pricing", 'Priya has no opinions on it', 'Reviews: none', 'Views: 0.5M a month', 'Views: no changes since May', 'Views are no longer stored', 'Opinions: no one agrees yet', 'No opinions on the vendor yet', 'Page views: 0']) assert.ok(!viewsOffByBrief(text), text)
 })
 
 test('the subject shown is a few plain words, and nothing the chat makes a link of', () => {
@@ -87,7 +95,7 @@ const VIEW: OfferedView = { about: 'the launch date', spoken: "One thing on May:
 interface Fit { about: string; view: string; since: readonly string[] }
 interface Told { n: number; text: string; view?: ViewOutcome }
 
-function setup(t: TestContext, o: { how?: 'hand' | 'aloud'; fits?: (f: Fit) => boolean | null | Promise<boolean | null>; attached?: () => boolean; brief?: string; views?: null; key?: string; gapMs?: number; everyMs?: number; pauseMs?: number; waitMs?: number; upMs?: number; voiceMs?: number; soundMs?: number; raiseHand?: boolean } = {}) {
+function setup(t: TestContext, o: { how?: 'hand' | 'aloud'; fits?: (f: Fit) => boolean | null | Promise<boolean | null>; attached?: () => boolean; brief?: string; views?: null; key?: string; gapMs?: number; everyMs?: number; pauseMs?: number; waitMs?: number; upMs?: number; voiceMs?: number; soundMs?: number; raiseHand?: boolean; chatFails?: () => boolean } = {}) {
   const ws = new FakeSocket()
   const flux = new FakeFlux()
   const spoken: string[] = []
@@ -119,7 +127,10 @@ function setup(t: TestContext, o: { how?: 'hand' | 'aloud'; fits?: (f: Fit) => b
       yield Buffer.alloc(o.soundMs && text === VIEW.spoken ? Math.round(o.soundMs * 48) & ~1 : 2)
     },
     recall: {
-      sendChat: async (_bot: string, message: string) => void posts.push(message),
+      sendChat: async (_bot: string, message: string) => {
+        if (o.chatFails?.()) throw new Error('the chat is off')
+        posts.push(message)
+      },
       leaveCall: async () => {},
       deleteMedia: async () => true,
       howBotEnded: async () => ({ kind: 'ended', sub_code: 'call_ended_by_host' }) as const,
@@ -411,6 +422,92 @@ test('where the meeting asked for answers in the chat, a view goes there', async
   assert.equal(s.inside.records.hand.views, 1)
 })
 
+test('where the chat takes nothing, a view someone asked to hear is said aloud', async t => {
+  let off = false
+  const s = setup(t, { how: 'hand', chatFails: () => off })
+  await s.ready()
+  s.flux.says('Alex, answer in the chat.')
+  await until(() => s.posts.length === 1)
+  assert.ok(s.session.shareView(VIEW).ok)
+  await until(() => s.ws.doing().at(-1) === 'raised hand')
+  off = true
+  s.flux.says('Go ahead, Alex.')
+  await until(() => s.spoken.includes(VIEW.spoken))
+})
+
+test('a view cut off by the page going, or by someone asking Alex something, was not unwanted', async t => {
+  const s = setup(t, { soundMs: 3000 })
+  await until(() => s.inside.consent === 'sent' && !s.inside.turn)
+  await sleep(20)
+  for (let i = 1; i <= MAX_UNWANTED + 1; i++) {
+    s.spoken.length = 0
+    assert.ok(s.session.shareView(VIEW).ok, String(i))
+    await until(() => s.spoken.length === 1)
+    await sleep(30)
+    s.flux.turn('StartOfTurn')
+    s.flux.turn('Update', 'alex why june')
+    s.flux.says('Alex, why June and not May?')
+    await until(() => s.asked.length === i)
+    await until(() => !s.inside.turn)
+    await sleep(300)
+    assert.equal(s.inside.records.hand.unwanted, 0)
+  }
+
+  const gone = setup(t, { soundMs: 3000 })
+  await until(() => gone.inside.consent === 'sent' && !gone.inside.turn)
+  await sleep(20)
+  assert.ok(gone.session.shareView(VIEW).ok)
+  await until(() => gone.spoken.length === 1)
+  await sleep(30)
+  gone.ws.emit('close')
+  await sleep(100)
+  assert.equal(gone.inside.records.hand.unwanted, 0)
+})
+
+test('typed in the chat, "only speak when asked" stops the view being said', async t => {
+  const s = setup(t, { soundMs: 3000 })
+  await until(() => s.inside.consent === 'sent' && !s.inside.turn)
+  await sleep(20)
+  assert.ok(s.session.shareView(VIEW).ok)
+  await until(() => s.spoken.includes(VIEW.spoken))
+  await sleep(30)
+  const cleared = s.ws.sent.filter(m => m.type === 'clear').length
+  s.session.chatMessage({ pid: 7, name: 'Priya', text: 'Alex, only speak when asked', toEveryone: true, botId: `bot-${s.meetingKey}` } as never)
+  await until(() => s.posts.some(post => /I'll speak only when asked/.test(post)))
+  assert.ok(s.ws.sent.filter(m => m.type === 'clear').length > cleared)
+  assert.equal(s.session.shareView(VIEW).ok, false)
+})
+
+test('what was said while it was asked to stay out of it is not sent to the session afterwards', async t => {
+  const s = setup(t)
+  await s.ready()
+  s.flux.says('Alex, stay quiet.')
+  await until(() => s.inside.records.mode === 'quiet')
+  s.flux.says('This part about the salaries is only for the few of us here.')
+  await sleep(HOLD)
+  s.flux.says('Alex, you can talk again.')
+  await until(() => s.inside.records.mode === 'aloud')
+  s.flux.says('Right, back to the launch plan and what the vendor needs from us.')
+  await until(() => s.talk.length > 0)
+  await sleep(HOLD)
+  assert.match(s.talk.map(piece => piece.text).join('\n'), /back to the launch plan/)
+  assert.doesNotMatch(s.talk.map(piece => piece.text).join('\n'), /salaries/)
+})
+
+test('a view on a piece Alex no longer knows is checked against all it has kept', async t => {
+  const s = setup(t, { fits: () => false })
+  await s.ready()
+  s.flux.says('We have just agreed to move the launch to June, because of the vendor.')
+  await sleep(HOLD)
+  assert.ok(s.session.shareView({ ...VIEW, heard: 99 }).ok)
+  await until(() => s.looks.length === 1)
+  assert.match(s.looks[0].since.join(' '), /agreed to move the launch/)
+})
+
+test('the limits people are told of in the documentation', () => {
+  assert.deepEqual([LISTEN_TIMING.pauseMs, LISTEN_TIMING.waitMs, LISTEN_TIMING.gapMs, LISTEN_TIMING.everyMs, MAX_VIEWS, MAX_UNWANTED], [2000, 20_000, 300_000, 30_000, 6, 2])
+})
+
 test('a view that ends on a question takes no reply that is not said to Alex', async t => {
   const s = setup(t)
   await s.ready()
@@ -475,6 +572,19 @@ test('the meeting-assistant gets the talk from next_question, after any question
   assert.equal(desk.hadTalk('m1'), 0)
 })
 
+test('the claim says which meetings the attached assistants are for, and a meeting that is over leaves no talk', async () => {
+  const desk = new QuestionDesk(() => {}, 1000)
+  const waiting = desk.next(20, undefined, 'm1')
+  assert.deepEqual(desk.attachedTo, ['m1'])
+  await waiting
+  assert.deepEqual(desk.attachedTo, ['m1'], 'also between two calls')
+  await desk.next(1, undefined, undefined)
+  assert.equal(desk.attachedTo, undefined, 'one that names none takes any')
+  desk.talk({ meeting: 'm2', n: 1, text: 'Speaker: gone' })
+  desk.forgetTalk('m2')
+  assert.deepEqual(await desk.next(1), { none: true })
+})
+
 test('the rules for the session: seldom, its own sources only, nothing given away, and no way round a refusal', () => {
   const names = { name: 'Nova', owner: 'Sam' }
   assert.equal(shareViewsRule('off', names), '')
@@ -497,6 +607,10 @@ test('the meeting is told on joining, in the chat and aloud, only when it is on;
   assert.match(slidesLines(id, 'aloud').join, /when you say my name, and now and then offer a view of my own\. I also have slides/)
   assert.ok(fixedLines(consentLines(id, 'hand')).includes("Sure. I'll speak only when asked."))
   assert.ok(!cachedLines([]).some(line => /only when asked/.test(line)))
+  for (const slides of [false, true]) {
+    assert.match(joinLine(slides, 'hand'), /raise my hand when I have a view/)
+    assert.doesNotMatch(joinLine(slides, 'off'), /view/, 'as where the brief says "Views: off"')
+  }
   const plan = { meetingUrl: 'https://zoom.us/j/1', pageUrl: 'https://agent.example/agent' }
   const said = (views?: 'hand') => JSON.stringify(botRequest({ ...plan, ...(views ? { views } : {}) }))
   assert.match(said('hand'), /follows the talk too/)

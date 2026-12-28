@@ -25,13 +25,8 @@ export const mayBeLight = (had: LightRecord, now: number): boolean => had.count 
  * "Humour: off", "- Humor: none" or "No jokes". Read as widely as that: wrongly read, it only keeps the assistant plain.
  */
 export function plainByBrief(...texts: readonly string[]): boolean {
-  return offInBrief('humou?r|jokes', 'no (?:humou?r|jokes|joking)', texts)
-}
-
-/** Whether one of the owner's texts has a line that turns something off: "<what>: off" and the like, or the phrase given. */
-export function offInBrief(what: string, phrase: string, texts: readonly string[]): boolean {
   const [mark, gap] = ['(?:[^\\p{L}\\p{N}\\n]|\\d+[.)])*', '[^\\p{L}\\p{N}\\n:=]*']
-  const off = new RegExp(`^${mark}(?:(?:${what})${gap}(?:(?:[:=]|(?:is|are)\\b)${gap}(?:off|no|none|never|0|false)|off)|${phrase})(?![\\p{L}\\p{N}])`, 'imu')
+  const off = new RegExp(`^${mark}(?:(?:humou?r|jokes)${gap}(?:(?:[:=]|(?:is|are)\\b)${gap}(?:off|no|none|never|0|false)|off)|no (?:humou?r|jokes|joking))(?![\\p{L}\\p{N}])`, 'imu')
   return texts.some(text => off.test(text))
 }
 
