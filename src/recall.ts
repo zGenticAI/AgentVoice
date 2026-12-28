@@ -90,6 +90,8 @@ export interface BotPlan {
   chat?: boolean
   /** The assistant may raise its hand (RAISE_HAND): the notice says so. */
   hand?: boolean
+  /** The owner's session may register the meeting's action items (ACTION_ITEMS): the notice says so. */
+  actionItems?: boolean
   /**
    * Only for a meeting joined with slides to present: the chat notice says so, and the silence timer allows for a
    * presentation. minutes: the script's own estimate of its length, if it gives one. Without it, the request is
@@ -153,7 +155,7 @@ export function botRequest(plan: BotPlan): Record<string, unknown> {
     // Output audio can stutter on the default bot size.
     variant: { zoom: 'web_4_core', google_meet: 'web_4_core', microsoft_teams: 'web_4_core' },
     // A meeting with slides gets the notice that says so: set here, it never needs changing later.
-    chat: { on_bot_join: { send_to: 'everyone', message: joinChatMessage(undefined, undefined, { slides: Boolean(plan.slides), names: plan.names, chat: plan.chat, hand: plan.hand }) } },
+    chat: { on_bot_join: { send_to: 'everyone', message: joinChatMessage(undefined, undefined, { slides: Boolean(plan.slides), names: plan.names, chat: plan.chat, hand: plan.hand, actionItems: plan.actionItems }) } },
     // Recall gets the bot out by itself (https://docs.recall.ai/docs/automatic-leaving-behavior, and bot_create for the
     // fields): after 10 minutes in a waiting room; 5 minutes after it got in if nobody else has joined (Recall's default
     // is 20); after 15 minutes in which nobody has said anything, counted once it has been in the call 10 minutes

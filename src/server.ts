@@ -295,6 +295,8 @@ export interface ServiceConfig {
   chatQuestions?: boolean
   /** RAISE_HAND: the assistant raises its hand for a question nobody answers, and the chat notice says so. Off unless set. */
   raiseHand?: boolean
+  /** ACTION_ITEMS: the owner's session may register a meeting's action items, and the chat notice says so. Off unless set. */
+  actionItems?: boolean
   /** How long Recall's events connection may stay unheard before it is cut, and how often it is pinged (ms). */
   recallSilenceMs?: number
   recallPingMs?: number
@@ -789,6 +791,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ...(naming ? { names: true } : {}),
       ...(chatting ? { chat: true } : {}),
       ...(!probing && cfg.raiseHand ? { hand: true } : {}),
+      ...(cfg.actionItems ? { actionItems: true } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
     const creation = deps.createBot(plan, { ...patience, signal: patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal })
@@ -1648,6 +1651,7 @@ async function main(): Promise<void> {
       speakerNames: config.speakerNames,
       chatQuestions: config.chatQuestions,
       raiseHand: config.raiseHand,
+      actionItems: config.actionItems !== 'off',
     },
     {
       createBot: recall.createBot,

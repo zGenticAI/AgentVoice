@@ -58,6 +58,7 @@ The rules for English know its grammar. The rules for the others know where the 
 
 - **Say the name first, or last after a pause:** "Alex, ¿...?" or "¿Qué opinas, Alex?". With no pause after the name, a line that doesn't start with a word they know is taken as talk about Alex, and gets no answer.
 - **Asking it to leave needs the same care as in English:** the name, then the request, and nothing after it. Some forms also tell of someone ("Alex quitte la réunion" is "Alex is leaving the meeting"), so they count only with a pause after the name. Removing Alex from the participant list always works.
+- **[Action items](minutes-and-data.md#action-items)** work in every language: ask Alex to note one as you would ask it anything else, by name.
 - If it misses a question, ask your coding session why Alex didn't answer, and say what was said when you report it.
 
 ## What stays in English only

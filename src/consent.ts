@@ -96,13 +96,14 @@ export function handPost(topic: string, name = identity.name): string {
  * The notice posted in the meeting chat when the assistant joins. With slides: the variant for a meeting it has slides
  * to present in, which says so and how to pause them. With names: it says the transcript has who spoke. With chat:
  * it says the assistant reads this chat, and that a leave request may be typed. With hand (English only): it says the assistant
- * may look for an answer that nobody asked it for, and raise its hand. It is set when the bot is created, so it
+ * may look for an answer that nobody asked it for, and raise its hand. With actionItems: that
+ * the summary's action items may go into the owner's task list. It is set when the bot is created, so it
  * never changes later.
  */
 export function joinChatMessage(
   id: Pick<Names, 'name' | 'owner'> = identity,
   retentionDays = config.retentionDays,
-  opts: { slides?: boolean; names?: boolean; chat?: boolean; hand?: boolean } = {},
+  opts: { slides?: boolean; names?: boolean; chat?: boolean; hand?: boolean; actionItems?: boolean } = {},
   pack: LanguagePack | null = PACK,
 ): string {
   // In a meeting that isn't in English: in its language first, then in English, for whoever doesn't read it.
@@ -112,17 +113,18 @@ export function joinChatMessage(
   const transcribe = `I transcribe this meeting${names}${opts.chat ? `${names ? '' : ','} and read this chat,` : ''}`
   const say = opts.chat ? 'say or type' : 'say'
   const hand = opts.hand ? ' If nobody answers a question, I may check whether I have the answer, and raise my hand on my camera and in this chat.' : ''
+  const items = opts.actionItems ? ` Its action items may go into ${owner}'s task list.` : ''
   if (opts.slides) {
     return (
       `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
-      `and I'll present slides ${owner} prepared when asked.${hand} Afterwards I send ${owner} a summary to keep. I keep no ` +
+      `and I'll present slides ${owner} prepared when asked.${hand} Afterwards I send ${owner} a summary to keep.${items} I keep no ` +
       `recording of the meeting, and I delete my own transcripts and summaries after ${retentionDays} days. To pause my ` +
       `slides, say "${name}, pause". To stop me, ${say} "${name}, please leave" or remove me.`
     )
   }
   return (
     `${defaultBotName(name, owner)} has joined. ${transcribe} to answer questions when asked by name, ` +
-    `and afterwards I send ${owner} a summary to keep.${hand} I keep no recording of the meeting, and I delete my own ` +
+    `and afterwards I send ${owner} a summary to keep.${items}${hand} I keep no recording of the meeting, and I delete my own ` +
     `transcripts and summaries after ${retentionDays} days. To keep me quiet, say "${name}, stay quiet". To stop me, ${say} "${name}, please leave" or remove me.`
     // A link to your own privacy notice could follow here (the README's "Responsible use" says what it should cover).
   )

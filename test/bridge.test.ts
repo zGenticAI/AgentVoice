@@ -81,6 +81,25 @@ test('several sessions stay linked, and the one that claims gets the questions',
   wss.close()
 })
 
+test('the end of a meeting says when several sessions were told of it, as none has claimed its questions', async () => {
+  const bridge = new SessionBridge(quiet())
+  const { wss, port } = serve(bridge)
+  const a = await link(port)
+  const b = await link(port)
+  const over = { type: 'meeting_ended' as const, meeting: 'm', transcript_file: '/t.md', questions: [], minutes_file: '/m.md' }
+  bridge.notify(over)
+  await settle()
+  assert.deepEqual([a.got, b.got], [[{ ...over, several: true }], [{ ...over, several: true }]])
+  a.send({ type: 'claim' })
+  await settle()
+  bridge.notify(over)
+  await settle()
+  assert.deepEqual([a.got.at(-1), a.got.length, b.got.length], [over, 2, 1])
+  a.ws.close()
+  b.ws.close()
+  wss.close()
+})
+
 test('reading the transcript, saving the brief or posting in the chat does not take the questions', async () => {
   const bridge = new SessionBridge(quiet())
   const { wss, port } = serve(bridge)

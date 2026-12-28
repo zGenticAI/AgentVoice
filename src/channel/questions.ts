@@ -49,6 +49,8 @@ export interface MeetingEnd {
   minutes_file: string
   no_minutes?: string
   minutes_error?: string
+  /** What the session does about its action items (action-items.ts), while ACTION_ITEMS is on and there are minutes. */
+  action_items?: string
 }
 
 export type Delivery = { question: Question } | { meeting_ended: MeetingEnd } | { none: true }

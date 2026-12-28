@@ -3024,9 +3024,10 @@ export class MeetingSession {
       const no_minutes = LEFT_NOTES[this.records.left ?? 'asked'] + (this.records.reported ? LEFT_EARLIER_NOTE : '')
       return { type: 'meeting_ended', meeting, transcript_file: '', questions: [], minutes_file: '', no_minutes }
     }
+    const items = config.actionItems !== 'off' ? { action_items: true } : {}
     // How far the slides got, so the owner can join again --from there: only in a meeting with slides.
     const presentation = this.presenter ? { presentation: this.presenter.summary() } : {}
-    return { type: 'meeting_ended', meeting, transcript_file: this.transcript.file, questions: [...this.questions, ...this.typed], minutes_file: '', ...presentation }
+    return { type: 'meeting_ended', meeting, transcript_file: this.transcript.file, questions: [...this.questions, ...this.typed], minutes_file: '', ...items, ...presentation }
   }
 
   /**
@@ -3101,6 +3102,7 @@ export class MeetingSession {
         brief: this.deps.brief(),
         questions: [...this.questions, ...this.typed],
         ...(this.transcript.lines.some(l => l.speaker.endsWith(IN_CHAT)) ? { chat: true } : {}),
+        ...(config.actionItems !== 'off' ? { actionItems: true } : {}),
         platform: this.opts.platform,
         startedAt: this.startedAt,
         endedAt: new Date(),

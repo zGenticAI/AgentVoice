@@ -2,6 +2,18 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
+## Unreleased
+
+### New
+
+- Action items go into your backlog. With `ACTION_ITEMS=ask`, your coding session shows you a meeting's action items once it has ended, and registers the ones you pick where you keep such things: GitHub issues, Linear, Jira, whatever it has a tool for. With `auto` it registers yours without asking. It only ever adds new items. In the meeting, "Alex, take an action item: …" is noted. A new `## Backlog` section in your profile says which backlog. Off unless you set it ([Action items](docs/minutes-and-data.md#action-items)).
+- "Alex, what do you think?" about your work now goes to your coding session, which gives a view and the reason for it. Alex says it as its own view, never as yours. The session tells the meeting-assistant beforehand where the work stands and which way it would go ([What Alex thinks](docs/in-a-meeting.md#what-alex-thinks)).
+
+### Changed
+
+- With `ACTION_ITEMS` on, the chat notice adds that the summary's action items may go into your task list.
+- "Alex, weigh in on this", "Let's hear Alex's thoughts", "Alex, make a note: …" and "Alex, put that on the list" now count as said to Alex.
+
 ## 0.6.0
 
 Alex is easier to have in a meeting: it speaks more like a colleague, says when it is still looking something up, stays out of talk that has moved on, and takes questions during slides. Read "What you need to do" first when you upgrade, and check your voice before 31 December 2026. It has been tested with stand-ins for the services, not in a real meeting: try one you host first.

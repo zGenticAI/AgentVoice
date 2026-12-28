@@ -259,7 +259,7 @@ const REQUESTS = new Set([
   'create', 'define', 'describe', 'draft', 'elaborate', 'estimate', 'expand', 'explain', 'find', 'generate', 'give', 'go', 'help',
   'introduce', 'list', 'look', 'note', 'outline', 'prepare', 'provide', 'pull', 'quote', 'read', 'recap', 'remember', 'remind',
   'repeat', 'review', 'run', 'say', 'schedule', 'send', 'share',
-  'show', 'spell', 'start', 'suggest', 'sum', 'summarise', 'summarize', 'take', 'talk', 'tell', 'translate', 'walk', 'write',
+  'show', 'spell', 'start', 'suggest', 'sum', 'summarise', 'summarize', 'take', 'talk', 'tell', 'translate', 'walk', 'weigh', 'write',
 ])
 
 // Requests whose first word alone could start a remark ("let me see", "get well soon", "open question", "we need to move
@@ -268,7 +268,17 @@ const REQUEST_PHRASES = new RegExp(`^ (?:${[
   'let (?:me|us) know', 'get (?:me|us) ', 'update (?:me|us|everyone|everybody|the)', 'open (?:the|up the)', 'put together',
   'set (?:out|up) (?:the|a|an|our|your)', 'speak (?:up|louder|slower|more|a (?:bit|little))',
   "(?:i|we) need (?:the|an?|some|your) ", "(?:i|we)(?:'?d| would) like (?:the|an?|some|your) ",
-  "let'?s (?:hear|have|get) your",
+  "let'?s (?:hear|have|get) your", "let'?s hear what you",
+].join('|')})`)
+
+// Something to take down, or to correct: "Alex, action item for Priya: update the deck.", "Alex, change that to Monday.".
+// No goodbye starts like this, so it counts after a greeting or thanks too: "Thanks Alex, put that on the list."
+const TAKE_DOWN = new RegExp(`^ (?:${[
+  '(?:(?:an?|another|one more|new) )*(?:action (?:item|point)|todo) ', 'make (?:(?:it|that|this) )?(?:a|an|another) (?:(?:new|quick) )?(?:note|action (?:item|point)|todo) ',
+  '(?:log|record|capture|track|register) (?:(?:it|that|this) as )?(?:a|an|another) (?:new )?action (?:item|point) ',
+  'put (?:it|that|this|them|those|these) (?:down|on (?:the|my|our) (?:(?:to do|todo|action|action item) )?(?:list|backlog)|in the (?:list|backlog|action items|minutes)) ',
+  '(?:change|move) (?:(?:it|that|this) to|(?:that|this|the last) (?:one|item|action (?:item|point))) ',
+  '(?:drop|remove|delete) (?:that|this|the last) (?:one|item|action (?:item|point)) ',
 ].join('|')})`)
 
 // Words that open a question. Contractions are here because people say "what's" far more than "what is",
@@ -408,7 +418,7 @@ const REPEAT = new RegExp(`^ (?:${[
 const WONDER = new RegExp(`^ (?:${[
   'i was wondering', "i'?m wondering", 'i am wondering', 'i wonder', "i'?d like to know", 'i would like to know', 'i want to know',
   "i'?m curious", 'i am curious', 'i need you to', 'we need you to', "i'?d like you to", 'i want you to', "i'?d love to hear",
-  "we'?d love to hear",
+  "we'?d love to hear", "(?:i|we)(?:'?d| would) like to hear (?:your|what you)", '(?:i|we) want to hear (?:your|what you)',
 ].join('|')})\\b`)
 
 // Verb forms that only follow a subject. Right after the name with no comma, they mean the name is the
@@ -472,6 +482,14 @@ const SAY_VERBS = new Set([
   'answer', 'clarify', 'confirm', 'describe', 'elaborate', 'explain', 'give', 'recap', 'remind', 'repeat', 'summarise', 'summarize',
   'tell', 'walk',
 ])
+// "Let's hear Alex's thoughts.", "I'd like to hear what Alex thinks.": asked for by whoever has the floor.
+const TO_HEAR = /^ (?:let'?s|let us|(?:i|we)(?:'?d| would) (?:like|love) to|can we|could we|shall we) (?:hear|get|have) (what )?$/
+// What of the assistant's is asked for so. Not its call or its turn: "Let's have Alex's call on Tuesday."
+const HEARD = new Set(['thoughts', 'take', 'view', 'views', 'opinion', 'opinions', 'input', 'feedback', 'verdict', 'recommendation', 'advice'])
+// Asked for some other time, so not now: "Let's hear Alex's thoughts on it after the break."
+const SOME_OTHER_TIME = / (?:after|before|by|until|later|tomorrow|offline|afterwards) /
+// What can come before it, with a comma: "Before we move on, let's hear Alex's thoughts." Not "Sarah, can we get ...".
+const LEADS_IN = /^ (?:before|after|if|when|while|since|as|now that) /
 // "I have a question for Alex.", "Quick question for Alex": the question is coming, and it is Alex's.
 const QUESTION_FOR = new RegExp(` (?:(?:i|we) (?:have|had|got)|(?:i|we)'?ve got|here'?s|quick|one|another|next|my) (?:\\S+ ){0,4}?questions? (?:is )?for $`)
 
@@ -860,7 +878,7 @@ function asks(said: Word[], question: boolean, named: boolean, room = false, gre
   const line = textOf(said)
   if (question) return true
   if (PLEASANTRY.test(line)) return false
-  if (REPEAT.test(line) || WONDER.test(line)) return true
+  if (REPEAT.test(line) || WONDER.test(line) || TAKE_DOWN.test(line)) return true
   const [first, second] = said.map(w => w.text)
   if (first === 'please') return said.length > 1 // "please stop" was caught above
   if (REQUESTS.has(first)) return true
@@ -941,7 +959,7 @@ function carriesInto(sentence: Word[], greeted = false): boolean {
   // Without a question mark, only a clear request carries: "Alex, one more thing. Tell us about security."
   const [first, second] = said.map(w => w.text)
   const toYou = (AUXILIARIES.has(first) || MODALS.has(first)) && second === 'you'
-  return endsOnMark(sentence) || REQUESTS.has(first) || first === 'please' || toYou
+  return endsOnMark(sentence) || REQUESTS.has(first) || TAKE_DOWN.test(textOf(said)) || first === 'please' || toYou
 }
 
 interface Use {
@@ -1010,13 +1028,28 @@ function closesQuestion(before: Word[]): boolean {
   return false
 }
 
+/** "Let's hear Alex's thoughts", "I'd like to hear what Alex thinks". */
+function asksToHear(before: Word[], name: Word, rest: Word[]): boolean {
+  if (!rest.length) return false
+  const comma = LEADS_IN.test(textOf(before)) ? before.findLastIndex(w => /,/.test(w.after)) + 1 : 0
+  const asked = TO_HEAR.exec(textOf(before.slice(comma || opening(before, true).end)))
+  if (!asked || SOME_OTHER_TIME.test(textOf(rest))) return false
+  const next = rest[1]?.text
+  if (next && !YOUR_ASKS_ON.has(next) && !(asked[1] && next === 'of')) return false
+  if (asked[1]) return rest[0].text === 'thinks'
+  // "James' thoughts" as speech recognition may write it: the apostrophe is then no part of the word.
+  return (name.text.endsWith("'s") || (name.text.endsWith('s') && /^['’]/.test(name.after))) && HEARD.has(rest[0].text)
+}
+
 /** How the name at this position in the sentence is used. */
 function nameUse(sentence: Word[], at: number): Use {
   const name = sentence[at]
   // "Alex's answer", "Alex's right": talked about.
-  if (name.text.includes("'")) return { how: 'mentioned', carries: false }
   const before = sentence.slice(0, at)
   const rest = sentence.slice(at + 1)
+  // But "Let's hear Alex's thoughts on this." asks for them.
+  if (asksToHear(before, name, rest)) return { how: 'asked', carries: false }
+  if (name.text.includes("'")) return { how: 'mentioned', carries: false }
   const question = endsOnMark(sentence)
   // "Alex, Sam's assistant, is recording this, is that OK?": introduced, so talked about.
   if (name.after.includes(',') && introduces(rest)) return { how: 'mentioned', carries: false }
@@ -1416,7 +1449,7 @@ export const GRAMMAR_WORDS: ReadonlySet<string> = wordsIn(
   ASIDES, HOLDS, APOLOGIES, TOPICS, REQUESTS, QUESTION_WORDS, ANY, AUXILIARIES, ASKED_ABOUT, YOU, YOUR_ASKS, YOUR_ASKS_ON, YOU_POLITE,
   YOU_NOT_ASKED, ROOM, NOT_A_NAME, NOT_A_NAME_AT_THE_END, CALL_OFF, CALLED_OFF.flat(), STATEMENTS, MODALS, SUBJECTS, AFTER_THERE,
   BARE_VERBS, ADVERBS, PRONOUNS, DETERMINERS, OPINIONS, NOT_POSSESSIVE, DESCRIBES, ASKED_AFTER_VERB,
-  TO_THE_ROOM, ROOM_QUESTION, STOP, DONE, HOLD, POLITE_HOLD, TAG, PUT_OFF, PLEASANTRY, REPEAT, WONDER,
+  TO_THE_ROOM, ROOM_QUESTION, STOP, DONE, HOLD, POLITE_HOLD, TAG, PUT_OFF, PLEASANTRY, REPEAT, WONDER, TAKE_DOWN,
   // Not NAMES_A_THING or NOT_A_THING: they only look at the words before the name, so a name that is one (Guy) breaks nothing.
   REQUEST_PHRASES, QUESTION_FOR, THIRD_PERSON, SAY_VERBS, CLOSING_PRONOUNS, TAKES_A_NAME,
   // Words the functions above look for themselves.
