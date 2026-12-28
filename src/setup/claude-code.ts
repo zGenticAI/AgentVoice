@@ -2,7 +2,7 @@
 // that folder only (local scope), started by absolute paths into the installed package with the AgentVoice folder in
 // its own environment (AGENTVOICE_HOME). The floor (.claude/settings.json, deny rules only) and the meeting-assistant
 // are the package's, byte for byte. .claude/settings.local.json is yours: setup only adds to it what the
-// meeting-assistant needs to run in the background, where it can't answer a prompt: its seven channel tools. An ended
+// meeting-assistant needs to run in the background, where it can't answer a prompt: its eight channel tools. An ended
 // meeting's transcript and minutes come from one of them (get_meeting_record), so the folders they are in, which hold
 // every meeting's, are denied: by name in the floor, and by their place here when ALEX_DATA_DIR gives the data folder
 // another name. The rules an earlier version added to let it read those folders are taken out again.
@@ -13,8 +13,8 @@ import path from 'node:path'
 import { isWithin, realPath } from '../home.ts'
 import { SetupError, type SetupFile, parseJsonObject } from './files.ts'
 
-/** The meeting-assistant's seven channel tools, allowed in settings.local.json. */
-export const CLAUDE_CHANNEL_TOOLS = ['next_question', 'get_profile', 'reply', 'post_chat', 'add_to_brief', 'get_transcript', 'get_meeting_record'].map(tool => `mcp__zoom-meeting__${tool}`)
+/** The meeting-assistant's eight channel tools, allowed in settings.local.json. share_view is there only with SHARE_VIEWS on. */
+export const CLAUDE_CHANNEL_TOOLS = ['next_question', 'get_profile', 'reply', 'post_chat', 'add_to_brief', 'share_view', 'get_transcript', 'get_meeting_record'].map(tool => `mcp__zoom-meeting__${tool}`)
 export const CLAUDE_SETTINGS = '.claude/settings.json'
 export const CLAUDE_AGENT = '.claude/agents/meeting-assistant.md'
 export const CLAUDE_LOCAL = '.claude/settings.local.json'

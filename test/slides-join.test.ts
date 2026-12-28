@@ -84,6 +84,9 @@ class FakeSession implements ServiceSession {
   async postChat() {
     return true
   }
+  shareView() {
+    return { ok: true }
+  }
   whyNotAnswered() {
     return { ok: true, lines: [] }
   }
@@ -411,6 +414,7 @@ test('the slide controls refuse without a key while two meetings have slides, an
       addToBrief: () => ({ ok: true }),
       postChat: async () => true,
       postLate: () => null,
+      shareView: () => ({ ok: true }),
       whyNotAnswered: () => ({ ok: true }),
       presenter: withSlides ? { owner: a => (actions.push(a), { ok: true, note: 'ok' }), status: () => STATUS } : null,
       actions,

@@ -190,6 +190,8 @@ export const handReply = (line: string): HandReply => RULES(line)
 /** The most words of a subject that is shown, and characters. */
 const TOPIC_WORDS = 6
 const TOPIC_CHARS = 60
+// Without the dots inside words, so that the chat makes no link of them.
+const wordsIn = (text: string) => text.toWellFormed().match(/(?:\p{N}+[.,])*[\p{L}\p{N}]+(?:['’&-][\p{L}\p{N}]+)*/gu) ?? []
 const SMALL = new Set(['the', 'a', 'an', 'of', 'for', 'on', 'in', 'to', 'and', 'our'])
 
 /**
@@ -197,12 +199,15 @@ const SMALL = new Set(['the', 'a', 'an', 'of', 'for', 'on', 'in', 'to', 'and', '
  * question. So the hand can't tell the meeting anything that the brief holds and the question didn't. '' otherwise.
  */
 export function topicOf(raw: string, question: string): string {
-  // Without the dots inside words, so that the chat makes no link of them.
-  const wordsIn = (text: string) => text.toWellFormed().match(/(?:\p{N}+[.,])*[\p{L}\p{N}]+(?:['’&-][\p{L}\p{N}]+)*/gu) ?? []
+  const topic = subjectOf(raw)
   const asked = new Set(wordsIn(question).map(fold))
+  return wordsIn(topic).every(w => asked.has(fold(w)) || SMALL.has(fold(w))) ? topic : ''
+}
+
+/** A subject as it may be shown on the camera and in the chat: a few plain words, none of which the chat makes a link of. '' when it is none. */
+export function subjectOf(raw: string): string {
   const words = wordsIn(raw.split('\n')[0])
-  const topic = words.join(' ')
-  if (!words.length || words.length > TOPIC_WORDS || topic.length > TOPIC_CHARS) return ''
-  if (!words.every(w => asked.has(fold(w)) || SMALL.has(fold(w))) || words.every(w => SMALL.has(fold(w)))) return ''
-  return SMALL.has(fold(words[0]!)) ? topic.charAt(0).toLowerCase() + topic.slice(1) : topic
+  const subject = words.join(' ')
+  if (words.length > TOPIC_WORDS || subject.length > TOPIC_CHARS || words.every(w => SMALL.has(fold(w)))) return ''
+  return SMALL.has(fold(words[0]!)) ? subject.charAt(0).toLowerCase() + subject.slice(1) : subject
 }

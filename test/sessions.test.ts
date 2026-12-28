@@ -24,6 +24,7 @@ function fake(meetingKey: string, opts: { bot?: boolean; refuse?: string; chatFa
     },
     postLate: (question, answer) => (opts.bot && !opts.refuse ? Promise.resolve(!opts.chatFails && !!late.push([question, answer])) : null),
     // Says which meeting it is, and how many lines it was asked for.
+    shareView: (view: { about: string }) => ({ ok: true, note: `${meetingKey}: ${view.about}` }),
     whyNotAnswered: (lines: number) =>
       opts.refuse ? { ok: false, note: opts.refuse } : { ok: true, lines: [{ at: '00:00:00', seconds_ago: 0, line: `in ${meetingKey}`, did: 'nothing', read: 'no_name', why: `${lines}` }] },
   }
@@ -180,4 +181,18 @@ test('a late answer is refused once the meeting is over, and after a leave as ad
     ok: false,
     note: 'Alex has been asked to leave this meeting',
   })
+})
+
+test('a view nobody asked for goes to the meeting named, and with no key only when there is one', () => {
+  const sessions = new Set([fake('m1').session])
+  const { shareView } = sessionHandlers(sessions)
+  const view = { about: 'the launch', spoken: 'June is safer.' }
+  assert.deepEqual(shareView(view), { ok: true, note: 'm1: the launch' })
+  sessions.add(fake('m2').session)
+  assert.equal(shareView(view).ok, false)
+  assert.match(shareView(view).note!, /in more than one meeting right now/)
+  assert.deepEqual(shareView(view, 'm1'), { ok: true, note: 'm1: the launch' })
+  assert.deepEqual(shareView(view, 'm9'), { ok: false, note: 'Alex is not in that meeting right now' })
+  sessions.clear()
+  assert.deepEqual(shareView(view), { ok: false, note: 'Alex is not in a meeting right now' })
 })

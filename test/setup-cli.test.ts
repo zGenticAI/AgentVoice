@@ -142,7 +142,7 @@ test('setup claude-code makes the session folder, writes the package floor and a
       'Made it a Git repository of its own (git init), so Claude Code takes it as the project.',
       'Added stdio MCP server zoom-meeting to local config',
       `Done. The zoom-meeting channel is registered for ${s.session} only, with the floor and the meeting-assistant agent.`,
-      'Allowed for the meeting-assistant in .claude/settings.local.json: its seven channel tools. Allow your knowledge',
+      'Allowed for the meeting-assistant in .claude/settings.local.json: its eight channel tools. Allow your knowledge',
       `sources there too (see ${DOCS_URL}/v${PACKAGE_VERSION}/docs/claude-code.md).`,
       'Before a meeting, start Claude Code in this folder with the channel loaded:',
       `  cd ${s.session} && claude --dangerously-load-development-channels server:zoom-meeting`,
@@ -163,7 +163,7 @@ test('setup claude-code makes the session folder, writes the package floor and a
   assert.equal(fs.readFileSync(path.join(s.session, '.claude/settings.json'), 'utf8'), fs.readFileSync(path.join(ROOT, '.claude/settings.json'), 'utf8'))
   assert.equal(fs.readFileSync(path.join(s.session, '.claude/agents/meeting-assistant.md'), 'utf8'), fs.readFileSync(path.join(ROOT, '.claude/agents/meeting-assistant.md'), 'utf8'))
   const allow = JSON.parse(fs.readFileSync(path.join(s.session, '.claude/settings.local.json'), 'utf8')).permissions.allow
-  assert.equal(allow.length, 7)
+  assert.equal(allow.length, 8)
   assert.ok(allow.every((rule: string) => rule.startsWith('mcp__zoom-meeting__')), 'no reading of the records')
   const manifest = JSON.parse(fs.readFileSync(path.join(s.session, MANIFEST), 'utf8'))
   assert.deepEqual([manifest.package, manifest.version, manifest.home, manifest.command], [PACKAGE_NAME, PACKAGE_VERSION, s.owner, [s.node, s.bin, 'channel']])

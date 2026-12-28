@@ -70,7 +70,7 @@ Removing Alex from the meeting (from the participant list, or from the waiting r
 
 - **It is Alex's view, not yours.** It says "I'd go with May", never "Sam thinks", and it decides and promises nothing.
 - **What it rests on:** when the session starts the meeting-assistant, it tells it where the work stands, which choices are open, and which way it would go and why. The assistant also reads your [knowledge sources](make-it-yours.md) (in Codex, only if you [turn its shell on](codex.md#the-meeting-assistants-tools)). So for a better view, talk the topic through with your session before you send Alex in, or put your position in the brief.
-- **What it won't do:** give a view on a person, or one whose real reason may not be shared. To have it give none in a meeting, write that in the brief ("Give no opinions in this meeting"), or in your profile's `## Never share` for every meeting.
+- **What it won't do:** give a view on a person, or one whose real reason may not be shared. To have it give none in a meeting, write that in the brief ("Give no opinions in this meeting", which also stops [views of its own](#views-of-its-own)), or in your profile's `## Never share` for every meeting.
 - **When the session has no answer in time,** Alex says so, as for any question ([While your session looks something up](#while-your-session-looks-something-up)).
 
 ## Details in the chat
@@ -124,6 +124,28 @@ With `CHAT_QUESTIONS` on, the first two can be typed in the chat too.
 - **What it gives away:** the subject is made only of words from the question; when Claude's words aren't, Alex says "I have an answer to that question". What you never share is not to raise a hand either. Still, a raised hand tells people that your notes have something on the subject.
 - **What Claude reads:** for each such question, the recent transcript with the brief, though nobody asked Alex anything. The chat notice says so: "If nobody answers a question, I may check whether I have the answer, and raise my hand on my camera and in this chat." Each check costs about a cent, with at most 60 in a meeting. While the hand is up, up to six smaller ones see whether someone has answered.
 - **In the record:** the line in the chat is in the transcript. A question Alex answers this way is among the questions in the minutes, and `why_not_answered` says when it raised its hand.
+- **In English only:** with `MEETING_LANGUAGE` set to another language it stays off, and the log says so.
+
+## Views of its own
+
+Off unless you turn it on: `SHARE_VIEWS` in `.env`, then restart the service and your coding session. Your session then follows the conversation as it goes, and judges whether it has something worth the meeting's time: a figure someone has wrong, a decision about to rest on something that isn't so, a risk nobody mentioned. It has not been tried in a real meeting yet, so try `hand` first, in a meeting you host.
+
+| `SHARE_VIEWS` | When your session has a view to offer |
+| --- | --- |
+| unset | Never: Alex gives a view only when [asked for one](#what-alex-thinks). |
+| `hand` (or `1`) | Alex raises its hand on its camera and in the chat, showing only the subject ("I have something on the launch date"), and says the view when someone says "Go ahead, Alex" or "What's your view, Alex?". |
+| `aloud` | Alex says it at the next pause, once nobody has talked for 2 seconds. With no pause within 20 seconds, it lets it go. |
+
+- **Who decides what:** your coding session judges whether to offer a view, and which, from its own sources, the brief and what it knows of your work. In practice that is its meeting-assistant, which it starts when it sends Alex in and tells which open choices and risks are worth one. Without a meeting-assistant (a meeting started with `npm run join`, say), no view is offered. Alex decides the moment, and holds to the limits below whatever the session wants.
+- **It is Alex's view, not yours,** in one or two short sentences, with any figures in the chat. The session is told to offer one seldom, and never on a person, over bad news or in a disagreement.
+- **When people talk on** before Alex has offered it, Claude reads what they said first. Alex lets the view go when the talk has moved on or someone has made the point, and also when that can't be told.
+- **How often:** at most one in 5 minutes, raised hands for questions included, and six in a meeting. After two that nobody wanted (stopped, "not now", or a hand nobody answered for 60 seconds), it offers no more in that meeting. Never while it presents slides or answers questions about them, nor after "Alex, stay quiet". After "Alex, answer in the chat", a view goes there instead.
+- **To stop it,** anyone can say "Alex, only speak when we ask", "Alex, keep your opinions to yourself" or "Alex, stop raising your hand": Alex then offers nothing in that meeting, not for a question nobody answers either, and goes on answering. "Alex, you can share your views again" undoes it. For a meeting with customers, put the line "Views: off" in its brief.
+- **What it gives away:** what you never share holds for views too. Still, these are rules the session's model follows, not a filter, and a raised hand tells people that there is something on the subject. Say in the brief what is not to be brought up.
+- **What it costs:** while people talk, the meeting-assistant gets what was said about every half minute, and each time takes a turn of your session's model. An hour of steady talk can be a hundred such turns or so, on your coding tool's plan. It gets nothing while no view could be offered. The checks before a view are small calls to Claude.
+- **What people are told:** the line Alex says on joining ("... and raise my hand when I have a view to offer") and the chat notice ("Sam's AI coding session follows the talk too, and may have me raise my hand to offer a view: to stop that, say "Alex, only speak when asked"."), with your name.
+- **In the record:** a view Alex says is in the transcript, and `why_not_answered` says how Alex read a line that asked it to stop.
+- **After an update** from a version without this: run `agentvoice setup` for your client again (or, in Claude Code from a clone, allow `mcp__zoom-meeting__share_view` in `.claude/settings.local.json`), so that the meeting-assistant may use the new tool.
 - **In English only:** with `MEETING_LANGUAGE` set to another language it stays off, and the log says so.
 
 ## Questions typed in the chat

@@ -160,6 +160,29 @@ export function actionItemsSetting(raw: string, warn: (message: string) => void 
   return 'off'
 }
 
+/** Whether the assistant may offer a view nobody asked for: never, by raising its hand, or by saying it. */
+export type ShareViews = 'off' | 'hand' | 'aloud'
+
+/**
+ * SHARE_VIEWS: whether the owner's session follows the meeting's talk and may have the assistant offer a view of its own
+ * (src/pipeline/listen.ts). hand, 1 or true: it raises its hand, and says the view once told to go ahead. aloud: it says it at the
+ * next pause. Off unless it is one of those, with a warning for anything else, so a typo never turns it on.
+ */
+export function shareViewsSetting(raw: string, warn: (message: string) => void = console.warn): ShareViews {
+  const value = raw.trim().toLowerCase()
+  if (['hand', '1', 'true'].includes(value)) return 'hand'
+  if (value === 'aloud') return 'aloud'
+  if (value && !['0', 'false', 'off'].includes(value)) warn(`[config] SHARE_VIEWS=${raw.trim()} is not hand or aloud, so the assistant offers no views of its own`)
+  return 'off'
+}
+
+/** The same in a meeting's language: what stops it ("Alex, only speak when asked") is read in English only, so elsewhere it is off. */
+export function viewsInLanguage(mode: ShareViews, language: LanguageCode, warn: (message: string) => void = console.warn): ShareViews {
+  if (mode === 'off' || language === 'en') return mode
+  warn(`[config] SHARE_VIEWS works in English only, so with MEETING_LANGUAGE=${language} the assistant offers no views of its own`)
+  return 'off'
+}
+
 /** The raised hand in a meeting's language: only the English rules exist, so with another MEETING_LANGUAGE it is off, with a warning. */
 export function handInLanguage(on: boolean, language: LanguageCode, warn: (message: string) => void = console.warn): boolean {
   if (on && language !== 'en') warn(`[config] RAISE_HAND works in English only, so with MEETING_LANGUAGE=${language} the assistant never raises its hand`)
@@ -406,6 +429,8 @@ export const config = {
   raiseHand: handInLanguage(raiseHandSetting(optional('RAISE_HAND')), LANGUAGE),
   // Whether it takes down action items for the owner's session to register in the owner's backlog: not unless set (actionItemsSetting).
   actionItems: actionItemsSetting(optional('ACTION_ITEMS')),
+  // Whether the owner's session may have it offer a view nobody asked for: not unless set, and in English only (shareViewsSetting).
+  shareViews: viewsInLanguage(shareViewsSetting(optional('SHARE_VIEWS')), LANGUAGE),
   // Where the transcript names who spoke: nowhere unless set (speakerNamesSetting).
   speakerNames: speakerNamesSetting(optional('SPEAKER_NAMES')),
   // Where a meeting joined with slides may be presented in: none unless set (slidesPlatformsSetting).

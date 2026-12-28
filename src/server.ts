@@ -30,7 +30,7 @@ import { Brain } from './brain/brain.ts'
 import { type BriefFor, SERVICE_FEATURES, SessionBridge } from './bridge.ts'
 import { type BriefInUse, MAX_BRIEF_CHARS, SHARED_BRIEF_FILE, briefProblem, briefTooLong, readSharedBrief } from './brief.ts'
 import { WORDS } from './commands.ts'
-import { INSTALL_MODE, OWNER_DIR, ROOT, type SlidesPlatform, config, publicUrlProblem, recallRegionProblem, retiredSettings } from './config.ts'
+import { INSTALL_MODE, OWNER_DIR, ROOT, type ShareViews, type SlidesPlatform, config, publicUrlProblem, recallRegionProblem, retiredSettings } from './config.ts'
 import { cachedLines } from './consent.ts'
 import { prepareControlSocket } from './control-socket.ts'
 import { identity } from './identity.ts'
@@ -297,6 +297,8 @@ export interface ServiceConfig {
   raiseHand?: boolean
   /** ACTION_ITEMS: the owner's session may register a meeting's action items, and the chat notice says so. Off unless set. */
   actionItems?: boolean
+  /** SHARE_VIEWS: the owner's session may have it offer a view nobody asked for, and the chat notice says so. Off unless set. */
+  shareViews?: ShareViews
   /** How long Recall's events connection may stay unheard before it is cut, and how often it is pinged (ms). */
   recallSilenceMs?: number
   recallPingMs?: number
@@ -792,6 +794,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ...(chatting ? { chat: true } : {}),
       ...(!probing && cfg.raiseHand ? { hand: true } : {}),
       ...(cfg.actionItems ? { actionItems: true } : {}),
+      ...(!probing && cfg.shareViews && cfg.shareViews !== 'off' ? { views: cfg.shareViews } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
     const creation = deps.createBot(plan, { ...patience, signal: patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal })
@@ -958,8 +961,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   )
 
   const bridge = new SessionBridge({
-    // get_transcript, post_chat, add_to_brief and late answers, each for the meeting named, else the newest
-    // meeting the assistant is in; post_chat without a key is refused while it is in more than one (src/sessions.ts).
+    // get_transcript, post_chat, share_view, add_to_brief and late answers, each for the meeting named, else the newest
+    // meeting the assistant is in; post_chat and share_view without a key are refused while it is in more than one (src/sessions.ts).
     ...sessionHandlers(sessions),
     ...slideControls,
     setBrief: markdown => {
@@ -1652,6 +1655,7 @@ async function main(): Promise<void> {
       chatQuestions: config.chatQuestions,
       raiseHand: config.raiseHand,
       actionItems: config.actionItems !== 'off',
+      shareViews: config.shareViews,
     },
     {
       createBot: recall.createBot,
@@ -1661,6 +1665,7 @@ async function main(): Promise<void> {
           brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, speakerNames, slides,
           // Not beside the speaker probe, which changes nothing of a meeting.
           ...(config.raiseHand && !speakerProbe ? { raiseHand: {} } : {}),
+          ...(config.shareViews !== 'off' && !speakerProbe ? { shareViews: { how: config.shareViews } } : {}),
         }),
       screenshare: { start: recall.startScreenshare, stop: recall.stopScreenshare },
     },

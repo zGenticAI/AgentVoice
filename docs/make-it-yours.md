@@ -74,7 +74,7 @@ The service checks both when it starts, and refuses a page that breaks either; `
 - `'listening'`, also while Alex is paused because someone talks over it;
 - `'thinking'`, while Alex works on an answer, or waits for your session's (the default page shows "Thinking…");
 - `'go ahead'`, while the next thing anyone says goes to Alex without its name: after just "Alex?", or an answer that ended on a question ("Go ahead, I'm listening.");
-- `'raised hand'`, with `RAISE_HAND` on, while Alex's hand is raised ([A raised hand](in-a-meeting.md#a-raised-hand)). `onState`'s second argument is then what it is about ("the launch date"), or `''`: words from the question, so set them as text, never as HTML;
+- `'raised hand'`, with `RAISE_HAND` on or `SHARE_VIEWS=hand`, while Alex's hand is raised ([A raised hand](in-a-meeting.md#a-raised-hand)). `onState`'s second argument is then what it is about ("the launch date"), or `''`: words from the question, so set them as text, never as HTML;
 - `'staying quiet'` and `'answering in the chat'`, once someone has asked Alex for that ([Quiet, or in the chat](in-a-meeting.md#quiet-or-in-the-chat)), while it does none of the above. A page of your own that doesn't know them should show something for them, so the meeting can see why Alex says nothing;
 - `'taking questions'`, in a presentation, while Alex waits for questions after "Any questions so far?" or a follow-up after an answer: anyone can then ask without its name (the default page shows "Any questions? Just ask.");
 - `'speaking'`, while Alex's voice plays;

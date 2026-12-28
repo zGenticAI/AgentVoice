@@ -3,8 +3,12 @@
 // platform lets a bot raise its real hand. This decides when the hand goes up and down; the words it goes by are in
 // src/brain/hand.ts, whether it has the answer is Claude's to say (Brain.offer), and the session (session.ts) shows it, posts it and
 // answers. Of the meeting it keeps the question alone, in memory, until the hand is down.
+//
+// It also goes up for a view of its own that the owner's session gave it to offer (SHARE_VIEWS=hand, src/pipeline/listen.ts), and
+// comes down in the same ways.
 import { wordsThatCount } from '../brain/attention.ts'
 import { doesNotKnow, roomQuestion } from '../brain/hand.ts'
+import type { OfferedView } from '../bridge.ts'
 import type { Verdict } from './verdicts.ts'
 
 export interface HandTiming {
@@ -41,8 +45,10 @@ export interface HandRecord {
   upAt: number
   unwanted: number
   offers: number
+  /** The views it has offered (src/pipeline/listen.ts): one said unasked counts as a raised hand, for upAt and unwanted. */
+  views: number
 }
-export const newHandRecord = (): HandRecord => ({ upAt: -Infinity, unwanted: 0, offers: 0 })
+export const newHandRecord = (): HandRecord => ({ upAt: -Infinity, unwanted: 0, offers: 0, views: 0 })
 
 /**
  * How the hand came down. taken: told to go ahead. answered: someone else answered. declined: "Not now, Alex". ignored:
@@ -60,10 +66,10 @@ export interface HandHost {
   quietMs(): number
   /** Whether it has the answer: the subject to show ('' when none can be), or null when it hasn't. Never throws. */
   offer(question: string, signal: AbortSignal): Promise<string | null>
-  /** Whether someone has answered the question since. Never throws. */
-  answered(question: string, since: readonly string[], signal: AbortSignal): Promise<boolean>
-  raised(topic: string): void
-  lowered(how: Lowered): void
+  /** Whether someone has answered the question since, or the view is no longer worth hearing. Never throws. */
+  answered(raised: Raised, since: readonly string[], signal: AbortSignal): Promise<boolean>
+  raised(raised: Raised): void
+  lowered(how: Lowered, raised: Raised): void
 }
 
 interface Waiting {
@@ -81,6 +87,8 @@ export interface Raised {
   readonly question: string
   readonly topic: string
   readonly at: number
+  /** It is up for this view, which nobody asked for: question is then its subject. */
+  readonly view?: OfferedView
 }
 
 export class Hand {
@@ -88,10 +96,12 @@ export class Hand {
   private waiting: Waiting | null = null
   private raised: (Raised & { since: string[]; unread: boolean; looks: number; last: boolean; look: AbortController | null; timer: NodeJS.Timeout }) | null = null
 
+  /** questions: whether it goes up for questions nobody answers (RAISE_HAND). Without that, only for a view. */
   constructor(
     private readonly host: HandHost,
     private readonly record: HandRecord,
     timing: Partial<HandTiming> = {},
+    private readonly questions = true,
   ) {
     this.timing = { ...HAND_TIMING, ...timing }
   }
@@ -109,7 +119,7 @@ export class Hand {
       if (wordsThatCount(text) && !doesNotKnow(text)) this.raised.unread = true
       return
     }
-    if (roomQuestion(text)) {
+    if (this.questions && roomQuestion(text)) {
       this.drop()
       if (!this.allowed()) return
       this.waiting = { question: text, verdict, at: this.host.clock(), quietMs: doesNotKnow(text.split(/(?<=\?)\s+/).at(-1)!) ? this.timing.unsureMs : this.timing.quietMs, asked: null, topic: null, timer: null }
@@ -131,6 +141,12 @@ export class Hand {
     }
   }
 
+  /** The hand goes up for a view: whether it may, and the moment for it, are for src/pipeline/listen.ts to say. */
+  offer(view: OfferedView): void {
+    this.drop()
+    this.goUp(view.about, view.about, view)
+  }
+
   /** The hand comes down, and no question waits. Nothing when neither is so. */
   lower(how: Lowered): void {
     this.drop()
@@ -140,7 +156,7 @@ export class Hand {
     clearInterval(raised.timer)
     raised.look?.abort()
     if (how === 'ignored' || how === 'declined') this.record.unwanted++
-    this.host.lowered(how)
+    this.host.lowered(how, raised)
   }
 
   private allowed(): boolean {
@@ -185,17 +201,20 @@ export class Hand {
   }
 
   private raise(waiting: Waiting): void {
-    const { host, timing } = this
     const { question, topic } = waiting
     this.drop()
     // Another session of the meeting may have raised it meanwhile.
     if (!this.allowed()) return
-    const at = host.clock()
-    this.record.upAt = at
     if (waiting.verdict) waiting.verdict.outcome = 'raised_hand'
-    const timer = setInterval(() => this.tick(), timing.pollMs).unref()
-    this.raised = { question, topic: topic!, at, since: [], unread: false, looks: 0, last: false, look: null, timer }
-    host.raised(topic!)
+    this.goUp(question, topic!)
+  }
+
+  private goUp(question: string, topic: string, view?: OfferedView): void {
+    const at = this.host.clock()
+    this.record.upAt = at
+    const timer = setInterval(() => this.tick(), this.timing.pollMs).unref()
+    this.raised = { question, topic, at, ...(view ? { view } : {}), since: [], unread: false, looks: 0, last: false, look: null, timer }
+    this.host.raised(this.raised)
   }
 
   /** While the hand is up: whether it has to come down, or somebody has given the answer. */
@@ -217,7 +236,7 @@ export class Hand {
     raised.unread = false
     raised.looks++
     const look = (raised.look = new AbortController())
-    void this.host.answered(raised.question, raised.since, look.signal).then(answered => {
+    void this.host.answered(raised, raised.since, look.signal).then(answered => {
       if (this.raised !== raised) return
       raised.look = null
       if (answered) this.lower('answered')
