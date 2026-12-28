@@ -316,7 +316,7 @@ test('agentvoice channel writes nothing on stdout before the MCP handshake: in a
   const reply = JSON.parse(installed.first)
   assert.equal(reply.id, 1, installed.first)
   assert.deepEqual(reply.result.serverInfo, { name: 'zoom-meeting', version: '0.3.0' })
-  assert.match(reply.result.instructions, /agentvoice slides prepare/)
+  // What it tells the session to run is in its tools' descriptions: test/installed-mode.test.ts.
   assert.doesNotMatch(reply.result.instructions, /npm run/)
 })
 

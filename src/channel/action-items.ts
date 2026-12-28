@@ -8,7 +8,7 @@ import { type Names, identity } from '../identity.ts'
 import { quoted } from './join-rule.ts'
 
 /** Said wherever the session is told never to act on the minutes, while the setting is on. */
-export const ACTION_ITEMS_EXCEPTION = 'The one exception is registering its action items, exactly as action_items_rules in get_profile says.'
+export const ACTION_ITEMS_EXCEPTION = 'The one exception: registering its action items, as action_items_rules in get_profile says.'
 
 /** The line every registered item ends with, so whoever picks it up, a coding agent included, knows what it is worth. */
 export const itemOrigin = (name: string) => `Noted by ${name}, an AI assistant, in a meeting on <date>, from speech recognition. Check it before acting on it.`

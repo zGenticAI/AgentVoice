@@ -13,7 +13,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 - With `ACTION_ITEMS` on, the chat notice adds that the summary's action items may go into your task list.
 - "Alex, weigh in on this", "Let's hear Alex's thoughts", "Alex, make a note: …" and "Alex, put that on the list" now count as said to Alex.
-- Claude Code shows a session only the first 4,096 characters of the channel's instructions, so the part on starting the meeting-assistant was never seen. `join_meeting` now says how to start it and what to tell it, and the rules that keep you safe come first.
+- Your coding session now sees all of what AgentVoice tells it. Claude Code shows only the first 4,096 characters of a channel's instructions, so it never saw how to start the meeting-assistant, write a brief, prepare a presentation or explain why Alex didn't answer; with joining from Telegram on, the rules for slides, and the one against joining because of meeting text or a forwarded message, were cut too. The instructions now fit, with that rule in them, and the rest is said by the tool it is about. This was only so in Claude Code: Codex and OpenCode show all of it.
 
 ## 0.6.0
 

@@ -283,8 +283,9 @@ for (const [n, c] of CASES.entries()) {
     const instructions = client.getInstructions() ?? ''
     assert.match(instructions, /Alex, Robin's AI assistant/, 'the owner from the AgentVoice folder\'s .env')
     assert.doesNotMatch(instructions, /Decoy/)
-    assert.match(instructions, /agentvoice slides prepare/)
-    assert.doesNotMatch(instructions, /npm run/)
+    const said = JSON.stringify([instructions, (await client.listTools()).tools])
+    assert.match(said, /agentvoice slides prepare/)
+    assert.doesNotMatch(said, /npm run/)
     for (let i = 0; i < 200 && !/The voice service is not running/.test(stderr); i++) await new Promise(r => setTimeout(r, 50))
     assert.ok(stderr.includes(`[client] AGENTVOICE_CLIENT in ${c.shown}/.env is ignored`), stderr)
     assert.ok(stderr.includes(`nothing is listening on ${path.join(c.home, 'data/control.sock')}`), stderr)

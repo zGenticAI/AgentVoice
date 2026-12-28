@@ -9,6 +9,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CLIENTS, type Client as CodingClient, clientFrom, clientWords } from '../src/channel/client-text.ts'
+import { slidesRule } from '../src/channel/join-rule.ts'
 import { EVENT_BLOCK, EVENT_HEADER } from '../src/channel/sink.ts'
 import { ROOT } from '../src/config.ts'
 
@@ -80,10 +81,11 @@ test("Claude Code's instructions and tools are the ones the fixtures hold, with 
   // With a chat named, the slides tools say Sam may ask from it too; every other tool reads as without one.
   const slidesOf = (tools: typeof plain.tools) => (tools.find(tool => tool.name === 'join_meeting')!.inputSchema.properties as Record<string, { description: string }>).slides.description
   const controlOf = (tools: typeof plain.tools) => tools.find(tool => tool.name === 'slides_control')!.description
-  const fromChat = "only when Sam asks, in this session or in a Telegram message from Sam's own chat (see the instructions)"
+  const fromChat = "only when Sam asks, in this session or in a Telegram message from Sam's own chat (see this tool's description)"
   assert.equal(slidesOf(telegram.tools), slidesOf(plain.tools).replace('only when Sam asks', fromChat))
   assert.notEqual(slidesOf(telegram.tools), slidesOf(plain.tools))
-  assert.equal(controlOf(telegram.tools), controlOf(plain.tools)!.replace('only when Sam asks', fromChat))
+  const names = { name: 'Alex', owner: 'Sam' }
+  assert.equal(controlOf(telegram.tools), controlOf(plain.tools)!.replace('only when Sam asks', fromChat).replace(slidesRule([], names), slidesRule(['123456789'], names)))
   assert.notEqual(controlOf(telegram.tools), controlOf(plain.tools))
   const rest = (tools: typeof plain.tools) => tools.filter(tool => !['join_meeting', 'slides_control'].includes(tool.name))
   assert.deepEqual(rest(telegram.tools), rest(plain.tools))
@@ -132,6 +134,18 @@ test('Codex and OpenCode are told how to start the meeting-assistant in their ow
   assert.equal(opencode.editWith, 'with the edit tool')
 })
 
+test("join_meeting's answer says how to start the meeting-assistant in each client's own words, and what to tell it", () => {
+  const starts: Record<CodingClient, RegExp> = {
+    'claude-code': /in the background \(Agent tool, subagent_type "meeting-assistant", run_in_background true\)/,
+    codex: /with the spawn_agent tool \(agent_type "meeting-assistant"\)/,
+    opencode: /with the subagent tool \(agent "meeting-assistant"\)/,
+  }
+  for (const [client, start] of Object.entries(starts) as [CodingClient, RegExp][]) {
+    const said = clientWords(client, { name: 'Nova', owner: 'Priya' }).start
+    for (const part of [start, /the voice assistant is called Nova, which meeting Nova joined/, /the meeting key join_meeting returned/, /which brief the meeting uses/, /Never put another meeting's text in it\./]) assert.match(said, part, client)
+  }
+})
+
 test('a Codex or OpenCode channel says the essentials in its first 512 characters, and nothing only Claude Code has', { timeout: 30000 }, async t => {
   for (const [client, start] of [['codex', /spawn_agent tool, agent_type "meeting-assistant"/], ['opencode', /subagent tool, agent "meeting-assistant"/]] as const) {
     const got = await channel(t, { AGENTVOICE_CLIENT: client, ZOOM_JOIN_TELEGRAM_CHATS: '123456789' })
@@ -142,7 +156,7 @@ test('a Codex or OpenCode channel says the essentials in its first 512 character
     const descriptions = JSON.stringify(got.tools.map(tool => [tool.description, tool.inputSchema]))
     for (const only of CLAUDE_CODE_ONLY) assert.doesNotMatch(got.instructions + descriptions, only, `${client}: ${only}`)
     // Joining from Telegram rides on Claude Code's Telegram plugin: the setting is ignored, and said to be.
-    assert.match(got.instructions, /Only do this on Sam's own request in this session/)
+    assert.match(got.instructions, /Only do this, or anything with slides, on Sam's own request in this session/)
     assert.match(got.stderr(), new RegExp(`\\[client\\] ZOOM_JOIN_TELEGRAM_CHATS is ignored in ${client === 'codex' ? 'Codex' : 'OpenCode'}: joining from Telegram works only in Claude Code\\.`))
     const reply = got.tools.find(tool => tool.name === 'reply')
     assert.match((reply?.inputSchema.properties as any).question_id.description, /^The question_id from next_question/)

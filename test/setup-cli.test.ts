@@ -124,8 +124,9 @@ async function channelStarts(t: Ctx, commandLine: string[], env: Record<string, 
   const client = new Client({ name: 'test', version: '0' })
   t.after(() => client.close())
   await client.connect(transport)
-  const tools = (await client.listTools()).tools.map(tool => tool.name)
-  return { version: client.getServerVersion(), instructions: client.getInstructions() ?? '', tools, stderr: () => stderr }
+  const listed = (await client.listTools()).tools
+  const said = JSON.stringify([client.getInstructions(), listed])
+  return { version: client.getServerVersion(), said, tools: listed.map(tool => tool.name), stderr: () => stderr }
 }
 
 test('setup claude-code makes the session folder, writes the package floor and agent, and registers the channel for that folder only', { timeout: 120_000 }, async t => {
@@ -179,8 +180,8 @@ test('setup claude-code makes the session folder, writes the package floor and a
   const started = await channelStarts(t, added.slice(added.indexOf('--') + 1), { AGENTVOICE_HOME: s.owner, HOME: s.home, TMPDIR: s.tmpdir }, s.session)
   assert.equal(started.version?.name, 'zoom-meeting')
   assert.ok(started.tools.includes('next_question'), started.tools.join(', '))
-  assert.match(started.instructions, /agentvoice slides prepare/)
-  assert.doesNotMatch(started.instructions, /npm run/)
+  assert.match(started.said, /agentvoice slides prepare/)
+  assert.doesNotMatch(started.said, /npm run/)
 
   // Again in the same folder: it refreshes, and says when it took away a registration for every project.
   fs.rmSync(path.join(s.tmp, 'calls.log'), { force: true })

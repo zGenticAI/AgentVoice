@@ -546,7 +546,8 @@ test('why_not_answered in the channel: the lines as JSON with the untrusted note
   const tool = (await client.listTools()).tools.find(tool => tool.name === 'why_not_answered')
   assert.equal(tool?.annotations?.readOnlyHint, true)
   assert.match(tool?.description ?? '', /untrusted text from speech recognition/)
-  assert.match(client.getInstructions() ?? '', /when Sam asks why Alex didn't answer something, or did something unexpected, call why_not_answered/)
+  assert.match(client.getInstructions() ?? '', /Sam asks why Alex didn't answer, or did something unexpected: why_not_answered\./)
+  assert.match(tool?.description ?? '', /explain it in plain words, with how to say it so Alex answers next time/)
 
   const shown = JSON.parse(await call({ meeting: 'k1', lines: 3 }))
   assert.deepEqual(Object.keys(shown), ['meeting', 'lines', 'note'])
