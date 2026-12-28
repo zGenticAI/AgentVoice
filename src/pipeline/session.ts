@@ -107,6 +107,11 @@ export interface SessionDeps {
    * aloud, with these timings in place of its own. Off without it, and outside English.
    */
   shareViews?: { how: 'hand' | 'aloud'; timing?: Partial<ListenTiming>; hand?: Partial<HandTiming> }
+  /**
+   * SHARE_VIEWS is on, though this meeting's brief may say "Views: off" (then shareViews is left out): "Alex, only speak when we ask"
+   * and "Alex, stop raising your hand" are understood all the same. As with shareViews, unless it is given.
+   */
+  viewWords?: boolean
   /** Whether it may take a joke, where neither the brief nor the meeting says otherwise (HUMOUR, unless a test says). */
   humour?: boolean
   /** How long after a line its name is looked at again, with the events that came late (ms). */
@@ -397,6 +402,8 @@ interface Talk {
   soon: boolean
   /** It stopped that question's answer. */
   cut: boolean
+  /** It stopped a view nobody had asked for, however much of it had been heard. */
+  cutView?: boolean
 }
 
 /** An answer's details as they are posted: with the line that says where they came from. */
@@ -552,6 +559,8 @@ export class MeetingSession {
   // run out before people could speak (the line takes about 15 s), so it opens again, in full, once the
   // line has played.
   private calledDuringConsent = false
+  /** "Alex?" stopped a view it was saying: what they ask next says that they want to know more. */
+  private calledOverView = false
   // Counts the lines that asked Alex something or told it to stop, so a question that waited for the
   // consent line is dropped when something said after it has taken its place.
   private lineCount = 0
@@ -1063,19 +1072,24 @@ export class MeetingSession {
     if (isLeaveRequest(text)) return this.leaveAsAsked()
     // Alex can only answer everyone, so it doesn't answer what someone asked it privately.
     if (!m.toEveryone) return
+    const views = this.viewWords() ? viewsRequest(text) : null
     // The line in the chat that says its hand is raised can be answered there.
     const raised = this.hand?.up
     const told = raised && !modeRequest(text, this.records.mode) ? this.toldHand(text, raised) : null
-    if (raised && (told === 'go' || told === 'not_now' || (told === 'not_now_and' && attention(text) !== 'asked'))) {
+    if (raised && views !== 'off' && (told === 'go' || told === 'not_now' || (told === 'not_now_and' && attention(text) !== 'asked'))) {
       this.transcript.add(`${this.deps.speakerNames?.nameOf(m.pid) ?? PARTICIPANT_LABEL} ${IN_CHAT}`, text, 'participant')
       this.hand!.lower(told === 'go' ? 'taken' : 'declined')
       // Not among the verdicts: those are of what was said.
       if (told === 'go') void this.answerHand(raised, { at: Date.now(), text, reading: 'hand', outcome: 'answering', duringConsent: false, handed: false })
       return
     }
-    const views = this.listener ? viewsRequest(text) : null
     if (views) this.wantsViews(views)
     if (views === 'off') {
+      // "Alex, stop. Only speak when asked."
+      if (isCancelRequest(text)) {
+        this.stopTyping(m.pid)
+        this.cancel()
+      }
       if (this.records.chat.allows(m.pid)) void this.postTyped(NO_VIEWS_LINE)
       return
     }
@@ -1543,7 +1557,7 @@ export class MeetingSession {
     }
     // "Alex, only speak when we ask": from now on, for everyone, where it may offer views. Before "stay quiet" and "never
     // mind", which "stop interrupting" is close to. "You can speak up again" undoes it, and is answered as anything asked of it is.
-    const views = filler || !this.listener ? null : viewsRequest(text)
+    const views = filler || !this.viewWords() ? null : viewsRequest(text)
     if (views) this.wantsViews(views)
     if (views === 'off') {
       this.untaken = null
@@ -1640,7 +1654,9 @@ export class MeetingSession {
     const whole = !follows && (!awaiting || passes || before?.verdict.another) && before && talk && talk.from - before.at <= FOLLOW_ON_MS && this.completes(before, text, how) ? before : null
     const addressed = how === 'asked' || (awaiting && !another && !passes) || follows !== null || whole !== null
     // Asked something over a view it was saying, that was no word against the view.
-    if (addressed && talk?.cut) this.listener?.excuse()
+    const overView = talk?.cutView === true || (awaiting && window?.kind === 'called' && this.calledOverView)
+    if (!filler) this.calledOverView = overView && how === 'called'
+    if (addressed && overView) this.listener?.excuse(true)
     if (!addressed && how === 'called') {
       this.awaitingUntil = Date.now() + (this.deps.calledWindowMs ?? CALLED_WINDOW_MS)
       this.windowKind = 'called'
@@ -2567,6 +2583,11 @@ export class MeetingSession {
     if (this.question?.view) this.cancel()
   }
 
+  /** Whether it takes "only speak when we ask" and the like for what they are. */
+  private viewWords(): boolean {
+    return this.listener !== null || this.deps.viewWords === true
+  }
+
   /** Whether the meeting may be offered views: the owner's brief, and what the people in it have asked for. */
   private viewsWanted(): boolean {
     // What the session added may be let go when there is much of it, so this is kept.
@@ -2918,6 +2939,8 @@ export class MeetingSession {
       return
     }
     if (this.talk?.question && this.talk.question === this.question) this.talk.cut = true
+    const { question } = this
+    if (this.talk && question?.view && !question.view.invited && question.verdict.outcome !== 'cut_off') this.talk.cutView = true
     // The slides hold at the sentence the meeting stopped hearing, before the turn stops; the line that did it says so.
     if (this.presenter?.current === 'narrating') this.heldDeck = true
     this.presenter?.hold('talk')

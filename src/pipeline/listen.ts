@@ -148,9 +148,12 @@ export class Listener {
     this.outcome = { about: view.about, outcome }
   }
 
-  /** The view being said is not stopped for being unwanted, whatever stops it now. */
-  excuse(): void {
-    if (this.last) this.last.excused = true
+  /**
+   * The view being said is not stopped for being unwanted: the connection drops, unless something had stopped the view before that; or
+   * what stopped it was a question to the assistant (asked).
+   */
+  excuse(asked = false): void {
+    if (this.last && (asked || this.last.heard.outcome !== 'cut_off')) this.last.excused = true
   }
 
   /** The meeting wanted it out of what was said until now: "stay quiet", or "only speak when we ask". The session is not sent that afterwards. */

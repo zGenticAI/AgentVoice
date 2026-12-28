@@ -1672,6 +1672,7 @@ async function main(): Promise<void> {
           // Not beside the speaker probe, which changes nothing of a meeting.
           ...(config.raiseHand && !speakerProbe ? { raiseHand: {} } : {}),
           ...(shareViews ? { shareViews: { how: shareViews } } : {}),
+          ...(config.shareViews !== 'off' && !speakerProbe ? { viewWords: true } : {}),
         }),
       screenshare: { start: recall.startScreenshare, stop: recall.stopScreenshare },
     },
