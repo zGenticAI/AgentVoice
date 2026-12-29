@@ -12,6 +12,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 ### Changed
 
 - On a backup slide, "next slide" goes to the next backup slide, and "go back" to the one before it.
+- "For now", "right now", "for us" and "again" may follow a slide command, and thanks may come before a stop: "Alex, that's fine, you can stop sharing now."
 - "Start this slide again" works in questions after the last slide. A slide shown out of order that is gone through again now carries on from the same sentence after a question or talk over it.
 - `questions: yes` on a backup slide counts when the backup slides are presented one after another. `npm run slides -- check` no longer warns about it, except on the last one.
 

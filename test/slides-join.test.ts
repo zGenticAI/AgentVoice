@@ -488,6 +488,9 @@ test('npm run slides -- status and control: the arguments, and what they print',
     statusLine(held, 'bot-2'),
     'Bot bot-2: held (you paused it: only you can resume it), slide 2 on screen ("Pricing"); it carries on from slide 2; 4 slides are in this meeting. The share is loaded.',
   )
+  // Slides out of order: where those carry on from, and what comes after them.
+  assert.match(statusLine({ ...held, slide: 4, tour: { slide: 4, then: 2 } }), /; it carries on from slide 4, out of order, and then goes back to slide 2; /)
+  assert.match(statusLine({ ...held, slide: 4, tour: { slide: 4, then: null } }), /; it carries on from slide 4, out of order, and then takes questions; /)
   assert.deepEqual(presentationLines({ status: 200, body: JSON.stringify({ ok: false, note: 'Alex has no slides to present in any meeting right now' }) }, 'Alex'), {
     lines: ['Not done: Alex has no slides to present in any meeting right now.'],
     code: 1,

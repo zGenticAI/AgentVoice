@@ -342,3 +342,215 @@ test('while it presents, "next slide" on the last slide and "go back" on the fir
   assert.equal(s.spoken.length, from)
   s.session.end()
 })
+
+const HINT = `That's the last slide. There are three backup slides: say "Alex, present the backup slides", or "Alex, go to slide 3" for the first one.`
+
+test('"next slide" as the last slide ends, before it is on to questions, is told so too, with that slide still up; so is "go back" as the first one ends', async () => {
+  // Their last sentence has played, and each has a moment of its own after it.
+  const pausing = ['1 · Welcome\n', '2 · Pricing\n', '5 · Next steps\n'].reduce((text, heading) => text.replace(heading, `${heading}pause: 1\n`), BACKUPS)
+  const s = meeting({ deck: deckOf(pausing) })
+  await narrating(s)
+  await until(() => s.spoken.includes('This is the plan.'))
+  await wait(150)
+  assert.deepEqual([s.presenter.current, s.presenter.status().slide], ['narrating', 1])
+  s.said('Alex, go back.')
+  await until(() => s.spoken.includes(SLIDES_LINES.firstSlide))
+  assert.equal(s.presenter.status().slide, 1, 'still up as it is said')
+  await until(() => s.next(SLIDES_LINES.firstSlide) === 'Team is twelve dollars.', 'on to the next one')
+  await until(() => s.spoken.includes('Business is twenty-nine.'))
+  await wait(150)
+  assert.equal(s.presenter.current, 'narrating')
+  s.said('Alex, next slide.')
+  await until(() => s.spoken.at(-1) === HINT, 'the last slide')
+  await until(() => s.presenter.current === 'qa')
+  // The same for the last backup slide.
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Thank you.'))
+  await wait(150)
+  assert.equal(s.presenter.current, 'narrating')
+  s.said('Alex, next slide.')
+  await until(() => s.spoken.at(-1) === SLIDES_LINES.lastBackup, 'the last backup slide')
+  await until(() => s.presenter.current === 'qa')
+  assert.equal(s.events.filter(e => e.event === 'finished').length, 1)
+  s.session.end()
+})
+
+test('"next slide" with "carry on" or "pause", and none after it: said too, and the other is done', async () => {
+  const s = meeting({ from: 2, voice: { 'Team is twelve dollars.': 1500 } })
+  await narrating(s)
+  await until(() => s.spoken.includes('Team is twelve dollars.'))
+  await wait(30)
+  s.said('Alex, pause and go to the next slide.')
+  await until(() => s.spoken.at(-1) === HINT && s.presenter.status().held === 'asked')
+  s.said('Alex, next slide and carry on.')
+  await until(() => s.next(SLIDES_LINES.lastSlide) === 'Team is twelve dollars.')
+  await until(() => s.presenter.current === 'qa', 'questions', 5000)
+  await wait(60)
+  const from = s.spoken.length
+  s.said('Alex, next slide and carry on.')
+  await until(() => s.spoken.length > from)
+  assert.equal(s.spoken[from], HINT)
+  s.session.end()
+})
+
+test('"that\'s the last slide" is not said late: waiting for an answer to end, it goes with the next command', async () => {
+  const never = () => new Promise<null>(() => {})
+  const s = meeting({ ask: never, answers: [[{ kind: 'ask_session', question: 'What does the contract say?' }]] })
+  await questions(s)
+  s.said('Alex, what does the contract say?')
+  await until(() => s.asked.length === 1, 'the hand-off')
+  s.said('Alex, next slide.')
+  await wait(60)
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Thank you.') && s.presenter.current === 'qa', 'the backup slides', 5000)
+  await wait(150)
+  assert.ok(!s.spoken.includes(HINT), s.spoken.slice(-3).join(' / '))
+  s.session.end()
+})
+
+test('asked for while the slides load, or as it asks whether they can see them: the backup slide or slides, and the presentation keeps its place', async () => {
+  const table: [string, string[], number][] = [
+    ['Alex, go to slide 4 and walk through it.', RUN.slice(2, 4), 4],
+    ['Alex, present slide 4.', RUN.slice(2, 4), 4],
+    ['Alex, present the backup slides.', RUN, 5],
+  ]
+  for (const loading of [true, false]) {
+    for (const [line, script, slide] of table) {
+      const s = meeting({ timing: { qaIdleMs: 60_000, heldLongMs: 60_000, canSeeQuietMs: 150 } })
+      await until(() => s.session.consentDone)
+      s.said('Alex, start the presentation.')
+      if (!loading) await until(() => s.spoken.includes(SLIDES_LINES.canSee) && s.presenter.current === 'checking', 'the check question')
+      s.said(line)
+      await until(() => s.presenter.status().held === 'detour', `${line} (${loading ? 'loading' : 'checking'})`, 5000)
+      assert.deepEqual(s.spoken.filter(l => RUN.includes(l)), script, line)
+      assert.ok(!s.spoken.includes('Hello everyone.'))
+      assert.equal(s.answered.length, 0, line)
+      assert.deepEqual([s.presenter.status().slide, s.presenter.status().bookmark], [slide, 1], line)
+      assert.ok(!s.events.some(e => e.event === 'finished'))
+      s.said('Alex, carry on.')
+      // Nothing of the presentation was said yet, so there is nothing to go "back" to.
+      await until(() => s.presenter.current === 'qa', 'the whole deck', 5000)
+      assert.deepEqual(s.spoken.slice(-4), ['Hello everyone.', 'This is the plan.', 'Team is twelve dollars.', 'Business is twenty-nine.'], line)
+      s.session.end()
+    }
+  }
+})
+
+test('after the last slide, stopped and started again: "present the backup slides" as they load ends in questions, finished once', async () => {
+  const s = meeting()
+  await questions(s)
+  s.said('Alex, stop presenting.')
+  await until(() => s.presenter.current === 'stopped' && s.surface.state === 'off')
+  const from = s.spoken.length
+  s.said('Alex, start the presentation.')
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Thank you.') && s.presenter.current === 'qa', 'the backup slides', 5000)
+  assert.deepEqual(s.spoken.slice(from).filter(l => RUN.includes(l)), RUN)
+  assert.equal(s.events.filter(e => e.event === 'finished').length, 1)
+  s.session.end()
+})
+
+test("the owner's pause in the backup slides, then the room's \"start from slide 1\": shown, and the owner's resume presents from there", async () => {
+  const s = meeting({ voice: { 'Acme came first.': 1500 } })
+  await questions(s)
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Acme came first.'))
+  assert.equal(s.presenter.owner('pause').ok, true)
+  s.said('Alex, start from slide 1.')
+  await until(() => s.spoken.at(-1) === SLIDES_LINES.waitForOwner && s.presenter.status().slide === 1)
+  assert.deepEqual([s.presenter.current, s.presenter.status().held], ['held', 'owner'])
+  const from = s.spoken.length
+  assert.equal(s.presenter.owner('resume').ok, true)
+  await until(() => s.presenter.current === 'qa', 'questions', 5000)
+  assert.deepEqual(s.spoken.slice(from).filter(l => !l.startsWith('Back to')), ['Hello everyone.', 'This is the plan.', 'Team is twelve dollars.', 'Business is twenty-nine.'])
+  s.session.end()
+})
+
+test('a share that fails as the last slide is presented again leaves the presentation finished', async () => {
+  const s = meeting({ voice: { 'Team is twelve dollars.': 1500 } })
+  const from = await questions(s)
+  s.said('Alex, walk us through it.')
+  await until(() => s.spoken.length > from)
+  s.surface.state = 'off'
+  s.surface.fire('failed')
+  await until(() => s.presenter.current === 'stopped' && s.spoken.includes(SLIDES_LINES.problem))
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Thank you.') && s.presenter.current === 'qa', 'questions, not held', 5000)
+  assert.equal(s.events.filter(e => e.event === 'finished').length, 1)
+  s.session.end()
+})
+
+test('stopped in the first sentence of the backup slides, a start goes on with them', async () => {
+  const s = meeting({ voice: { 'Acme came first.': 1500 } })
+  await questions(s)
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Acme came first.'))
+  await wait(30)
+  s.said('Alex, stop presenting.')
+  await until(() => s.presenter.current === 'stopped')
+  assert.deepEqual(s.presenter.status().tour, { slide: 3, then: null })
+  s.said('Alex, start the presentation.')
+  await until(() => s.after(SLIDES_LINES.stopped).includes('Acme came first.'), 'where it stopped')
+  await until(() => s.presenter.current === 'qa', 'questions', 5000)
+  assert.equal(s.events.filter(e => e.event === 'finished').length, 1)
+  s.session.end()
+})
+
+test('from the first backup slide "go back" and "next slide" come back to the backup slides under way', async () => {
+  const s = meeting({ voice: { 'Acme came first.': 1500 } })
+  await questions(s)
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Acme came first.'))
+  await wait(30)
+  s.said('Alex, go back.')
+  await until(() => s.spoken.at(-1) === "Here's slide 2.")
+  const from = s.spoken.length
+  s.said('Alex, next slide.')
+  await until(() => s.presenter.current === 'narrating' && s.spoken.length > from)
+  assert.deepEqual([s.spoken[from], s.presenter.status().slide], ['Acme came first.', 3])
+  s.session.end()
+})
+
+test('"the rest of the slides" while one slide is presented out of order is the main ones, with some still to come', async () => {
+  const s = meeting({ voice: { 'Hello everyone.': 1500, 'Here are the security details.': 1500 } })
+  await narrating(s)
+  await until(() => s.spoken.includes('Hello everyone.'))
+  await wait(30)
+  s.said('Alex, go to slide 4 and walk through it.')
+  await until(() => s.spoken.includes('Here are the security details.'))
+  await wait(30)
+  assert.deepEqual(s.presenter.status().tour, { slide: 4, then: 1 })
+  s.said('Alex, show us the rest of the slides.')
+  await until(() => s.next('Back to Welcome.') === 'Hello everyone.')
+  await until(() => s.presenter.current === 'qa', 'the main slides', 5000)
+  assert.ok(!s.spoken.includes('Acme came first.'))
+  assert.equal(s.presenter.status().tour, undefined)
+  s.session.end()
+})
+
+test('after a pause or a stop, only a move follows without the name: "Let\'s go over this slide." is what they paused for', async () => {
+  const s = meeting({ voice: { 'Hello everyone.': 1500, 'Acme came first.': 1500 } })
+  await narrating(s)
+  await until(() => s.spoken.includes('Hello everyone.'))
+  s.said('Alex, pause.')
+  s.said("Let's go over this slide.")
+  await wait(80)
+  assert.deepEqual([s.presenter.current, s.presenter.status().held], ['held', 'asked'])
+  s.said('Alex, present the backup slides.')
+  await until(() => s.spoken.includes('Acme came first.'))
+  s.said('Alex, stop presenting.')
+  s.said("Let's go through the other slides.")
+  await wait(80)
+  assert.equal(s.presenter.current, 'stopped')
+  s.session.end()
+})
+
+test('"Alex, that\'s fine, you can stop sharing now." stops the slides, and is no "never mind"', async () => {
+  const s = meeting({ voice: { 'Hello everyone.': 1500 } })
+  await narrating(s)
+  await until(() => s.spoken.includes('Hello everyone.'))
+  s.said("Alex, that's fine, you can stop sharing now.")
+  await until(() => s.presenter.current === 'stopped' && s.surface.state === 'off')
+  assert.ok(s.spoken.includes(SLIDES_LINES.stopped))
+  s.session.end()
+})

@@ -31,7 +31,7 @@ import type { RecallChatMessage } from '../speakers/events.ts'
 import type { SpeakerNames, Span } from '../speakers/names.ts'
 import { type Ending, type SpeakerProbe, probeCodeword } from '../speakers/probe.ts'
 import type { TestLineOutcome } from '../sharetest/protocol.ts'
-import { type OfferKind, neverMindCarryOn, slideRequest } from '../slides/commands.ts'
+import { type OfferKind, neverMindCarryOn, slideRequest, stopsSlides } from '../slides/commands.ts'
 import { type NarrationTag, Presenter, type PresenterHost, type PresenterSlide, type PresenterTiming } from '../slides/presenter.ts'
 import type { SlideSurface } from '../slides/surface.ts'
 import { type Line, Transcript } from '../transcript.ts'
@@ -1576,7 +1576,9 @@ export class MeetingSession {
       verdict('hand', 'lowered_hand')
       return this.hand!.lower('declined')
     }
-    if (isCancelRequest(text) || ((awaiting || straightAfter) && isCancelRequest(`${identity.name}, ${text}`))) {
+    // "Alex, that's fine, you can stop sharing now." is the slides' (below).
+    const stopsSharing = !filler && this.presenter !== null && stopsSlides(text) && this.presenter.underWay()
+    if (!stopsSharing && (isCancelRequest(text) || ((awaiting || straightAfter) && isCancelRequest(`${identity.name}, ${text}`)))) {
       this.untaken = null
       // "Alex, never mind, carry on.": the slides go on at once.
       const on = this.presenter !== null && (neverMindCarryOn(text) || ((awaiting || straightAfter) && neverMindCarryOn(`${identity.name}, ${text}`)))

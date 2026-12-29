@@ -252,14 +252,14 @@ Anyone who says the name may start, pause, carry on, move between the slides you
 | "Alex, next slide" (or "next page", "turn the page", "move on to the next slide", "skip this slide") | The next slide in order, past the backup slides (`on-request: yes`). On a backup slide, the next backup slide. After the last one: "That's the last slide.", and in questions how to see the backup slides, if there are any. |
 | "Alex, go back" (or "previous slide", "go back to the previous slide", "one page back", "go to the one before") | The slide before, out of order: "Here's slide 4.", and it waits there. On a backup slide, the backup slide before it. On the first slide: "That's the first slide." |
 | "Alex, go to slide 9" (or "show slide 9", "move to page 9", "go to the last slide") | A slide behind, or a backup slide (`on-request: yes`), is shown out of order; one ahead is moved to, skipping the ones between. An excluded slide gets "I don't have slide 9 to show." |
-| "Alex, walk us through it" (or "go through it", "talk us through this slide", "present this slide", "explain this slide") | The script of the slide on screen, from its start. |
+| "Alex, walk us through it" (or "go through it", "talk us through this slide", "present this slide", "explain this slide") | The script of the slide on screen, from its start. "Alex, explain slide 9" and "Alex, can you explain this slide? Why is it twelve dollars?" are questions, and are answered. |
 | "Alex, go to slide 9 and walk through it" (or "present slide 9", "walk us through slide 9") | Slide 9 and its script, at once. One ahead is moved to, and the presentation goes on from there. After one behind, or a backup slide, it waits for "carry on", or goes back to questions if the last slide has been presented. |
 | "Alex, present the backup slides" (or "go through all the backup slides", "show us the rest of the slides") | Every backup slide's script, in page order ([The backup slides](#the-backup-slides)). |
 | "Alex, go through that slide again" (or "start this slide again") | The slide on screen, from its start, in questions after the last slide too. |
 | "Alex, pause" (or "wait", "hold on", "one moment") | It stops at that sentence, and waits. |
 | "Alex, carry on" (or "continue", "go on", "back to the slides") | It carries on from where it stopped: back on the slide it was presenting if it had shown another, with "Back to <title>." |
 | "Alex, stop presenting" (or "stop the presentation", "end the presentation", "close the slides", "stop sharing", "stop the screen sharing", "you can stop sharing now", "that's enough slides") | "Sure, I'll stop sharing my slides.", and the share stops. It keeps its place. |
-| Two of these in one line: "Alex, pause and go back one slide", "Alex, go to slide 6 and carry on", "Alex, start the presentation. Go to slide 4." | Both, in that order. If any part of the line is something else, none of it is a command: "Alex, next slide, and what does SSO cost?" is a question, and is answered. |
+| Two of these in one line: "Alex, pause and go back one slide", "Alex, go to slide 6 and carry on", "Alex, start the presentation. Go to slide 4." | Both, in that order. If any part of the line is something else, none of it is a command: "Alex, next slide, and what does SSO cost?" is a question, and is answered. Ask for a stop, or for the backup slides, on its own. |
 | A question by name ("Alex, what does the Business plan cost?") | It stops at that sentence, answers in a few sentences, and waits for a follow-up ([After an answer](#after-an-answer)). Then it says "Back to <title>." and the sentence again. |
 | "Alex, never mind, carry on" (or "Alex, that's okay. Carry on.", "Alex, that's fine, go on") | It drops the question, waiting for your session included, and the slides go on. "Alex, never mind" alone drops it and holds them. |
 | Talking over it, not to it | It stops at that sentence. Once the room is quiet: "Shall I carry on?"; yes, or silence, carries on with that sentence; "no" or "wait" waits for "carry on". |
@@ -274,7 +274,7 @@ Slide commands are never questions: they are not in the minutes' "Asked of Alex"
 - **While it goes through them,** questions, talk, "pause", "next slide", "go back" and "stop presenting" work as in the rest of the deck: after an answer it goes on from the same sentence. "Any questions so far?" comes every `questions-every` backup slides too.
 - **"Show us the rest of the slides"** means the main slides while some are still to come, and carries on with those. After the last slide, it means the backup slides Alex has not presented yet.
 - **With no backup slides,** Alex says "I don't have any backup slides."
-- **With the slides stopped,** or not started yet, it shares them first, as "start the presentation" does. So does "Alex, present slide 9".
+- **With the slides stopped,** or not started yet, it shares them first, as "start the presentation" does. So does "Alex, present slide 9". The presentation keeps its place: "Alex, carry on" then goes to the first slide, or to where it had stopped.
 
 ### After an answer
 
@@ -289,7 +289,7 @@ Once Alex has answered a question, the slides wait 7 seconds for a follow-up, fr
 ### Taking questions along the way
 
 With `questions-every: 4` at the top of the script, Alex stops after every fourth slide and asks "Any questions so far?" (or one of two others). A question then needs no name. "No", "Not yet", or silence, carries on; after "Yes" it waits for the question. Alex's camera and the shared slides both show that it is taking questions.
-- **Where:** `questions: yes` under a slide's heading asks after that slide, and `questions: no` never does. It isn't asked just before the last slide, unless you put it there, nor after it, when questions come anyway. A slide with a `pause:` that ends on a question of its own counts as one. `npm run slides -- check` says after which pages, and the contact sheet shows it.
+- **Where:** `questions: yes` under a slide's heading asks after that slide, and `questions: no` never does. It isn't asked just before the last slide, unless you put it there, nor after it, when questions come anyway. A slide with a `pause:` that ends on a question of its own counts as one. `npm run slides -- check` says after which pages, and the contact sheet shows it, for the slides presented in order; for the backup slides they don't.
 - **When it is left out:** a question was answered on that slide or the one before.
 - **Scripts you already have** are presented as before until you add the line. A script with these keys needs a service from the same version: restart it after an update.
 
@@ -314,12 +314,12 @@ agentvoice slides control end --meeting <bot id>
 | `start` | As "Alex, start the presentation". |
 | `pause`, `resume` | Your pause is yours: only you can resume it. Someone saying "Alex, carry on", "yes" to "Shall I carry on?", or "start this slide again" gets "I'll wait for Sam on that." The room can still move between slides and stop sharing. A stop keeps your pause, so "Alex, start the presentation" then gets the same answer: use `start` (`resume` does nothing once the slides are stopped). |
 | `next`, `back`, `goto N`, `restart` | As the room's, at once, and said aloud ("Moving to slide 6.", or "Going through slide 6 again." for the slide on screen), since the meeting didn't hear you ask. |
-| `backup` | As "Alex, present the backup slides", after the line "I'll go through the backup slides now." |
+| `backup` | As "Alex, present the backup slides", after the line "I'll go through the backup slides now." With nothing shared, it starts the share instead, as `start` does. |
 | `wrap_up` | "Let me jump to the last slide.", and the last slide in order. Yours only, though the room's "Alex, go to the last slide" moves to the same slide, without the line. |
 | `stop` | As "Alex, stop presenting", but said as "I'll stop sharing my slides now.", since nobody in the meeting asked. While it can't hear the meeting, the share just stops, with nothing said. |
 | `end` | Stops it for good in this meeting, with the same line: the room can't start it again. Yours only. |
 
-Without `--meeting` (or `meeting`), they act on the only meeting with slides, and are refused while there are several. `status` says where it stands: the state, the slide on screen, the slide it carries on from, and the share. Until Alex is in the meeting (it is joining, or in a waiting room), they say it has the slides but is not in yet.
+Without `--meeting` (or `meeting`), they act on the only meeting with slides, and are refused while there are several. `status` says where it stands: the state, the slide on screen, the slide it carries on from (while it presents slides out of order, also where it goes after them), and the share. Until Alex is in the meeting (it is joining, or in a waiting room), they say it has the slides but is not in yet.
 
 Your session also gets a `presentation` event when the presentation starts, finishes or stops, and when something goes wrong (below), never one per slide. A `stopped` event's note says why: someone in the meeting asked, you stopped or ended it, or two minutes in questions passed with nothing said to Alex, with how to share again (`start`, or "Alex, start the presentation" in the meeting). The service's log says the same. When the meeting ends, `meeting_ended` says how far it got (`presentation: {reached, of, finished}`), so you can join again with `--from`. Codex gets none of these events: ask it how the presentation is going, and it calls `slides_status` (see [Codex](codex.md)).
 
