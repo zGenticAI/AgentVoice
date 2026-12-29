@@ -83,6 +83,14 @@ const POSITIVES: [string, SlideCommand][] = [
     `Alex, ${said}.`, { kind: 'present', slide: 24 },
   ]),
   ...['walk us through it again', 'present it again', 'present the current slide', 'explain this slide again', "let's go over this slide"].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'present' }]),
+  ...['go to slide 24. Can you walk us through it?', 'can you go to slide 24? Can you walk us through it?', 'go to slide 24. Could you explain it?', 'thanks. Present slide 24.'].map((said): [string, SlideCommand] => [
+    `Alex, ${said}`, { kind: 'present', slide: 24 },
+  ]),
+  ...[
+    'thank you. Can you present the backup slides?', 'thanks. Present the backup slides.', 'great. Present the backup slides.', 'yes, present the backup slides.', "let's see the backup slides.", "I'd like to see the backup slides.",
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}`, { kind: 'backup' }]),
+  ...['next backup slide', 'go to the next backup slide', 'show us the next backup slide'].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'next', backup: true }]),
+  ['Alex, previous backup slide.', { kind: 'back' }],
   // What follows is no question of it.
   ["Alex, go to slide 24 and walk through it. Then we'll take questions.", { kind: 'present', slide: 24 }],
   ['Alex, present this slide. Omar, can you mute?', { kind: 'present' }],
@@ -90,7 +98,9 @@ const POSITIVES: [string, SlideCommand][] = [
   // With thanks or "just" before it, and "for now" after it.
   ...[
     'thanks, you can stop sharing now', 'you can now stop sharing', "that's fine, you can stop sharing now", 'thank you. You can stop sharing now', 'great, you can stop sharing now',
-    'just stop the screen sharing', 'stop the screen sharing for now', 'stop presenting right now', 'stop the slide share',
+    'just stop the screen sharing', 'stop the screen sharing for now', "that's fine. You can stop sharing now", "that's enough. Stop sharing", "that's okay. You can stop sharing", "that's all, you can stop sharing",
+    'great, thanks, you can stop sharing now', 'perfect. You can stop sharing now', 'thanks a lot, you can stop sharing now', 'thank you very much. You can stop sharing now', 'thank you. Can you stop sharing', "you can stop sharing now, we're done",
+ 'stop presenting right now', 'stop the slide share',
   ].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'stop' }]),
   // Every backup slide.
   ...[
@@ -168,6 +178,8 @@ const NEGATIVES = [
   'Alex, explain this slide. The numbers look wrong to me.',
   'Alex, can you go through this? How does the pricing work?',
   'Alex, go to slide 24 and walk through it. What does it cost?',
+  'Alex, go to slide 24. Can you walk us through it? What does it cost?',
+  'Alex, thanks. Go back.',
   // Said to the others there.
   "Thanks, Alex. Let's go over this.",
   'Thanks, Alex. Shall we go through it?',
@@ -436,6 +448,7 @@ test('two commands in one line, or in two sentences: both, in order; a start wit
     ['Alex, walk us through this slide and carry on.', [{ kind: 'restart' }, { kind: 'resume' }]],
     ['Alex, present the backup slides and carry on.', [{ kind: 'backup' }]],
     ['Alex, next slide, and walk us through it.', [{ kind: 'next' }, { kind: 'present' }]],
+    ['Alex, next slide. Can you walk us through it?', [{ kind: 'next' }, { kind: 'present' }]],
     // The second sentence is said to someone else, or is no command: the first one stands.
     ['Alex, next slide. Thanks for waiting, everyone.', [{ kind: 'next' }]],
     ['Alex, hold on. Go ahead, Omar.', [{ kind: 'pause' }]],
@@ -513,7 +526,7 @@ test('"carry on" with thanks, and requests about the slides in other words', () 
     // The screen, and sharing it, are the slides too.
     'Alex, stop this slide.', 'Alex, turn off the screen share.', 'Alex, stop with the screen sharing.', 'Alex, cancel the screen share.', 'Alex, unshare your screen.', 'Alex, no more screen sharing.', 'Alex, remove the screen share.',
     'Alex, drop the screen share.', 'Alex, exit the screen share.', 'Alex, stop sharing your screen with us.', 'Alex, we want you to stop the screen sharing.', 'Alex, you can close the slides for a moment.', 'Alex, kill the screen share.',
-    'Alex, cut the sharing.', 'Alex, hide the slides.', 'Alex, quit the presentation.', 'Alex, disable the screen share.',
+    'Alex, cut the sharing.', 'Alex, hide the slides.', 'Thanks, Alex. You can now hide the slides.', 'Thanks, Alex. You can take the slides down.', 'Thanks, Alex. Put the slides back up.', 'Okay, Alex. You can share the slides now.', 'Alex, quit the presentation.', 'Alex, disable the screen share.',
     'Alex, present slides 24 and 25.', 'Alex, present all the backup slides you have.', 'Alex, present the backup slides, then take questions.']) {
     assert.equal(slideCommands(line), null, line)
     assert.ok(slideRequest(line), line)
@@ -525,6 +538,9 @@ test('"carry on" with thanks, and requests about the slides in other words', () 
     'Alex, stop sharing your opinion.', "Thanks, Alex. Let's get into the revenue sharing.", "Thanks, Alex. I'd like to share my screen now.", "Thanks, Alex. Let's start with the login screen.",
     "Thanks, Alex. Let's go back to the home screen design.", "Alex, let's skip the welcome screen.", "Alex, let's stop the data sharing.", 'Alex, take care of the sharing.', 'Alex, get that ready for sharing.', 'Alex, cancel the meeting.',
     'Thanks, Alex. We need to finish the deck.',
+    // To whoever speaks next.
+    'Thanks, Alex. You can share your screen now.', 'Thanks, Alex. You can start sharing now.', 'Thanks, Alex. Share your screen, please.', "Thanks, Alex. I'd like to start sharing.", 'Thank you, Alex. You can start with the pricing page.',
+    'Great, Alex. You can take over the presentation.', 'Thanks, Alex. You should put that on the pricing page.', 'Thanks, Alex. Share the deck with everyone.', "Thanks, Alex. Let's put it on the screen.",
   ]) assert.ok(!slideRequest(line), line)
 })
 

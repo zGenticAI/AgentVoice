@@ -780,6 +780,8 @@ export class Presenter {
     if (cause === 'asked' && this.state === 'starting') this.holdOnceShown = true
     // A question in 'checking' is answered, and held: the check question comes after it (carryOn).
     if (this.state !== 'narrating' && this.state !== 'held' && this.state !== 'checking') return
+    // Hearing is back, and it has asked "Shall I carry on?": a question then holds it as it does after any talk.
+    if (cause === 'question' && this.holding?.cause === 'deaf' && !this.deafNow) this.holding.cause = 'talk'
     this.holdAs(cause)
     if (cause !== 'question' && cause !== 'asked') return
     // The answer is still to come; after it, the room has time for the next question (afterAnswer).
@@ -962,6 +964,16 @@ export class Presenter {
 
   /** Carries out what one line asked for: a command, or two said together. Null when none of it is one in this state. */
   private carryOut(commands: readonly SlideCommand[]): string | null {
+    this.forget()
+    // "Next backup slide", from a slide of the deck: the first of them.
+    if (this.presenting() && !this.slides[this.view ?? this.resume.i].onRequest && commands.some(c => c.kind === 'next' && c.backup)) {
+      const [first] = this.backups()
+      if (first === undefined) {
+        this.say(this.lines.noBackup)
+        return 'the next backup slide (there are none)'
+      }
+      commands = commands.map(c => (c.kind === 'next' && c.backup ? { kind: 'goto', slide: this.slides[first].page } : c))
+    }
     const loading = this.state === 'starting' || this.state === 'checking'
     if (commands.length === 2 && (this.presenting() || loading)) {
       const [first, second] = commands
@@ -1030,7 +1042,9 @@ export class Presenter {
 
   /** Before narration begins (the slides are loading, or the check question is out), it is to begin at slide i. */
   private beginAt(i: number): void {
-    this.tour = null
+    // A backup slide is one out of order: the presentation keeps its place.
+    if (!this.slides[i].onRequest || i === this.main().i) this.tour = null
+    else if (!this.tour?.all || !this.tour.list.includes(i)) this.tour = { list: [i], all: false, back: this.main(), outer: null, qa: this.mainDone() }
     this.resume = { i, k: 0 }
     // The check question still waits for its answer: the room sees another slide, or still none.
     if (this.state === 'checking' && this.canSeeSaid) this.waitToSee()
@@ -1069,6 +1083,7 @@ export class Presenter {
           const page = this.slides[from].page
           if (this.presenting()) this.goOnFrom(from)
           else if (!this.idle()) this.beginAt(from)
+          else if (this.slides[from].onRequest && from !== this.main().i) this.startAside([from], false, owner)
           else {
             this.tour = null
             this.resume = { i: from, k: 0 }

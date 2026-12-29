@@ -12,7 +12,7 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 ### Changed
 
 - On a backup slide, "next slide" goes to the next backup slide, and "go back" to the one before it.
-- "For now", "right now", "for us" and "again" may follow a slide command, and thanks may come before a stop: "Alex, that's fine, you can stop sharing now."
+- "For now" and "right now" may follow a slide command, and thanks may come before a stop: "Alex, that's fine, you can stop sharing now."
 - "Start this slide again" works in questions after the last slide. A slide shown out of order that is gone through again now carries on from the same sentence after a question or talk over it.
 - `questions: yes` on a backup slide counts when the backup slides are presented one after another. `npm run slides -- check` no longer warns about it, except on the last one.
 
@@ -20,6 +20,9 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 - "Next slide" after the last slide, and "go back" on the first, did nothing and said nothing. Alex now says there is no slide that way, and in questions how to see the backup slides. It no longer advises "next slide" for them ([#48](https://github.com/zGenticAI/AgentVoice/issues/48)).
 - "Stop the screen sharing", "stop the screen share", "end the screen share", "close the slides" and "you can stop sharing now" now stop the slides. Asked about the screen or sharing in other words, Alex says the nearest phrase instead of nothing ([#49](https://github.com/zGenticAI/AgentVoice/issues/49)).
+
+- "Start from slide 24", and "go to slide 24" while the slides load, presented only that slide and called the presentation finished when slide 24 was a backup slide. Alex now keeps the presentation's place.
+- After Alex could hear the meeting again, a question asked in reply to "Shall I carry on?" left the slides held with nothing said. They now carry on after the answer.
 
 ### What you need to do
 

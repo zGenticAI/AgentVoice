@@ -1577,7 +1577,9 @@ export class MeetingSession {
       return this.hand!.lower('declined')
     }
     // "Alex, that's fine, you can stop sharing now." is the slides' (below).
-    const stopsSharing = !filler && this.presenter !== null && stopsSlides(text) && this.presenter.underWay()
+    // Where the slides take a line without the name, that one is too.
+    const nameless = awaiting && (slidesWindow || window?.kind === 'called')
+    const stopsSharing = !filler && this.presenter !== null && (stopsSlides(text) || (nameless && stopsSlides(`${identity.name}, ${text}`))) && this.presenter.underWay()
     if (!stopsSharing && (isCancelRequest(text) || ((awaiting || straightAfter) && isCancelRequest(`${identity.name}, ${text}`)))) {
       this.untaken = null
       // "Alex, never mind, carry on.": the slides go on at once.
@@ -1614,7 +1616,6 @@ export class MeetingSession {
     // presenter's window open, as it leaves the session's: "Hmm." then silence after "Shall I carry on?" is still a yes.
     // Without the name, only in a window the slides opened or after a call: in an answer's reply window, "Go ahead." is
     // the reply to Alex's question, as in a meeting without slides.
-    const nameless = awaiting && (slidesWindow || window?.kind === 'called')
     const command = filler ? null : (this.presenter?.hear(text, { awaiting: nameless, passes }) ?? null)
     if (command) {
       this.hand?.lower('off')

@@ -405,6 +405,13 @@ test('"that\'s the last slide" is not said late: waiting for an answer to end, i
   await until(() => s.spoken.includes('Thank you.') && s.presenter.current === 'qa', 'the backup slides', 5000)
   await wait(150)
   assert.ok(!s.spoken.includes(HINT), s.spoken.slice(-3).join(' / '))
+  // Nor with a command in two parts.
+  s.said('Alex, go to slide 2.')
+  s.said('Alex, next slide.')
+  s.said('Alex, pause and go to slide 1.')
+  await until(() => s.presenter.status().slide === 1)
+  await wait(150)
+  assert.ok(!s.spoken.includes(HINT), s.spoken.slice(-3).join(' / '))
   s.session.end()
 })
 
@@ -412,6 +419,9 @@ test('asked for while the slides load, or as it asks whether they can see them: 
   const table: [string, string[], number][] = [
     ['Alex, go to slide 4 and walk through it.', RUN.slice(2, 4), 4],
     ['Alex, present slide 4.', RUN.slice(2, 4), 4],
+    ['Alex, go to slide 4.', RUN.slice(2, 4), 4],
+    ['Alex, go to slide 4 and carry on.', RUN.slice(2, 4), 4],
+    ['Alex, start from slide 4.', RUN.slice(2, 4), 4],
     ['Alex, present the backup slides.', RUN, 5],
   ]
   for (const loading of [true, false]) {
@@ -552,5 +562,64 @@ test('"Alex, that\'s fine, you can stop sharing now." stops the slides, and is n
   s.said("Alex, that's fine, you can stop sharing now.")
   await until(() => s.presenter.current === 'stopped' && s.surface.state === 'off')
   assert.ok(s.spoken.includes(SLIDES_LINES.stopped))
+  s.session.end()
+})
+
+test('stopped in the deck, "start from slide 4" (a backup slide) presents it, and "carry on" goes back to where the deck was', async () => {
+  const s = meeting({ from: 2, voice: { 'Team is twelve dollars.': 1500 } })
+  await narrating(s)
+  await until(() => s.spoken.includes('Team is twelve dollars.'))
+  await wait(30)
+  s.said('Alex, stop presenting.')
+  await until(() => s.presenter.current === 'stopped')
+  s.said('Alex, start from slide 4.')
+  await until(() => s.presenter.status().held === 'detour' && s.spoken.at(-1) === 'They are short.', 'slide 4', 5000)
+  assert.equal(s.presenter.status().bookmark, 2)
+  s.said('Alex, carry on.')
+  await until(() => s.next('Back to Pricing.') === 'Team is twelve dollars.')
+  s.session.end()
+})
+
+test('"next backup slide" goes from the deck to the first one, and from there to the next; with none, it says so', async () => {
+  const s = meeting()
+  await questions(s)
+  s.said('Alex, next backup slide.')
+  await until(() => s.spoken.at(-1) === "Here's slide 3.")
+  s.said('Alex, next backup slide.')
+  await until(() => s.spoken.at(-1) === "Here's slide 4.")
+  s.said('Alex, previous backup slide.')
+  await until(() => s.spoken.at(-1) === "Here's slide 3.")
+  s.session.end()
+  const none = meeting({ deck: deckOf(NONE) })
+  await questions(none)
+  none.said('Alex, next backup slide.')
+  await until(() => none.spoken.at(-1) === SLIDES_LINES.noBackup)
+  none.session.end()
+})
+
+test('in the window after an answer, "That\'s fine, you can stop sharing now." stops the slides, without the name', async () => {
+  const s = meeting({ voice: { 'Hello everyone.': 1500 }, answers: [[{ kind: 'say', text: 'Twelve dollars.' }]], timing: { qaIdleMs: 60_000, heldLongMs: 60_000, followUpMs: 1500 } })
+  await narrating(s)
+  await until(() => s.spoken.includes('Hello everyone.'))
+  await wait(30)
+  s.said('Alex, what does it cost?')
+  await until(() => s.spoken.includes('Twelve dollars.'))
+  await wait(120)
+  s.said("That's fine, you can stop sharing now.")
+  await until(() => s.presenter.current === 'stopped' && s.spoken.includes(SLIDES_LINES.stopped))
+  s.session.end()
+})
+
+test('once it hears again, a question in reply to "Shall I carry on?" is answered, and the slides carry on after it', async () => {
+  const s = meeting({ voice: { 'Hello everyone.': 400 }, answers: [[{ kind: 'say', text: 'Twelve dollars.' }]] })
+  await narrating(s)
+  await until(() => s.spoken.includes('Hello everyone.'))
+  s.presenter.hearing(false)
+  await until(() => s.spoken.includes(SLIDES_LINES.deaf))
+  s.presenter.hearing(true)
+  await until(() => s.spoken.includes(SLIDES_LINES.shallCarryOn))
+  s.said('Alex, what does it cost?')
+  await until(() => s.spoken.includes('Twelve dollars.'))
+  await until(() => s.presenter.current === 'qa', 'the rest of the deck', 5000)
   s.session.end()
 })
