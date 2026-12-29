@@ -6,7 +6,7 @@ A self-hosted AI meeting assistant. It joins your Zoom, Google Meet and Microsof
 
 It runs on your own computer, with your own accounts at the services it uses. Nothing is hosted for you.
 
-This is an early release (0.6): expect rough edges, and read [Responsible use](#responsible-use-consent-and-the-law) before you send it into a meeting.
+This is an early release (0.7): expect rough edges, and read [Responsible use](#responsible-use-consent-and-the-law) before you send it into a meeting.
 
 ## How it works
 
@@ -128,7 +128,9 @@ install -m 600 profile.example.md profile.md
 
 From npm: `npm install -g @zgentic/agentvoice@latest`, then run `agentvoice service install` again (it restarts the service on the new version) and `agentvoice setup <client>` again in your session folder (it refreshes the files it wrote there, and stops, saying why, at a file you changed). With Homebrew's Node, `brew upgrade node` needs neither. After switching to another Node (nvm keeps a prefix per version), install AgentVoice there first, then run both again. An upgrade never touches your AgentVoice folder.
 
-In a clone: `git pull` and `npm install`, then run again the scripts you installed with: `scripts/install-service.sh`, `scripts/install-channel.sh` (Claude Code), `scripts/install-opencode.sh`. Coming from 0.4.0 or earlier with Claude Code, add `mcp__zoom-meeting__get_meeting_record` to the allow list in your `.claude/settings.local.json` ([Your Claude Code session](docs/claude-code.md)).
+In a clone: `git pull` and `npm install` (if you changed a committed file, such as the shell switch in `.codex/agents/meeting-assistant.toml`, run `git stash` before the pull and `git stash pop` after it), then run again the scripts you installed with: `scripts/install-service.sh`, `scripts/install-channel.sh` (Claude Code), `scripts/install-opencode.sh`. Coming from 0.4.0 or earlier with Claude Code, add `mcp__zoom-meeting__get_meeting_record` to the allow list in your `.claude/settings.local.json` ([Your Claude Code session](docs/claude-code.md)).
+
+If you start the service yourself, with `agentvoice start` or `npm start`, stop it and start it again instead of running the service's setup.
 
 Then, either way, restart your coding session between meetings: a session left open keeps the old version's channel. With OpenCode, restart its background service instead (`opencode service stop`, then `opencode service start`), since closing OpenCode leaves the channel running. The [changelog](CHANGELOG.md) says what else a version asks of you.
 

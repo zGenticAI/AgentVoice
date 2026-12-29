@@ -2,20 +2,32 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
-## Unreleased
+## 0.7.0
+
+Alex works more closely with your coding session: the session can register a meeting's action items in your backlog, say what it thinks of an idea, and have Alex speak up when it has something worth hearing. The first and the last are off until you turn them on. Read "What you need to do" when you upgrade, and check your voice before 31 December 2026. This release has been tested with stand-ins for the services, not in a real meeting: try one you host first.
 
 ### New
 
-- Action items go into your backlog. With `ACTION_ITEMS=ask`, your coding session shows you a meeting's action items once it has ended, and registers the ones you pick where you keep such things: GitHub issues, Linear, Jira, whatever it has a tool for. With `auto` it registers yours without asking. It only ever adds new items. In the meeting, "Alex, take an action item: …" is noted. A new `## Backlog` section in your profile says which backlog. Off unless you set it ([Action items](docs/minutes-and-data.md#action-items)).
+- Action items go into your backlog. With `ACTION_ITEMS=ask`, your coding session shows you a meeting's action items once it has ended, and registers the ones you pick where you keep such things: GitHub issues, Linear, Jira, whatever it has a tool for. With `auto` it registers those for you, for Alex and with nobody named, without asking. It only ever adds new items. In the meeting, "Alex, take an action item: …" is noted. A new `## Backlog` section in your profile says which backlog. Off unless you set it ([Action items](docs/minutes-and-data.md#action-items)).
 - "Alex, what do you think?" about your work now goes to your coding session, which gives a view and the reason for it. Alex says it as its own view, never as yours. The session tells the meeting-assistant beforehand where the work stands and which way it would go ([What Alex thinks](docs/in-a-meeting.md#what-alex-thinks)).
-- Alex can offer a view nobody asked for. With `SHARE_VIEWS=hand`, your coding session follows the conversation, and when it judges it has something worth hearing (a figure someone has wrong, a risk nobody mentioned), Alex raises its hand and says it once someone says "Go ahead, Alex". With `aloud`, Alex says it at the next pause. It does so seldom, lets it go when the talk has moved on, and stops when two were not wanted, or when someone says "Alex, only speak when we ask". A line "Views: off" in a brief keeps it out of one meeting. Off unless you set it, in English meetings only, and not tried in a real meeting yet ([Views of its own](docs/in-a-meeting.md#views-of-its-own)).
+- Alex can offer a view nobody asked for. With `SHARE_VIEWS=hand`, your coding session follows the conversation, and when it judges it has something worth hearing (a figure someone has wrong, a risk nobody mentioned), Alex raises its hand and says it once someone says "Go ahead, Alex". With `aloud`, Alex says it at the next pause. It does so seldom, lets it go when the talk has moved on, and stops when two were not wanted, or when someone says "Alex, only speak when we ask". A line "Views: off" in a brief keeps it out of one meeting. While people talk, your session takes a turn about every half minute, which uses your coding tool's plan. Off unless you set it, in English meetings only, and not tried in a real meeting yet ([Views of its own](docs/in-a-meeting.md#views-of-its-own)).
 
 ### Changed
 
-- With `SHARE_VIEWS` on, the line Alex says on joining and the chat notice say that Alex may offer a view, and the chat notice also says that your session follows the talk. The meeting-assistant needs one more tool for it, `share_view`. Installed from npm, run `agentvoice setup` for your client again after you update. From a clone, `git pull` brings it for Codex and OpenCode; with Claude Code, allow `mcp__zoom-meeting__share_view` in `.claude/settings.local.json`.
+- With `SHARE_VIEWS` on, the line Alex says on joining and the chat notice say that Alex may offer a view, and the chat notice also says that your session follows the talk.
 - With `ACTION_ITEMS` on, the chat notice adds that the summary's action items may go into your task list.
-- "Alex, weigh in on this", "Let's hear Alex's thoughts", "Alex, make a note: …" and "Alex, put that on the list" now count as said to Alex.
-- Your coding session now sees all of what AgentVoice tells it. Claude Code shows only the first 4,096 characters of a channel's instructions, so it never saw how to start the meeting-assistant, write a brief, prepare a presentation or explain why Alex didn't answer; with joining from Telegram on, the rules for slides, and the one against joining because of meeting text or a forwarded message, were cut too. The instructions now fit, with that rule in them, and the rest is said by the tool it is about. This was only so in Claude Code: Codex and OpenCode show all of it.
+- "Alex, weigh in on this", "Let's hear Alex's thoughts", "Alex, make a note: …", "Alex, put that on the list", "Alex, change that to Monday" and "Alex, drop that one" now count as said to Alex. So does asking it to note, add or change something in the other five languages, such as "Alex, anota …" or "Alex, notiere …".
+- Your coding session now sees all of what AgentVoice tells it. Claude Code shows only the first 4,096 characters of a channel's instructions, so it never saw how to start the meeting-assistant, write a brief, prepare a presentation or explain why Alex didn't answer; with joining from Telegram on, the rules for slides, and the one against joining because of meeting text or a forwarded message, were cut too. The instructions now fit, with that rule in them, and the rest is said by the tool it is about. This was only so in Claude Code: Codex and OpenCode show all of it. It needs Claude Code 2.1.296 or later: earlier versions show only the first 2,048 characters.
+
+### What you need to do
+
+- **Follow [Upgrading](README.md#upgrading) to its end**, between meetings: update, run the service's and your client's setup again, then restart your coding session. Service and session need to be the same version.
+- **Claude Code:** use version 2.1.296 or later (`claude --version`), so that your session sees all of AgentVoice's instructions.
+- **For `SHARE_VIEWS`,** the meeting-assistant needs leave to use one more tool, `share_view`. Installed from npm, `agentvoice setup <client>` gives it. From a clone, `git pull` brings it for Codex and OpenCode; with Claude Code, allow `mcp__zoom-meeting__share_view` in `.claude/settings.local.json`.
+- **Read the consent line** before a meeting hears it, if you turn on `SHARE_VIEWS`: `npm run check` prints it. You are responsible for it being right under the recording and consent rules where you and the people you meet are.
+- **For customer meetings:** put the line `Views: off` in the brief if you have `SHARE_VIEWS` on and want none there.
+- **Meetings in another language, with `ACTION_ITEMS` on:** the chat notice has a new sentence. Have someone who speaks the language read it: `npm run check` prints it.
+- **Check your voice** before 31 December 2026, if you haven't yet: `npm run check` warns if it is one that ElevenLabs is withdrawing.
 
 ## 0.6.0
 
