@@ -8,6 +8,7 @@
 //   checking ─question, pause, page away, deaf─▶ held(cause) ─its resume rule─▶ checking (the question, if unheard)
 //   narrating ─talk, question, command, page away, deaf, voice─▶ held(cause) ─its resume rule─▶ narrating
 //   narrating|held ─"go back", "go to slide M" (behind, or on request)─▶ a detour ─"carry on"─▶ narrating(bookmark)
+//   narrating|held|qa ─"walk us through slide M", "present the backup slides"─▶ a tour: narrating(those slides) ─done─▶ a detour, or qa
 //   narrating ─"Any questions so far?", where the script asks for it─▶ held(questions) ─"no" or quiet─▶ narrating
 //   narrating(last) ─done─▶ qa ─2 min with nothing said to it, then its line; "stop presenting"─▶ stopped ─"start the presentation"─▶ starting
 //   any ─the owner's end─▶ ended (the room can't restart it)      any ─leave, time-up, end─▶ disposed
@@ -46,7 +47,7 @@ export interface PresenterSlide {
   /** Extra seconds of silence after it appears, and after its last sentence. */
   hold: number
   pause: number
-  /** A backup slide: shown only when asked for, as a detour. */
+  /** A backup slide: shown only when asked for, as a detour, or presented as part of a tour. */
   onRequest: boolean
   /** After it, "Any questions so far?" (questionPlaces in src/slides/script.ts). */
   asksAfter?: boolean
@@ -58,7 +59,7 @@ export interface PresenterSlide {
  */
 export function presenterSlides(script: Script, manifest: Manifest): PresenterSlide[] {
   const pages = new Map(manifest.slides.map(s => [s.n, s]))
-  const places = new Set(questionPlaces(script))
+  const places = new Set([...questionPlaces(script), ...questionPlaces(script, true)])
   return script.sections
     .filter(s => !s.exclude && !s.todo && pages.has(s.page))
     .sort((a, b) => a.page - b.page)
@@ -215,8 +216,8 @@ export interface SlidesForBrain {
   } | null
 }
 
-export type OwnerAction = 'start' | 'pause' | 'resume' | 'next' | 'back' | 'goto' | 'restart' | 'wrap_up' | 'stop' | 'end'
-export const OWNER_ACTIONS: readonly OwnerAction[] = ['start', 'pause', 'resume', 'next', 'back', 'goto', 'restart', 'wrap_up', 'stop', 'end']
+export type OwnerAction = 'start' | 'pause' | 'resume' | 'next' | 'back' | 'goto' | 'restart' | 'backup' | 'wrap_up' | 'stop' | 'end'
+export const OWNER_ACTIONS: readonly OwnerAction[] = ['start', 'pause', 'resume', 'next', 'back', 'goto', 'restart', 'backup', 'wrap_up', 'stop', 'end']
 
 /** A narration sentence: slide i of the meeting, sentence k. The session tells the presenter when one was cut short. */
 export interface NarrationTag {
@@ -313,6 +314,26 @@ export type PresenterTiming = { -readonly [K in keyof typeof PRESENTER_TIMING]: 
 const OFFER_AT_MOST_MS = 10 * 60_000
 
 const MOVES: ReadonlySet<SlideCommand['kind']> = new Set(['goto', 'next', 'back', 'restart'])
+/** What a second line may ask for without the name, straight after a command said with it. */
+const SECOND: ReadonlySet<SlideCommand['kind']> = new Set([...MOVES, 'present', 'backup'])
+
+const COUNTS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+
+/**
+ * Slides narrated out of order, in place of the bookmark's: one ("walk us through slide 24", or its script again), or
+ * every backup slide (all). While it lasts, resume is its place, so talk, questions and pauses hold it and carry it on as
+ * they do the rest of the deck.
+ */
+interface Tour {
+  /** Its slides, by index, in the order they are narrated. */
+  list: readonly number[]
+  all: boolean
+  /** Where narration carries on from after it: the bookmark, or the place in the tour it left (outer). */
+  back: NarrationTag
+  outer: Tour | null
+  /** It began in questions after the last slide, and ends there. Otherwise its last slide stays up until "carry on". */
+  qa: boolean
+}
 
 export interface PresenterOptions {
   surface: SlideSurface
@@ -361,14 +382,16 @@ interface Hold {
 export class Presenter {
   private state: PresenterState = 'ready'
   private holding: Hold | null = null
-  /** The bookmark: the slide and sentence narration carries on from. */
+  /** The slide and sentence narration carries on from: the bookmark, or the place in a tour. */
   private resume: NarrationTag
+  /** The tour under way, which keeps the bookmark (Tour). */
+  private tour: Tour | null = null
+  /** The slides narrated to their end, by index: "the rest of the slides" are the others. */
+  private readonly presented = new Set<number>()
   /** The furthest slide reached, by index, for the summary. */
   private furthest: number
   /** The slide on screen, by index. */
   private view: number | null = null
-  /** A detour narration: the slide being narrated is not the bookmark's (restart during a detour). */
-  private detourRun = false
   /** Counts the narrations started: an old one that is still winding down stops at its next step. */
   private run = 0
   /** Counts the starts: one overtaken by a stop or another start does nothing more. */
@@ -477,7 +500,7 @@ export class Presenter {
       of: this.slides.length,
       title: shown?.title ?? null,
       held: this.state === 'held' ? (this.holding?.cause ?? null) : null,
-      detour: this.inDetour(),
+      detour: this.inDetour() || this.tour !== null,
       share: this.opts.surface.state,
     }
   }
@@ -543,16 +566,32 @@ export class Presenter {
     return { current: i === null ? null : this.slides[i].page, name, title: page => titles.get(page) ?? '' }
   }
 
-  /** The slide narration carries on from: the next one when the bookmark's was heard in full. */
+  /** The slide the presentation carries on from: the next one when the bookmark's was heard in full. A tour keeps it. */
   private bookmark(): number {
-    if (!this.heard()) return this.resume.i
-    return this.nextNarrated(this.resume.i) ?? this.resume.i
+    const { i } = this.main()
+    return this.heard(this.main()) ? (this.nextNarrated(i) ?? i) : i
   }
 
-  /** The bookmark's slide was heard in full. A silent slide (hold only) has one part: its silence. */
-  private heard(): boolean {
-    const slide = this.slides[this.resume.i]
-    return slide !== undefined && this.resume.k >= Math.max(1, slide.sentences.length)
+  /** The bookmark: where the presentation itself is, whatever tour is under way. */
+  private main(): NarrationTag {
+    return this.outermost()?.back ?? this.resume
+  }
+
+  private outermost(): Tour | null {
+    let { tour } = this
+    while (tour?.outer) tour = tour.outer
+    return tour
+  }
+
+  /** The last slide was presented, and it is on to questions, or was when a tour began or the slides were stopped. */
+  private mainDone(): boolean {
+    return this.outermost()?.qa || this.state === 'qa' || (this.idle() && this.finished && this.nextNarrated(this.main().i) === null && this.heard(this.main()))
+  }
+
+  /** The slide at a place was heard in full. A silent slide (hold only) has one part: its silence. */
+  private heard(at: NarrationTag = this.resume): boolean {
+    const slide = this.slides[at.i]
+    return slide !== undefined && at.k >= Math.max(1, slide.sentences.length)
   }
 
   summary(): PresentationSummary {
@@ -631,7 +670,7 @@ export class Presenter {
       const commands = named ?? slideCommands(text, { inWindow: true })
       if (!commands) return null
       // Without the name: in a window, or a move straight after a command said with it.
-      const second = Date.now() - this.commandAt < this.timing.secondCommandMs && commands.every(c => MOVES.has(c.kind))
+      const second = Date.now() - this.commandAt < this.timing.secondCommandMs && commands.every(c => SECOND.has(c.kind))
       if (!named && !ctx.awaiting && mine === null && !second) return null
       const done = this.carryOut(commands)
       if (named && done) this.commandAt = Date.now()
@@ -747,6 +786,10 @@ export class Presenter {
   /** A narration line the meeting did not hear to the end: narration resumes at that sentence. */
   cut(tag: NarrationTag): void {
     if (tag.i === this.resume.i && tag.k < this.resume.k) this.resume = { i: tag.i, k: tag.k }
+    // Said before a tour began: the place it goes back to.
+    for (let { tour } = this; tour; tour = tour.outer) {
+      if (tag.i === tour.back.i && tag.k < tour.back.k && tag.i !== this.resume.i) tour.back = { i: tag.i, k: tag.k }
+    }
   }
 
   /** Speech recognition was lost (false) or is back (true). It never talks on when it can't hear "please leave". */
@@ -820,6 +863,7 @@ export class Presenter {
         if (!this.presenting()) return { ok: false, note: this.nothingNote() }
         const last = this.lastNarrated()
         this.opts.host.interrupt()
+        this.quitTours()
         this.resume = { i: last, k: 0 }
         this.narrateFrom({ prefix: this.lines.wrapUp })
         return this.mutedNote(false) ?? { ok: true, note: 'Jumping to the last slide.' }
@@ -832,12 +876,13 @@ export class Presenter {
         this.ownerPaused = true
         return { ok: true, note: 'Paused. Only you can resume it.' }
       }
+      if (action === 'backup' && !this.backups().length) return { ok: false, note: 'There are no backup slides (on-request: yes) in this meeting.' }
       const command: SlideCommand = action === 'goto' ? { kind: 'goto', slide: slide! } : { kind: action }
       const view = this.view
       const done = this.command(command, 'owner')
       if (!done) return { ok: false, note: `Not now: the presentation is ${this.state === 'narrating' ? 'under way' : STATE_WORDS[this.state]}.` }
       // Only a resume or a move waits for it to talk again: a start or a stop is done as it is.
-      const moves = action === 'resume' || action === 'next' || action === 'back' || action === 'goto' || action === 'restart'
+      const moves = action === 'resume' || action === 'next' || action === 'back' || action === 'goto' || action === 'restart' || action === 'backup'
       return (moves ? this.mutedNote(action === 'resume', view) : null) ?? { ok: true, note: `Done: ${done}.` }
     } catch (err) {
       this.fault('an owner action', err)
@@ -878,8 +923,8 @@ export class Presenter {
   /** The slide a move goes to, by index: null when there is none that way, -1 for a number the meeting doesn't have. */
   private target(command: SlideCommand): number | null {
     const at = this.view ?? this.resume.i
-    if (command.kind === 'next') return this.nextNarrated(this.inDetour() || this.state === 'qa' ? at : this.resume.i)
-    if (command.kind === 'back') return this.prevNarrated(at)
+    if (command.kind === 'next') return this.aside() || !this.tour ? this.slideAfter(this.aside() ? at : this.resume.i) : this.following(this.resume.i)
+    if (command.kind === 'back') return this.slideBefore(at)
     if (command.kind === 'goto' || command.kind === 'start') return this.indexOf(command.slide!)
     return at
   }
@@ -898,6 +943,13 @@ export class Presenter {
   private carryOut(commands: readonly SlideCommand[]): string | null {
     const loading = this.state === 'starting' || this.state === 'checking'
     if (commands.length === 2 && (this.presenting() || loading)) {
+      const [first, second] = commands
+      // "Next slide, and walk us through it.", "Go to slide 24 and start this slide again.": that slide is presented, with no
+      // "Here's slide 24." and no wait.
+      if ((second.kind === 'present' || second.kind === 'restart') && (first.kind === 'next' || first.kind === 'back' || first.kind === 'goto')) {
+        const i = this.target(first)
+        return i === null || i === -1 ? this.command(first, 'room') : this.command({ kind: 'present', slide: this.slides[i].page }, 'room')
+      }
       const move = commands.find(c => MOVES.has(c.kind))!
       const other = commands.find(c => c.kind === 'pause' || c.kind === 'resume')
       if (other) {
@@ -922,23 +974,30 @@ export class Presenter {
 
   /** "Pause and go back one slide.": slide i is shown, and narration waits for "carry on". */
   private pauseAt(i: number): void {
+    const way = this.way(i)
     if (this.state === 'narrating') this.opts.host.interrupt()
     if (this.state !== 'qa') this.holdAs('asked')
     // Behind the bookmark, or a backup slide: narration carries on from the bookmark, as it does after any slide out of order.
-    if (this.state === 'qa' || this.slides[i].onRequest || i < this.resume.i) return this.detour(i, false)
+    if (way === 'aside') {
+      this.quitSingle()
+      return this.detour(i, false)
+    }
+    if (way === 'ahead') this.quitTours()
     this.resume = { i, k: 0 }
     void this.showSlide(i).catch(err => this.fault('showing a slide', err))
   }
 
   /** "Go to slide six and carry on.": narration goes on from slide i, whichever way it is. A backup slide's is only its own. */
   private goOnFrom(i: number): void {
-    if (this.slides[i].onRequest) return this.restartSlide(i, false)
+    if (this.slides[i].onRequest) return this.present(i, false)
+    this.quitTours()
     if (this.ownerPaused) this.say(this.lines.waitForOwner)
     this.move(i, false)
   }
 
   /** Before narration begins (the slides are loading, or the check question is out), it is to begin at slide i. */
   private beginAt(i: number): void {
+    this.tour = null
     this.resume = { i, k: 0 }
     // The check question still waits for its answer: the room sees another slide, or still none.
     if (this.state === 'checking' && this.canSeeSaid) this.waitToSee()
@@ -963,11 +1022,14 @@ export class Presenter {
         }
         if (from === -1) return `start (${this.noSlide(command.slide!)})`
         this.holdOnceShown = false
+        // A tour that was asked for, of which nothing was heard (the share failed, say): the presentation itself.
+        if (from === null && this.idle() && this.tour && this.resume.i === this.tour.list[0] && this.resume.k === 0) this.quitTours()
         if (from !== null) {
           const page = this.slides[from].page
           if (this.presenting()) this.goOnFrom(from)
           else if (!this.idle()) this.beginAt(from)
           else {
+            this.tour = null
             this.resume = { i: from, k: 0 }
             this.startFlow()
           }
@@ -1013,11 +1075,12 @@ export class Presenter {
       }
       case 'next': {
         if (!this.presenting()) return null
-        const from = this.view ?? this.resume.i
-        if (this.inDetour() || this.state === 'qa') {
-          // In order, as narration goes: a backup slide is shown only when asked for by number.
-          const to = this.nextNarrated(from)
-          if (to === null) return 'next (no slide after it)'
+        const aside = this.aside()
+        // In order, as narration goes, past the backup slides. After a backup slide comes the next backup slide.
+        const to = this.target(command)
+        if (to === null) return this.nowhere('next', owner)
+        if (aside) {
+          this.quitSingle()
           if (to === this.resume.i && this.state !== 'qa') {
             if (this.ownerPaused && !owner) {
               // Back on the bookmark's slide, still held: only the owner resumes.
@@ -1035,15 +1098,14 @@ export class Presenter {
           this.detour(to, owner)
           return 'next'
         }
-        const next = this.nextNarrated(this.resume.i)
-        if (next === null) return 'next (the last slide)'
-        this.move(next, owner)
+        this.move(to, owner)
         return 'next'
       }
       case 'back': {
         if (!this.presenting()) return null
-        const to = this.prevNarrated(this.view ?? this.resume.i)
-        if (to === null) return 'back (the first slide)'
+        const to = this.target(command)
+        if (to === null) return this.nowhere('back', owner)
+        this.quitSingle()
         this.detour(to, owner)
         return 'back'
       }
@@ -1057,15 +1119,64 @@ export class Presenter {
           this.beginAt(i)
           return `start at slide ${page}`
         }
-        if (this.state === 'qa' || this.slides[i].onRequest || i < this.resume.i) this.detour(i, owner)
-        else if (i > this.resume.i) this.move(i, owner)
-        else this.restartSlide(i, owner)
+        if (this.way(i) !== 'aside') this.present(i, owner)
+        else {
+          this.quitSingle()
+          this.detour(i, owner)
+        }
         return `go to slide ${page}`
       }
       case 'restart': {
-        if (this.state !== 'narrating' && this.state !== 'held') return null
-        this.restartSlide(this.view ?? this.resume.i, owner)
+        if (!this.presenting()) return null
+        this.present(this.view ?? this.resume.i, owner)
         return 'restart the slide'
+      }
+      case 'present': {
+        const i = command.slide === undefined ? null : this.indexOf(command.slide)
+        if (this.idle()) {
+          // "Alex, present slide 24.", with nothing shared: the share starts for it, as "start from slide 24" does.
+          if (command.slide === undefined) return null
+          if (i === -1) return `present slide ${command.slide} (${this.noSlide(command.slide)})`
+          if (!this.slides[i!].onRequest && !this.mainDone() && i! >= this.main().i) return this.command({ kind: 'start', slide: command.slide }, by)
+          return this.startAside([i!], false, owner) ?? `present slide ${this.slides[i!].page}`
+        }
+        if (i === -1) return `present slide ${command.slide} (${this.noSlide(command.slide!)})`
+        if (!this.presenting()) {
+          // Still loading: it begins there. "Walk us through it" is to begin.
+          if (i !== null) this.beginAt(i)
+          else this.command({ kind: 'resume' }, by)
+          return i === null ? 'present the slide' : `start at slide ${this.slides[i].page}`
+        }
+        const at = i ?? this.view ?? this.resume.i
+        const way = this.way(at)
+        if (this.ownerPaused && !owner && (way === 'on' || way === 'ahead')) this.say(this.lines.waitForOwner)
+        this.present(at, owner)
+        return `present slide ${this.slides[at].page}`
+      }
+      case 'backup': {
+        if (this.state === 'starting' || this.state === 'checking') return null
+        // "The rest of the slides", with main slides still to come: those.
+        if (command.rest && !this.mainDone() && !this.tour) return this.command({ kind: this.idle() ? 'start' : 'resume' }, by)
+        const all = this.backups()
+        if (!all.length) {
+          this.say(this.lines.noBackup)
+          return 'the backup slides (there are none)'
+        }
+        if (this.tour?.all && this.presenting()) {
+          if (this.state === 'held') return this.command({ kind: 'resume' }, by)
+          return 'the backup slides (presenting them already)'
+        }
+        const left = command.rest ? all.filter(i => !this.presented.has(i)) : all
+        const list = left.length ? left : all
+        const done = 'the backup slides'
+        if (this.idle()) return this.startAside(list, true, owner) ?? done
+        if (this.ownerPaused && !owner) {
+          this.say(this.lines.waitForOwner)
+          return `${done} (refused: paused by the owner)`
+        }
+        this.startTour(list, true)
+        this.narrateFrom({ prefix: owner ? this.lines.backup : undefined })
+        return done
       }
     }
   }
@@ -1074,7 +1185,7 @@ export class Presenter {
   private move(i: number, owner: boolean): void {
     if (this.state === 'narrating' || owner) this.opts.host.interrupt()
     this.resume = { i, k: 0 }
-    this.furthest = Math.max(this.furthest, i)
+    if (!this.tour) this.furthest = Math.max(this.furthest, i)
     // The room may move the slides while the owner has paused them, but only the owner resumes.
     if (this.ownerPaused && !owner) {
       void this.showSlide(i).catch(err => this.fault('showing a slide', err))
@@ -1101,8 +1212,24 @@ export class Presenter {
     this.turn(work)
   }
 
-  /** Narrates slide i again from its start: the bookmark's slide, or a detour's (then held again after it). */
-  private restartSlide(i: number, owner: boolean): void {
+  /**
+   * Where slide i is from here. again: narration is at it, so it starts again. on: narration moves on to it, in the
+   * tour of the backup slides. ahead: narration of the deck moves on to it, and any tour is over. aside: a backup slide,
+   * one behind the bookmark, or any slide once the last one has been presented: the bookmark stays.
+   */
+  private way(i: number): 'again' | 'on' | 'ahead' | 'aside' {
+    if (i === this.resume.i && this.state !== 'qa') return 'again'
+    if (this.tour?.all && this.tour.list.indexOf(i) > this.tour.list.indexOf(this.resume.i)) return 'on'
+    return this.slides[i].onRequest || this.mainDone() || i < this.main().i ? 'aside' : 'ahead'
+  }
+
+  /** Speaks slide i's script from its start: in its place in the deck or the tour, or as a tour of its own. */
+  private present(i: number, owner: boolean): void {
+    const way = this.way(i)
+    if (way === 'on' || way === 'ahead') {
+      if (way === 'ahead') this.quitTours()
+      return this.move(i, owner)
+    }
     if (this.ownerPaused && !owner) {
       // The room may show the slide, but only the owner starts narration again.
       void this.showSlide(i).catch(err => this.fault('showing a slide', err))
@@ -1110,13 +1237,98 @@ export class Presenter {
       return
     }
     this.opts.host.interrupt()
-    if (i === this.resume.i) {
-      this.resume = { i, k: 0 }
-      // The slide is on screen already: the room hears that it starts again, not that it moves.
-      this.narrateFrom({ prefix: owner ? `Going through slide ${this.slides[i].page} again.` : undefined })
-      return
+    if (way === 'again') this.resume = { i, k: 0 }
+    else this.startTour([i], false)
+    // The slide is on screen already: the room hears that it starts again, not that it moves.
+    this.narrateFrom({ prefix: owner ? `Going through slide ${this.slides[i].page} again.` : undefined })
+  }
+
+  /** There is no slide that way: said, with how to see the backup slides once the deck is done. The owner has the note. */
+  private nowhere(to: 'next' | 'back', owner: boolean): string {
+    const backup = this.slides[this.aside() ? (this.view ?? this.resume.i) : this.resume.i].onRequest
+    if (!owner) {
+      const line = to === 'back' ? this.lines.firstSlide : backup ? this.lines.lastBackup : this.lines.lastSlide
+      // Narration goes on after it: what was said to it held the slides as talk over them.
+      if (this.state === 'narrating' || (this.state === 'held' && this.holding?.cause === 'talk' && !this.inDetour())) this.narrateFrom({ prefix: line })
+      else {
+        const backups = to === 'next' && !backup ? this.backups() : []
+        this.say(backups.length ? `${line} ${this.backupsLine(backups)}` : line)
+      }
     }
-    this.narrateFrom({ detour: i })
+    return to === 'back' ? 'back (the first slide)' : backup ? 'next (the last backup slide)' : 'next (the last slide)'
+  }
+
+  /** "There are four backup slides: say "Alex, present the backup slides", or "Alex, go to slide 22"." */
+  private backupsLine(backups: readonly number[]): string {
+    const { name } = identity
+    const { page } = this.slides[backups[0]]
+    if (backups.length === 1) return `There's one backup slide: say "${name}, present slide ${page}".`
+    return `There are ${COUNTS[backups.length] ?? backups.length} backup slides: say "${name}, present the backup slides", or "${name}, go to slide ${page}" for the first one.`
+  }
+
+  // --- Tours --------------------------------------------------------------------------------------------------------
+
+  /** A tour begins, its first slide from the start. What narration was at is kept. The caller narrates. */
+  private startTour(list: readonly number[], all: boolean): void {
+    // First what is playing stops, and says how far the room heard it: that is the place to go back to.
+    if (this.presenting()) this.opts.host.interrupt()
+    if (all) this.quitTours()
+    else this.quitSingle(true)
+    this.tour = { list, all, back: this.resume, outer: this.tour, qa: !this.tour && this.mainDone() }
+    this.resume = { i: list[0], k: 0 }
+  }
+
+  /** The same with nothing shared: the share starts for it. What it says instead, when only the owner may start. */
+  private startAside(list: readonly number[], all: boolean, owner: boolean): string | null {
+    if (!owner && (this.ownerPaused || this.state === 'ended')) {
+      this.say(this.lines.waitForOwner)
+      return `start (refused: ${this.ownerPaused ? 'paused by the owner' : 'the owner ended the presentation'})`
+    }
+    this.startTour(list, all)
+    this.startFlow()
+    return null
+  }
+
+  /**
+   * The tour under way is over before its end: narration is back at the place it left, held as a slide out of order, or
+   * in questions when it began there.
+   */
+  private quitTour(): void {
+    const { tour } = this
+    if (!tour) return
+    if (this.state === 'narrating') this.opts.host.interrupt()
+    this.resume = tour.back
+    this.tour = tour.outer
+    if (tour.qa && this.presenting()) this.backToQuestions()
+    else this.holdAs('detour')
+  }
+
+  private quitTours(): void {
+    while (this.tour) this.quitTour()
+  }
+
+  /**
+   * One slide's narration is over when another slide is asked for: "carry on" then goes on with the presentation. Not
+   * while the owner has it paused, unless anyway: the owner's resume goes on with it.
+   */
+  private quitSingle(anyway = false): void {
+    while (this.tour && !this.tour.all && (anyway || !this.ownerPaused)) this.quitTour()
+  }
+
+  /** Questions again, after a tour that began in them: the presentation finished before it. */
+  private backToQuestions(): void {
+    this.run++
+    this.state = 'qa'
+    this.holding = null
+    this.shut()
+    this.after = null
+    this.taking = false
+    this.lastActivity = Date.now()
+  }
+
+  /** Whether the next slide is counted from the one on screen, not from narration's place. */
+  private aside(): boolean {
+    return this.inDetour() || this.state === 'qa' || this.tour?.all === false
   }
 
   // --- Starting and stopping ---------------------------------------------------------------------------------------
@@ -1206,6 +1418,7 @@ export class Presenter {
     this.checked = false
     this.canSeeLate = 0
     this.resume = { i: this.resume.i, k: 0 }
+    this.quitSingle(true)
     const hint = this.lines.hints[this.opts.platform]
     if (was === 'checking') this.say(hint)
     else {
@@ -1244,6 +1457,8 @@ export class Presenter {
     if (!shared) this.stopStray()
     // At once: what is still playing of the narration stops, and the bookmark stays where the meeting stopped hearing.
     if (was === 'narrating') this.opts.host.interrupt()
+    // A tour of the backup slides keeps its place too. One slide's is over.
+    this.quitSingle(true)
     if (!quiet && shared) this.sayNow(owner ? this.lines.stoppedForOwner : this.lines.stopped)
     if (!shared) return
     this.view = null
@@ -1317,6 +1532,7 @@ export class Presenter {
       this.holding = null
       this.shut()
       this.view = null
+      this.quitSingle(true)
       if (was === 'narrating') this.sayNow(line)
       else this.say(line)
       this.opts.host.marker('stopped sharing the slides')
@@ -1373,8 +1589,8 @@ export class Presenter {
     return heading ? `Back to ${heading}.` : `Back to slide ${slide.page}.`
   }
 
-  /** Starts narrating as the session's turn: from the bookmark, or one detour slide (detour). */
-  private narrateFrom(opts: { prefix?: string; detour?: number }): void {
+  /** Starts narrating as the session's turn, from its place: the bookmark, or a tour's. */
+  private narrateFrom(opts: { prefix?: string }): void {
     const run = ++this.run
     // Only the owner's own actions get here while the owner's pause stands (the room's are refused): they lift it.
     this.ownerPaused = false
@@ -1383,7 +1599,6 @@ export class Presenter {
     this.shut()
     this.after = null
     this.taking = false
-    this.detourRun = opts.detour !== undefined
     // The first narration since the start, whatever began it (the check, or a move or carry on out of a hold that came
     // first): the presentation has started, for the owner, the summary and the minutes.
     if (!this.begun) {
@@ -1391,30 +1606,30 @@ export class Presenter {
       this.everStarted = true
       this.emit('started', 'The presentation started.', this.resume.i)
     }
-    this.turn(signal => (opts.detour !== undefined ? this.narrateDetour(opts.detour, run, signal, opts.prefix) : this.narrate(run, signal, opts.prefix)))
+    this.turn(signal => this.narrate(run, signal, opts.prefix))
   }
 
   private live(run: number, signal: AbortSignal): boolean {
     return run === this.run && this.state === 'narrating' && !signal.aborted
   }
 
-  /** A slide fully heard moves the bookmark on: to the next narrated slide, or to questions after the last. */
+  /** A slide fully heard moves narration's place on: to the next narrated slide, or to questions after the last. */
   private normalise(): boolean {
     if (!this.heard()) return true
-    const next = this.nextNarrated(this.resume.i)
+    const next = this.following(this.resume.i)
     if (next === null) return false
     this.resume = { i: next, k: 0 }
-    this.furthest = Math.max(this.furthest, next)
+    if (!this.tour) this.furthest = Math.max(this.furthest, next)
     return true
   }
 
   private async narrate(run: number, signal: AbortSignal, prefix?: string): Promise<void> {
     let first = true
     while (this.live(run, signal)) {
-      if (!this.normalise()) return this.toQuestions()
+      if (!this.normalise()) return this.done()
       const { i } = this.resume
       // However narration got to this slide (in order, a move, wrap_up, a start from --from), it was reached.
-      this.furthest = Math.max(this.furthest, i)
+      if (!this.tour) this.furthest = Math.max(this.furthest, i)
       const slide = this.slides[i]
       await this.showSlide(i)
       if (!this.live(run, signal)) return
@@ -1448,17 +1663,30 @@ export class Presenter {
       }
       await this.until(() => this.opts.host.quietMs() >= this.timing.slideQuietMs, signal)
       if (!this.live(run, signal)) return
-      const next = this.nextNarrated(i)
+      const next = this.following(i)
+      this.presented.add(i)
       this.sinceAnswer++
-      if (next === null) return this.toQuestions()
+      if (next === null) return this.done()
       // Not where questions were answered on this slide or the one before it: they come by themselves.
       if (slide.asksAfter && this.sinceAnswer > 2 && !this.askedAfter.has(i)) {
         this.askedAfter.add(i)
         return this.askQuestions(signal)
       }
       this.resume = { i: next, k: 0 }
-      this.furthest = Math.max(this.furthest, next)
+      if (!this.tour) this.furthest = Math.max(this.furthest, next)
     }
+  }
+
+  /** The last slide was narrated: a tour's, or the deck's. */
+  private done(): void {
+    if (this.state !== 'narrating') return
+    const { tour } = this
+    if (!tour) return this.toQuestions()
+    this.resume = tour.back
+    this.tour = tour.outer
+    // Its last slide stays up: in questions, or until "carry on".
+    if (tour.qa) this.backToQuestions()
+    else this.holdAs('detour')
   }
 
   /** "Any questions so far?", the slide still up and its narration done: a question then needs no name. */
@@ -1525,21 +1753,6 @@ export class Presenter {
     return { ok: true, note: `Slide ${at.page} is on screen, but ${cannot}, so it ${carries ? `carries on ${once}` : 'said nothing'}.` }
   }
 
-  /** One detour slide narrated from its start (restart during a detour): the bookmark stays, and it is held after. */
-  private async narrateDetour(i: number, run: number, signal: AbortSignal, prefix?: string): Promise<void> {
-    const slide = this.slides[i]
-    await this.showSlide(i)
-    if (!this.live(run, signal)) return
-    if (await this.stopMuted(signal)) return
-    if (prefix) await this.sayLine(prefix, signal)
-    await sleep(this.timing.leadMs + slide.hold * 1000, signal)
-    for (let k = 0; k < slide.sentences.length && this.live(run, signal); k++) {
-      if (await this.stopMuted(signal)) return
-      if (!(await this.sayNarration(slide.sentences[k], signal, undefined, run))) return
-    }
-    if (this.live(run, signal)) this.holdAs('detour')
-  }
-
   /** After the last narrated slide: questions, with that slide still up. */
   private toQuestions(): void {
     if (this.state !== 'narrating') return
@@ -1550,7 +1763,7 @@ export class Presenter {
   }
 
   /** A narration sentence, with one retry after a failed voice; then the kept line and a voice hold. False: stop. */
-  private async sayNarration(text: string, signal: AbortSignal, tag: NarrationTag | undefined, run: number): Promise<boolean> {
+  private async sayNarration(text: string, signal: AbortSignal, tag: NarrationTag, run: number): Promise<boolean> {
     for (let attempt = 1; ; attempt++) {
       try {
         const complete = await this.opts.host.say(text, signal, tag)
@@ -1598,14 +1811,14 @@ export class Presenter {
 
   /** What to send after slide i: the one before it and the next narrated one, and the bookmark's during a detour. */
   private neighbours(i: number): number[] {
-    const next = this.nextNarrated(i)
+    const next = this.following(i)
     const around = [i - 1, ...(next === null ? [] : [next])]
     if (i !== this.resume.i) around.push(this.resume.i)
     return around.filter(n => n >= 0 && n < this.slides.length && n !== i)
   }
 
   private inDetour(): boolean {
-    return this.view !== null && this.view !== this.resume.i && (this.state === 'held' || this.detourRun)
+    return this.view !== null && this.view !== this.resume.i && this.state === 'held'
   }
 
   // --- Holds, windows and the tick --------------------------------------------------------------------------------
@@ -1662,7 +1875,7 @@ export class Presenter {
    * session is free (an answer it is giving is never cut for it).
    */
   private say(text: string): void {
-    if (this.state === 'narrating' && !this.detourRun) return this.narrateFrom({ prefix: text })
+    if (this.state === 'narrating') return this.narrateFrom({ prefix: text })
     if (this.opts.host.free()) this.sayNow(text)
     else this.queued.push(text)
   }
@@ -1870,6 +2083,28 @@ export class Presenter {
   }
 
   // --- Slides in order ----------------------------------------------------------------------------------------------
+
+  /** The slide after i as narration goes: the tour's next one, or the deck's. Null: it was the last. */
+  private following(i: number): number | null {
+    const { tour } = this
+    return tour?.list.includes(i) ? (tour.list[tour.list.indexOf(i) + 1] ?? null) : this.nextNarrated(i)
+  }
+
+  /** The slide after i, or before it, as "next slide" and "go back" go: from a backup slide the backup slide that way first. */
+  private slideAfter(i: number): number | null {
+    const next = this.slides[i].onRequest ? this.backups().find(j => j > i) : undefined
+    return next ?? this.nextNarrated(i)
+  }
+
+  private slideBefore(i: number): number | null {
+    const before = this.slides[i].onRequest ? this.backups().findLast(j => j < i) : undefined
+    return before ?? this.prevNarrated(i)
+  }
+
+  /** The backup slides, by index, in page order. */
+  private backups(): number[] {
+    return this.slides.flatMap((s, i) => (s.onRequest ? [i] : []))
+  }
 
   private firstNarrated(): number {
     const i = this.slides.findIndex(s => !s.onRequest)

@@ -166,12 +166,14 @@ In a meeting Sam sent it into with slides ([Presenting slides](presenting.md)), 
 Anyone who says the name can steer it, by these phrases only, said to Alex as the whole sentence ("please", "thanks" or "now" may follow; "um", "uh", "er" or "hmm" may come anywhere, so "Alex, um, start the presentation" and "Alex, um. Start the presentation." work too):
 - start: "Alex, start the presentation", "begin the slides", "present your slides", "start presenting", "start from slide 4";
 - move: "Alex, next slide" (or "next page"), "skip this slide", "go back", "previous slide", "one page back", "go to slide 5" (or "show slide five", "go to the last slide"), "go through that slide again";
+- have a slide presented from Sam's script: "Alex, walk us through it", "present this slide", "explain this slide", "present slide 24", "go to slide 24 and walk through it";
+- the backup slides, one after another: "Alex, present the backup slides", "go through all the backup slides", "show us the rest of the slides" ([The backup slides](presenting.md#the-backup-slides));
 - pause: "Alex, pause", "wait", "hold on", "hang on", "one moment", "give me a second";
 - carry on: "Alex, carry on", "continue", "go on", "keep going", "resume", "go ahead", "back to the slides";
-- stop: "Alex, stop presenting", "stop sharing", "stop the presentation", "that's enough slides";
+- stop: "Alex, stop presenting", "stop sharing", "stop the screen sharing", "you can stop sharing now", "stop the presentation", "close the slides", "that's enough slides";
 - two of them in one line: "Alex, pause and go back one slide", "Alex, start the presentation and go to slide 4".
 
-Asked to move the slides in other words, Alex says the nearest phrase.
+Asked to move the slides in other words, Alex says the nearest phrase. "Next slide" steps over the backup slides, except from one backup slide to the next. With no slide after the last one, or before the first, Alex says so.
 
 How it stops, and carries on:
 - A question by name stops it at that sentence. It answers in a few sentences, waits 7 seconds for a follow-up, which needs no name, and asks once "Anything else on that, or shall I carry on?". Then it says "Back to <the slide's title>." and that sentence again ([After an answer](presenting.md#after-an-answer)).

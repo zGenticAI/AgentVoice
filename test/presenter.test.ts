@@ -843,7 +843,7 @@ test('a share that comes up after its start was stopped is stopped too, and the 
   done(s)
 })
 
-test('hearing lost while a detour slide is narrated again: it stops there, held as deaf, and goes back to the bookmark once it hears', async () => {
+test('hearing lost while a detour slide is narrated again: it stops there, held as deaf, and goes on from there once it hears; then "carry on" goes back to the bookmark', async () => {
   const s = start({ latency: 40 })
   await narrating(s)
   await until(() => s.spoken.includes('Team is twelve dollars.'))
@@ -859,7 +859,12 @@ test('hearing lost while a detour slide is narrated again: it stops there, held 
   assert.deepEqual(s.spoken.slice(count), [SLIDES_LINES.deaf], 'nothing more of the slide')
   assert.equal(s.presenter.status().held, 'deaf')
   s.flux.emit('open')
-  await until(() => s.spoken.includes(`${SLIDES_LINES.carryOn} Back to Pricing.`), 'back to the bookmark')
+  await until(() => s.next(SLIDES_LINES.carryOn) !== undefined, 'the slide goes on')
+  assert.ok(['Hello everyone.', 'This is the plan.'].includes(s.next(SLIDES_LINES.carryOn)!))
+  await until(() => s.presenter.status().held === 'detour', 'held after it')
+  assert.deepEqual([s.presenter.status().slide, s.presenter.status().bookmark], [1, 2])
+  s.said('Alex, carry on.')
+  await until(() => s.spoken.includes('Back to Pricing.'), 'back to the bookmark')
   assert.equal(s.presenter.status().slide, 2)
   done(s)
 
@@ -1059,7 +1064,12 @@ test("the owner's notes and lines read plainly: no doubled refusal or full stop,
   const qa = start()
   await narrating(qa)
   await until(() => qa.presenter.current === 'qa', 'questions', 5000)
-  assert.deepEqual(printed(qa, 'restart'), ['Not now: the presentation is taking questions on the last slide.'])
+  assert.deepEqual(printed(qa, 'resume'), ['Done: carry on (nothing held).'])
+  // The last slide can be gone through again, and then it is back to questions.
+  assert.deepEqual(printed(qa, 'restart'), ['Done: restart the slide.'])
+  await until(() => qa.next('Going through slide 5 again.') === 'We ship in March.', 'the slide from its start')
+  await until(() => qa.presenter.current === 'qa', 'questions again')
+  assert.equal(qa.events.filter(e => e.event === 'finished').length, 1, 'finished once')
   assert.equal(qa.presenter.owner('end').ok, true)
   await until(() => qa.spoken.includes(SLIDES_LINES.stoppedForOwner), "the owner's end line")
   assert.ok(!qa.spoken.includes(SLIDES_LINES.stopped))

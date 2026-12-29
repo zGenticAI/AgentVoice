@@ -427,7 +427,7 @@ test('the slide controls refuse without a key while two meetings have slides, an
   assert.deepEqual(handlers.slidesStatus(), { ok: false, note: 'Alex has slides in more than one meeting right now: pass the meeting key as "meeting"' })
   assert.equal(handlers.slidesControl('next', undefined, 'k2').ok, true)
   assert.deepEqual(b.actions, ['next'])
-  assert.deepEqual(handlers.slidesControl('jump', undefined, 'k2'), { ok: false, note: 'action has to be one of start, pause, resume, next, back, goto, restart, wrap_up, stop, end' })
+  assert.deepEqual(handlers.slidesControl('jump', undefined, 'k2'), { ok: false, note: 'action has to be one of start, pause, resume, next, back, goto, restart, backup, wrap_up, stop, end' })
   assert.deepEqual(handlers.slidesControl('goto', 101, 'k2'), { ok: false, note: 'slide has to be a slide number from 1 to 100' })
   assert.deepEqual(handlers.slidesStatus('k9'), { ok: false, note: 'Alex is not in that meeting right now' })
   // Only one meeting with slides: no key needed.

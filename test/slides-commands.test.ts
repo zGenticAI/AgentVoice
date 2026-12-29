@@ -58,6 +58,35 @@ const POSITIVES: [string, SlideCommand][] = [
   ['Alex, stop sharing the slides.', { kind: 'stop' }],
   ['Alex, stop the presentation.', { kind: 'stop' }],
   ["Alex, that's enough slides.", { kind: 'stop' }],
+  ...[
+    'stop the screen sharing', 'stop the screen share', 'stop screen sharing', 'stop the sharing', 'stop screen share', 'end the screen share', 'end the screen sharing',
+    'close the slides', 'close the presentation', 'you can stop sharing now', 'you can stop presenting now', 'you can stop the screen sharing', 'stop the screen-sharing',
+    'can you stop the screen sharing please', 'can you please stop sharing your screen',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'stop' }]),
+  // Speaking a slide's script: the one on screen, or one by its number.
+  ...[
+    'walk through it', 'please walk through it', 'walk us through it', 'go through it', 'talk us through it', 'present it', 'present this slide', 'explain this slide',
+    'walk us through this slide', 'can you walk us through that slide', 'go through this slide', 'take us through the slide', 'can you explain this slide to us?', 'run through this one',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'present' }]),
+  ['Alex, present slide 24.', { kind: 'present', slide: 24 }],
+  ['Alex, walk us through slide twenty four.', { kind: 'present', slide: 24 }],
+  ['Alex, can you also present page 24, please?', { kind: 'present', slide: 24 }],
+  ['Alex, go through the last slide.', { kind: 'present', slide: 'last' }],
+  ['Alex, go to slide twenty four and walk through it.', { kind: 'present', slide: 24 }],
+  ['Alex, please go to slide number twenty four and walk through it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide twenty four and present it.', { kind: 'present', slide: 24 }],
+  ['Alex, show slide 24 and present it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide 24. Walk us through it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide 24, then explain it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide 24 and tell us about it.', { kind: 'present', slide: 24 }],
+  // Every backup slide.
+  ...[
+    'present the backup slides', 'present all the backup slides', 'can you also present all the backup slides?', 'go through the backup slides', 'present all of the backup slides',
+    'show us the backup slides', 'present the back up slides', 'present the back-up slides', 'walk us through the backup slides', 'could you please go through all your backup slides',
+    'also show us the backup slides', 'go to the backup slides', 'present the four backup slides', 'go through the backup slides one by one', 'present the backup slides as well, please',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}`, { kind: 'backup' }]),
+  ['Alex, show us the rest of the slides.', { kind: 'backup', rest: true }],
+  ['Alex, present the remaining slides.', { kind: 'backup', rest: true }],
   // Fillers are read past, as the leave rule reads them: between the name and the command (below, for every kind),
   // inside the phrase, at its end, and before a full stop, when the command is read on into the next sentence.
   ...FILLED(),
@@ -114,6 +143,20 @@ function FILLED(): [string, SlideCommand][] {
 
 // Not commands: left to today's rules, and read exactly as before.
 const NEGATIVES = [
+  'Alex, are there any backup slides?',
+  'Alex, how many backup slides do you have?',
+  'Alex, what do the backup slides say?',
+  'Alex, present the backup slides to Sarah tomorrow.',
+  'Alex, stop sharing your opinion.',
+  'Alex, stop this slide.',
+  'Alex, share the screen.',
+  'Alex, explain that.',
+  'Alex, explain it.',
+  'Alex, can you walk us through the pricing?',
+  'Alex, present it to the board.',
+  'Alex, go to slide 24 and tell me the cost.',
+  'Alex, go to slide 24 and present the backup slides.',
+  'Alex, walk us through it and tell me the cost.',
   'Next slide.',
   'Next slide, Alex.',
   'Sarah, next slide please.',

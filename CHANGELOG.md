@@ -2,6 +2,28 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
+## Unreleased
+
+### New
+
+- "Alex, present the backup slides" goes through every slide marked `on-request: yes`, one after another, from your script, with questions and pauses as in the rest of the deck. After the last slide it then goes back to questions; in the middle of a presentation, "carry on" goes back to where it was. "Show us the rest of the slides" works too, and from your session or the terminal it is the action `backup` ([The backup slides](docs/presenting.md#the-backup-slides), [#46](https://github.com/zGenticAI/AgentVoice/issues/46)).
+- "Alex, walk us through it", "present this slide" and "explain this slide" say the script of the slide on screen. "Go to slide 24 and walk through it", "present slide 24" and "walk us through slide 24" show the slide and present it at once ([#47](https://github.com/zGenticAI/AgentVoice/issues/47)).
+
+### Changed
+
+- On a backup slide, "next slide" goes to the next backup slide, and "go back" to the one before it.
+- "Start this slide again" works in questions after the last slide. A slide shown out of order that is gone through again now carries on from the same sentence after a question or talk over it.
+- `questions: yes` on a backup slide counts when the backup slides are presented one after another. `npm run slides -- check` no longer warns about it, except on the last one.
+
+### Fixed
+
+- "Next slide" after the last slide, and "go back" on the first, did nothing and said nothing. Alex now says there is no slide that way, and in questions how to see the backup slides. It no longer advises "next slide" for them ([#48](https://github.com/zGenticAI/AgentVoice/issues/48)).
+- "Stop the screen sharing", "stop the screen share", "end the screen share", "close the slides" and "you can stop sharing now" now stop the slides. Asked about the screen or sharing in other words, Alex says the nearest phrase instead of nothing ([#49](https://github.com/zGenticAI/AgentVoice/issues/49)).
+
+### What you need to do
+
+- [Upgrade](README.md#upgrading) the service and your coding session together, between meetings: an older session does not know the action `backup`.
+
 ## 0.7.0
 
 Alex works more closely with your coding session: the session can register a meeting's action items in your backlog, say what it thinks of an idea, and have Alex speak up when it has something worth hearing. The first and the last are off until you turn them on. Read "What you need to do" when you upgrade, and check your voice before 31 December 2026. This release has been tested with stand-ins for the services, not in a real meeting: try one you host first.

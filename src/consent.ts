@@ -197,6 +197,14 @@ export interface SlidesLines {
   waitForOwner: string
   /** The owner's wrap_up. */
   wrapUp: string
+  /** The owner's action to present the backup slides: the meeting did not hear it asked for. */
+  backup: string
+  /** Asked for the backup slides, in a deck that has none. */
+  noBackup: string
+  /** "Next slide" on the last slide, or the last backup slide, and "go back" on the first one: there is none that way. */
+  lastSlide: string
+  lastBackup: string
+  firstSlide: string
   /** Said after a "no" to canSee: which host setting lets the assistant share, per platform. */
   hints: Record<HintPlatform, string>
 }
@@ -229,6 +237,11 @@ export function slidesLines(id: Pick<Names, 'name' | 'owner'>, views: ShareViews
     voice: "I'm having trouble with my voice; one moment.",
     waitForOwner: `I'll wait for ${owner} on that.`,
     wrapUp: 'Let me jump to the last slide.',
+    backup: "I'll go through the backup slides now.",
+    noBackup: "I don't have any backup slides.",
+    lastSlide: "That's the last slide.",
+    lastBackup: "That's the last backup slide.",
+    firstSlide: "That's the first slide.",
     // Zoom's co-host is left out until a test shows a guest bot can be made one.
     hints: {
       zoom: `It looks like I can't share my screen here. The host can allow screen sharing for all participants; ${again}`,

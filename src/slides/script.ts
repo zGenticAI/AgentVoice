@@ -485,9 +485,10 @@ export function sectionMs(section: Section): number {
  * after each slide with "questions: yes". Counted over the narrated slides, and again from each place, and from a slide that
  * ends on a question of its own with a pause, which asks already. Not after one with "questions: no" (then after the
  * next), nor by count just before the last slide, which is when questions come anyway, and never after the last one.
+ * backup: the same over the backup slides, for when they are presented one after another.
  */
-export function questionPlaces(script: Script): number[] {
-  const narrated = script.sections.filter(s => !s.exclude && !s.onRequest && !s.todo).sort((a, b) => a.page - b.page)
+export function questionPlaces(script: Script, backup = false): number[] {
+  const narrated = script.sections.filter(s => !s.exclude && s.onRequest === backup && !s.todo).sort((a, b) => a.page - b.page)
   const every = script.questionsEvery ?? 0
   const places: number[] = []
   let since = 0
@@ -571,11 +572,13 @@ export function checkScript(parsed: Parsed, manifest: Manifest | null, opts: { f
   }
   result.questionsAfter = questionPlaces(script)
   result.totalMs += result.questionsAfter.length * QUESTIONS_MS
-  const last = script.sections.filter(s => !s.exclude && !s.onRequest).sort((a, b) => a.page - b.page).at(-1)
+  const inOrder = script.sections.filter(s => !s.exclude).sort((a, b) => a.page - b.page)
+  const last = inOrder.findLast(s => !s.onRequest)
+  const lastBackup = inOrder.findLast(s => s.onRequest)
   for (const s of script.sections) {
     if (!s.questions || s.exclude) continue
     if (s === last) warnings.push({ line: s.line, page: s.page, message: '"questions: yes" does nothing on the last slide: questions come after it anyway' })
-    else if (s.onRequest) warnings.push({ line: s.line, page: s.page, message: '"questions: yes" does nothing on a slide shown only on request' })
+    else if (s === lastBackup) warnings.push({ line: s.line, page: s.page, message: '"questions: yes" does nothing on the last backup slide: questions come after it anyway' })
   }
   if (manifest) {
     for (const slide of manifest.slides) {

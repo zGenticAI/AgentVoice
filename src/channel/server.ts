@@ -509,7 +509,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: 'slides_control',
       description:
         `Steer the presentation ${NAME} is giving, ${slidesAsk(TELEGRAM_CHATS)}: start, pause (only ${OWNER} can resume it), resume, next, back, goto (with slide), ` +
-        'restart (the slide on screen), wrap_up (jump to the last slide), stop (stop sharing; the room can start it again) or end (for good in this meeting). ' +
+        'restart (the slide on screen), backup (present the backup slides, one after another), wrap_up (jump to the last slide), stop (stop sharing; the room can start it again) or end (for good in this meeting). ' +
         `${NAME} says "Moving to slide N." for a move, since the meeting did not hear it asked for. ${SLIDES_RULE}`,
       inputSchema: {
         type: 'object',

@@ -1,5 +1,5 @@
 // What the room may tell the assistant about its slides, by name: start, next, back, go to slide N, start this slide
-// again, pause, carry on, stop presenting. A closed list of phrases, read the way the leave rule reads "please leave"
+// again, walk us through it, present the backup slides, pause, carry on, stop presenting. A closed list of phrases, read the way the leave rule reads "please leave"
 // (saidAfterName in src/brain/attention.ts): the name comes first, and the command is the whole rest of its sentence,
 // with only "please", "thanks" or "now" after it, or another command from the same list (see sequence): "Alex, start
 // the presentation and go to page four.", "Alex, pause, then go back one slide.", "Alex, start the presentation. Go to
@@ -29,6 +29,10 @@ export type SlideCommand =
   | { kind: 'start'; slide?: number | 'last' }
   /** slide: a page number as said, or the last slide. */
   | { kind: 'goto'; slide: number | 'last' }
+  /** Speak a slide's script from its start: the one on screen, or slide, when one was said ("present slide 24"). */
+  | { kind: 'present'; slide?: number | 'last' }
+  /** Every backup slide, one after another. rest: it was asked for as "the rest of the slides", which may mean the main ones. */
+  | { kind: 'backup'; rest?: true }
 
 export type CommandKind = SlideCommand['kind']
 
@@ -53,7 +57,7 @@ function numberOf(place: string): number {
 const LEAD_WORDS = ['please', 'ok', 'okay', 'so', 'now', 'right', 'oh', 'well', 'actually']
 const LEAD =
   String.raw`^[,.:;!?\s\-–—]*(?:(?:${LEAD_WORDS.join('|')})[,.\s]+)*` +
-  String.raw`(?:(?:(?:can|could|would|will)\s+you|(?:can|could|shall)\s+we|let['’]?s)\s+(?:please\s+)?)?`
+  String.raw`(?:(?:(?:can|could|would|will)\s+you|(?:can|could|shall)\s+we|let['’]?s)\s+)?(?:(?:please|also)\s+){0,2}`
 const TAIL = String.raw`(?:[,\s]+(?:please|now|thanks|thank\s+you))*\s*[.!?]*\s*$`
 const THE = String.raw`(?:the\s+|your\s+|my\s+)?`
 const SLIDE_WORD = String.raw`(?:slide|page)`
@@ -62,6 +66,16 @@ const DECK = String.raw`(?:presentation|slides|deck|slideshow)`
 const PLACE = String.raw`(?:${SLIDE_WORD}\s+(?:number\s+)?${NUMBER}|the\s+(first|last)\s+${SLIDE_WORD})`
 const GO = String.raw`(?:go|move|jump|skip|turn|switch|flip|advance|take\s+(?:us|me))`
 const MOMENT = String.raw`(?:moment|sec(?:ond)?|minute|min)`
+const US = String.raw`(?:\s+(?:us|me|everyone|everybody))?`
+/** Sharing the screen, as people name it: "the screen sharing", "the screen share", "the sharing". */
+const SHARING = String.raw`(?:(?:screen[\s-]*)?sharing|screen[\s-]*share|share)`
+/** "Walk us through", "go through", "present": the words before what is to be presented. */
+const PRESENT = String.raw`(?:(?:walk|talk|take|run|guide|lead)${US}\s+through|(?:go|run)\s+(?:through|over)|present)`
+/** The slide on screen. "That" alone is as likely what someone said, so it is not one. */
+const THIS_SLIDE = String.raw`(?:(?:this|that|the)\s+(?:${SLIDE_WORD}|one)|it|this)`
+/** Backup slides, as Flux may write them. */
+const BACKUP = String.raw`(?:back[\s-]*up|extra|additional|spare|appendix)\s+(?:slides|pages|ones)`
+const BACKUP_SLIDES = String.raw`(?:(?:all|each|every\s+one)\s+(?:of\s+)?)?(?:(?:the|your|my|our|those|these)\s+)?(?:(?:four|three|two|five|six|\d{1,2}|other|remaining)\s+)?${BACKUP}`
 
 /** The phrases of each command, as patterns over the words after the name. In this order: the first full match wins. */
 const RULES: readonly [CommandKind, RegExp][] = [
@@ -80,9 +94,10 @@ const RULES: readonly [CommandKind, RegExp][] = [
     'stop',
     new RegExp(
       [
-        String.raw`stop\s+presenting`,
-        String.raw`stop\s+sharing(?:\s+(?:your\s+|the\s+)?(?:screen|${DECK}))?`,
-        String.raw`(?:stop|end)\s+(?:the\s+|your\s+)?${DECK}`,
+        // "You can stop sharing now." too: "can you" is a lead of any command.
+        String.raw`(?:you\s+(?:can|could|may)\s+(?:please\s+)?)?stop\s+presenting`,
+        String.raw`(?:you\s+(?:can|could|may)\s+(?:please\s+)?)?stop\s+sharing(?:\s+(?:your\s+|the\s+)?(?:screen|${DECK}))?`,
+        String.raw`(?:you\s+(?:can|could|may)\s+(?:please\s+)?)?(?:stop|end|close)\s+(?:the\s+|your\s+)?(?:${DECK}|${SHARING})`,
         String.raw`stop\s+showing\s+(?:us\s+)?(?:the\s+|your\s+)?${DECK}`,
         String.raw`no\s+more\s+slides`,
         String.raw`that['’]?s\s+enough\s+slides`,
@@ -96,6 +111,29 @@ const RULES: readonly [CommandKind, RegExp][] = [
         String.raw`(?:go\s+(?:through|over)|start|restart|do)\s+(?:that|this|the)\s+(?:${SLIDE_WORD}|one)\s+again`,
         String.raw`go\s+(?:through|over)\s+(?:that|this|it)\s+again`,
         String.raw`restart\s+(?:that|this|the)\s+${SLIDE_WORD}`,
+      ].join('|'),
+    ),
+  ],
+  [
+    'backup',
+    new RegExp(
+      [
+        // "Present all the backup slides", "go through the backup slides", "show us the backup slides as well".
+        String.raw`(?:${PRESENT}|(?:show|give)${US}|share|do|start(?:\s+with)?|(?:go|move|jump|skip)\s+(?:on\s+)?to|(?:carry\s+on|continue)\s+with)\s+` +
+          String.raw`(?:${BACKUP_SLIDES}|((?:all\s+(?:of\s+)?)?(?:the\s+rest\s+of\s+(?:the|your)\s+(?:slides|pages|deck|presentation)|(?:the|your)\s+(?:remaining|other)\s+(?:slides|pages))))` +
+          String.raw`(?:\s+(?:as\s+well|too|again|in\s+order|one\s+by\s+one|one\s+after\s+(?:another|the\s+other)|in\s+one\s+go))*`,
+      ].join('|'),
+    ),
+  ],
+  [
+    'present',
+    new RegExp(
+      [
+        // "Walk us through slide 24", "present this slide", "go through it". Of the slide on screen "explain" needs the word
+        // slide: "Alex, explain that." is about what was said.
+        String.raw`(?:${PRESENT}|explain(?:\s+to\s+us)?)\s+${PLACE}(?:\s+(?:again|to\s+us))*`,
+        String.raw`${PRESENT}\s+${THIS_SLIDE}(?:\s+(?:to|for|with)\s+us)?`,
+        String.raw`explain(?:\s+to\s+us)?\s+(?:this|that|the)\s+${SLIDE_WORD}(?:\s+to\s+us)?`,
       ].join('|'),
     ),
   ],
@@ -160,6 +198,16 @@ const RULES: readonly [CommandKind, RegExp][] = [
   ],
 ]
 
+// After a move, what "it" and "that" are is plain: the slide asked for. "Go to slide 24 and explain it."
+const PRESENT_THAT = new RegExp(
+  `${LEAD}(?:` +
+    String.raw`(?:${PRESENT}|explain|read(?:\s+out)?|narrate|tell\s+(?:us|me)\s+about)\s+(?:${THIS_SLIDE}|that)(?:\s+(?:to|for|with)\s+us)?` +
+    `)${TAIL}`,
+  'i',
+)
+// "Present the next slide.", "Walk us through the previous slide.": the move, and then that slide's script.
+const PRESENT_NEIGHBOUR = new RegExp(`${LEAD}${PRESENT}` + String.raw`\s+(?:the\s+)?(next|previous)\s+(?:${SLIDE_WORD}|one)${TAIL}`, 'i')
+
 const COMPILED = RULES.map(([kind, re]) => [kind, new RegExp(`${LEAD}(?:${re.source})${TAIL}`, 'i')] as const)
 
 // The sounds of someone thinking, as the attention rules know them (FILLER in src/brain/attention.ts): um, uh, er, erm,
@@ -198,9 +246,10 @@ function readWords(plain: string): SlideCommand | null {
   for (const [kind, re] of COMPILED) {
     const m = re.exec(plain)
     if (!m) continue
-    if (kind !== 'goto' && kind !== 'start') return { kind }
     const place = m.slice(1).find(Boolean)?.toLowerCase()
-    if (!place) return { kind: 'start' }
+    if (kind === 'backup') return place ? { kind, rest: true } : { kind }
+    if (kind !== 'goto' && kind !== 'start' && kind !== 'present') return { kind }
+    if (!place) return kind === 'present' ? { kind } : { kind: 'start' }
     if (place === 'last') return { kind, slide: 'last' }
     return { kind, slide: place === 'first' ? 1 : numberOf(place) }
   }
@@ -208,6 +257,8 @@ function readWords(plain: string): SlideCommand | null {
 }
 
 const MOVES: ReadonlySet<CommandKind> = new Set(['goto', 'next', 'back', 'restart'])
+/** The moves that say where to: after one, "walk us through it" is about that slide. */
+const MOVES_TO: ReadonlySet<CommandKind> = new Set(['goto', 'next', 'back'])
 // Where one command may end and the next begin: "and", "then", "and then", a comma, or the end of a sentence.
 const JOINT = /[,;\s]+(?:and\s+then|and|then)[,\s]+|[,;]\s+|[.!?]+\s+(?:(?:and\s+then|and|then)[,\s]+)?/gi
 const WITH_AND = /\b(?:and|then)\b/i
@@ -221,7 +272,7 @@ const TO_A_PLACE = new RegExp(String.raw`${LEAD}(?:${GO}|show|start|begin)\b`, '
 
 /**
  * Two commands that make sense together, in the order to carry them out, or null. A start with a slide is one command:
- * the slides then start there. Moves go with each other, with a pause and with "carry on". A stop goes with nothing, and
+ * the slides then start there. So is a slide to go to with "walk us through it": that slide is presented. Moves go with each other, with a pause and with "carry on". A stop goes with nothing, and
  * a pause not with "carry on": "Alex, hold on. Carry on." is a pause, and what follows is said to someone else. The same
  * one again ("Alex, next slide. Next slide.") is said twice because nothing moved yet: one, unless "and" joins them.
  */
@@ -230,7 +281,9 @@ function together(a: SlideCommand, b: SlideCommand, joint: string): SlideCommand
   const from = a.kind === 'goto' ? a : b.kind === 'goto' ? b : null
   const start = a.kind === 'start' ? a : b.kind === 'start' ? b : null
   if (start) return from && start.slide === undefined ? [{ kind: 'start', slide: from.slide }] : null
-  if (a.kind === 'stop' || b.kind === 'stop') return null
+  if (a.kind === 'stop' || b.kind === 'stop' || a.kind === 'backup' || b.kind === 'backup') return null
+  if (a.kind === 'present') return null
+  if (b.kind === 'present') return !MOVES_TO.has(a.kind) || b.slide !== undefined ? null : a.kind === 'goto' ? [{ kind: 'present', slide: a.slide }] : [a, b]
   return MOVES.has(a.kind) || MOVES.has(b.kind) ? [a, b] : null
 }
 
@@ -240,10 +293,12 @@ function sequence(said: string): SlideCommand[] | null {
   if (one) return [one]
   const plain = commandWords(said)
   if (plain.length > TWO_COMMANDS_CHARS) return null
+  const neighbour = PRESENT_NEIGHBOUR.exec(plain)?.[1].toLowerCase()
+  if (neighbour) return [{ kind: neighbour === 'next' ? 'next' : 'back' }, { kind: 'present' }]
   for (const joint of plain.matchAll(JOINT)) {
     const rest = plain.slice(joint.index + joint[0].length)
     const first = readWords(plain.slice(0, joint.index))
-    const second = first && readWords(rest)
+    const second = first && (readWords(rest) ?? (MOVES_TO.has(first.kind) && PRESENT_THAT.test(rest) ? { kind: 'present' as const } : null))
     if (!first || !second) continue
     if (second.kind === 'resume' && (/^[.!?]/.test(joint[0]) || !WITH_AND.test(joint[0])) && MAYBE_TO_SOMEONE.test(rest)) return null
     return together(first, second, joint[0])
@@ -260,12 +315,15 @@ function startsElsewhere(next: string): boolean {
 // A request about the slides in words none of the phrases have ("Alex, I want to go to slide four.", "Alex, move on.").
 // What it asks for has to come first, and the slides after it, so "Alex, the slides look great." is not one. For what may
 // as well be said of the deck as a file ("finish", "share"), they come last: "Alex, get the slides to Sarah." is not one.
-const SLIDES_WORD = String.raw`\b(?:slides?|pages?|deck|presentation|slideshow)\b`
+// The screen, and sharing it, are the slides too ("Alex, turn off the screen share."): "sharing" only at the end of what is
+// asked, since "Alex, stop sharing your opinion." is about something else.
+const SLIDES_WORD = String.raw`\b(?:slides?|pages?|deck|presentation|slideshow|screen(?:[\s-]*shar(?:e|ing))?)\b`
+const SLIDES_OR_SHARING = String.raw`(?:${SLIDES_WORD}|\bsharing\b)`
 const ABOUT_SLIDES = new RegExp(
   String.raw`${LEAD}(?:(?:(?:i|we)(?:['’]d|\s+would)?\s+(?:want|like|need)\s+(?:you\s+)?to\s+)?` +
     String.raw`(?:go|move|jump|skip|turn|switch|flip|scroll|advance|proceed|take|bring|show)\b[^.!?]*${SLIDES_WORD}|` +
     String.raw`(?:i(?:['’]d|\s+would)?\s+(?:want|like|need)\s+(?:you\s+)?to\s+)?` +
-    String.raw`(?:get|stop|end|finish|close|leave|start|begin|restart|repeat|resume|continue|pause|share|present|put)\b[^.!?]*${SLIDES_WORD}` +
+    String.raw`(?:get|stop|end|finish|close|leave|start|begin|restart|repeat|resume|continue|pause|share|present|put|turn|switch|take|cut|kill|hide|quit|disable)\b[^.!?]*${SLIDES_OR_SHARING}` +
     String.raw`(?:\s+(?:up|back|down|on|off|over|here|again|now|please|from\s+the\s+(?:top|start|beginning)))*[,\s]*(?:please|thanks|thank\s+you)?\s*(?:[.!]|$)|` +
     String.raw`(?:next|previous)\s+(?:slide|page)[,\s]+(?:next|previous)\b)`,
   'i',
