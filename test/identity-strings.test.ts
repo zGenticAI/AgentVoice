@@ -302,6 +302,8 @@ test('the voice service refuses to start without a Recall region, or with a bot 
   const refusals: [Record<string, string>, RegExp][] = [
     [{ RECALL_REGION: '' }, /^\[start\] RECALL_REGION is not set\. .*\(us-east-1, us-west-2, eu-central-1 or ap-northeast-1\)/m],
     [{ RECALL_REGION: 'eu-west-1' }, /^\[start\] RECALL_REGION is "eu-west-1", which is not a Recall region/m],
+    [{ MODEL_PROVIDER: 'opanai' }, /^\[start\] MODEL_PROVIDER is "opanai", which is not a provider/m],
+    [{ MODEL_API_KEY: 'test-key' }, /^\[start\] MODEL_API_KEY is set but MODEL_PROVIDER is not, so meetings would go to Anthropic/m],
     [{ AGENT_PAGE_FILE: path.join(PROFILE_DIR, 'missing.html') }, /^\[start\] AGENT_PAGE_FILE names .*missing\.html, which can't be read \(ENOENT\)/m],
     [{ AGENT_PAGE_FILE: broken }, /^\[start\] AGENT_PAGE_FILE \(.*page\.html\) doesn't say the assistant is an AI/m],
   ]

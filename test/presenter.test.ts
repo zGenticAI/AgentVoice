@@ -440,10 +440,12 @@ test('"Back to" says the heading the owner wrote, never the PDF\'s title: its ow
 })
 
 test('a question asked in a quiet moment, after a slide was heard in full, goes on to the next slide with no "Back to"', async () => {
-  const s = start({ answers: [[{ kind: 'say', text: 'Yes.' }]], timing: { slideQuietMs: 400 } })
+  // A long quiet, so that on a slow machine too the question comes before slide 2 goes up.
+  const s = start({ answers: [[{ kind: 'say', text: 'Yes.' }]], timing: { slideQuietMs: 1500 } })
   await narrating(s)
   await until(() => s.spoken.includes('This is the plan.'))
   await wait(150)
+  assert.equal(s.presenter.status().slide, 1)
   s.said('Alex, is this recorded?')
   await until(() => s.spoken.includes('Team is twelve dollars.'))
   assert.ok(!s.spoken.some(l => l.startsWith('Back to')))

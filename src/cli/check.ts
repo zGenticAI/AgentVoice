@@ -6,7 +6,8 @@
 import path from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import WebSocket from 'ws'
-import { spokenThinking, systemPrompt } from '../brain/brain.ts'
+import { Brain, spokenThinking, systemPrompt } from '../brain/brain.ts'
+import { MAX_BRIEF_CHARS } from '../brief.ts'
 import { WORDS } from '../commands.ts'
 import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, VOICE_MODELS, config, keyBroken, publicUrlProblem, recallRegionProblem } from '../config.ts'
 import { HOME_SETTING } from '../env.ts'
@@ -18,6 +19,9 @@ import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
 import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, NOT_YET_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
+import { MINUTES_MAX_TOKENS } from '../minutes.ts'
+import { modelClient } from '../models/client.ts'
+import { ModelError } from '../models/compatible.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
 import { defaultVoiceProblem } from '../default-voices.ts'
@@ -39,6 +43,9 @@ function keyShape(name: string): string {
   return ''
 }
 
+/** What a model wrote, as this terminal can show it. */
+const shown = (text: string) => printableLine(redact(text, SECRETS))
+
 async function checkAnthropic(): Promise<string> {
   const msg = await new Anthropic().messages.create({
     model: config.model,
@@ -48,7 +55,62 @@ async function checkAnthropic(): Promise<string> {
     messages: [{ role: 'user', content: 'Say "ready" and nothing else.' }],
   })
   const text = msg.content.find(b => b.type === 'text')
-  return `${config.model} replied "${text?.type === 'text' ? text.text.trim() : '(no text)'}"`
+  return `${config.model} replied "${text?.type === 'text' ? shown(text.text.trim()) : '(no text)'}"`
+}
+
+/** The slowest first sentence (ms) that doesn't leave a meeting waiting. */
+const PROMPT_ENOUGH_MS = 3_000
+
+/**
+ * The model of another provider (MODEL_PROVIDER), asked as a meeting asks it: with the whole rules and the tools, since
+ * some models take one and not the other. Then whether it hands a question about the owner's work to their session.
+ */
+async function checkOtherModel(): Promise<string> {
+  const brain = new Brain()
+  /** Asked in a row, a small account may be told to wait a minute, which no meeting does: that is no wrong setting. */
+  const ask = async (latest: string, brief = '', transcript = '') => {
+    try {
+      return await once(latest, brief, transcript)
+    } catch (err) {
+      const wait = err instanceof ModelError && err.status === 429 ? err.retryAfterMs : undefined
+      if (wait === undefined || wait > 70_000) throw err
+      console.log(`  ${config.models.label} asks to wait ${Math.ceil(wait / 1000)} s before the next question: a low limit a minute may leave questions in a meeting unanswered.`)
+      await new Promise(resolve => setTimeout(resolve, wait + 500))
+      return once(latest, brief, transcript)
+    }
+  }
+  const once = async (latest: string, brief: string, transcript: string) => {
+    const from = performance.now()
+    const said: string[] = []
+    let first = 0
+    let handed = false
+    for await (const event of brain.respond({ transcript, latest, brief, signal: AbortSignal.timeout(120_000) })) {
+      if (event.kind === 'refused') throw new Error(`${config.model} declined to answer`)
+      if (event.kind === 'say') said.push(event.text)
+      if (event.kind === 'say') first ||= performance.now() - from
+      if (event.kind === 'ask_session') handed = true
+    }
+    return { said: said.join(' '), first, handed }
+  }
+  const ready = await ask(`${identity.name}, say "ready" and nothing else.`)
+  // As long as a meeting's: a model with too little room loses the start of it, without a word. And the first request may
+  // have been made more than once, to learn what this service takes, so this is the one to time.
+  const talk = (chars: number) => Array.from({ length: Math.ceil(chars / 70) }, (_, i) => `Week ${i + 1}: Priya went through the open points with Omar, and nothing changed.`).join('\n').slice(0, chars)
+  const long = await ask(`${identity.name}, what is the code word for the Acme pilot?`, `The code word for the Acme pilot is Tangerine.\n${talk(MAX_BRIEF_CHARS - 100)}`, talk(12_000))
+  const work = await ask(`${identity.name}, which release did ${identity.owner} ship last week, and what was in it?`)
+  // With the limit the minutes have, which some models and accounts don't take.
+  await modelClient().messages.create(
+    { model: config.minutesModel, max_tokens: MINUTES_MAX_TOKENS, output_config: { effort: 'medium' }, messages: [{ role: 'user', content: 'Say "ready" and nothing else.' }] },
+    { signal: AbortSignal.timeout(120_000) },
+  )
+  const warnings = [
+    ready.handed || !ready.said ? `asked to say one word, it handed the question to your session instead. It may do so with every question: try another model (${WORDS.doc('models')}).` : '',
+    ready.said.length > 60 ? 'asked to say one word, it said more. If that is its thinking, turn on the reasoning parser of the server it runs on, or it will think aloud in a meeting.' : '',
+    /tangerine/i.test(long.said) ? '' : `with a brief as long as a meeting may have, it didn't find what the brief starts with. Give it a larger context, or try another model (${WORDS.doc('models')}).`,
+    long.first > PROMPT_ENOUGH_MS ? `its first sentence took ${(long.first / 1000).toFixed(1)} s: in a meeting, over ${PROMPT_ENOUGH_MS / 1000} s feels slow. Try a faster model.` : '',
+    work.handed ? '' : `asked about ${identity.owner}'s work, it answered itself instead of handing the question to your session. It may guess in a meeting: try another model (${WORDS.doc('models')}).`,
+  ].filter(Boolean)
+  return `${config.model} replied "${shown(ready.said).slice(0, 200) || '(no text)'}"${long.first ? `, and began an answer from a long brief after ${(long.first / 1000).toFixed(2)} s` : ''}${work.handed ? ', and handed a question to your session' : ''}${warnings.map(w => `\n  Warning: ${w}`).join('')}`
 }
 
 function checkDeepgram(): Promise<string> {
@@ -90,7 +152,9 @@ async function checkElevenLabs(): Promise<string> {
 }
 
 const checks: [string, string[], () => Promise<string>][] = [
-  ['Anthropic', ['ANTHROPIC_API_KEY'], checkAnthropic],
+  config.models.provider === 'anthropic'
+    ? ['Anthropic', ['ANTHROPIC_API_KEY'], checkAnthropic]
+    : [config.models.label, config.models.needsKey || process.env.MODEL_API_KEY?.trim() ? ['MODEL_API_KEY'] : [], checkOtherModel],
   ['Deepgram', ['DEEPGRAM_API_KEY'], checkDeepgram],
   ['ElevenLabs', ['ELEVENLABS_API_KEY', 'ELEVENLABS_VOICE_ID'], checkElevenLabs],
 ]
@@ -260,7 +324,22 @@ else console.log(
     : `  Slides: presenting is off on every platform (SLIDES_PLATFORMS: add one once the screen-share test passes there, ${WORDS.doc('share-test')})`,
 )
 
-for (const [name, keys, run] of checks) {
+// Whose model answers, and so where the meeting's words go. The service won't start with a provider it can't be sure of.
+const { models } = config
+if (models.problem) {
+  failed++
+  console.log(`✗ Model: ${models.problem}`)
+} else {
+  // A gateway, which the SDK reads by itself. Its origin alone: the rest can hold a key.
+  const gateway = process.env.ANTHROPIC_BASE_URL?.trim() ?? ''
+  const claude = URL.canParse(gateway) ? `Claude, at ${new URL(gateway).origin} (ANTHROPIC_BASE_URL)` : 'Claude, at Anthropic (MODEL_PROVIDER)'
+  // Ollama serves its cloud's models from the same local address.
+  const cloud = [models.model, models.minutesModel].some(model => /[:-]cloud$/i.test(model))
+  const where = models.provider === 'anthropic' ? claude : `${models.label} at ${models.baseUrl}${!models.local ? '' : cloud ? ", which passes the words on to Ollama's cloud" : ', on your own computer or network'} (MODEL_PROVIDER)`
+  console.log(`  Answers and minutes: from ${where}`)
+}
+
+for (const [name, keys, run] of models.problem ? checks.slice(1) : checks) {
   const shape = keys.map(keyShape).filter(Boolean)
   if (shape.length) {
     failed++
@@ -272,10 +351,13 @@ for (const [name, keys, run] of checks) {
   } catch (err) {
     failed++
     // Whatever a library's message quotes, never a key.
-    console.log(`✗ ${name}: ${printableLine(redact((err as Error).message, SECRETS))}`)
+    const detail = err instanceof ModelError ? err.detail().slice(0, 400) : ''
+    // OpenAI's newest models take tools only where this doesn't ask.
+    const other = /\/v1\/responses/.test(detail) ? ` This model can't be used here, whatever that suggests: set AGENT_MODEL to another (${WORDS.doc('models')}).` : ''
+    console.log(`✗ ${name}: ${printableLine(redact(`${(err as Error).message}${detail ? `: ${detail}` : ''}`, SECRETS))}${other}`)
   }
 }
 console.log(
-  failed ? `\n${failed} check(s) failed. Fix ${WORDS.envFile}, then run ${WORDS.run('check')} again.` : '\nThe settings are complete, and Anthropic, Deepgram and ElevenLabs all work.',
+  failed ? `\n${failed} check(s) failed. Fix ${WORDS.envFile}, then run ${WORDS.run('check')} again.` : `\nThe settings are complete, and ${models.provider === 'compatible' ? 'the model' : models.label}, Deepgram and ElevenLabs all work.`,
 )
 process.exit(failed ? 1 : 0)

@@ -109,6 +109,7 @@ const NEXT = (at: (rel: string) => string) => [
   'Next:',
   `  1. In ${at('.env')}, set OWNER_NAME, the keys (ANTHROPIC_API_KEY, DEEPGRAM_API_KEY, ELEVENLABS_API_KEY with`,
   '     ELEVENLABS_VOICE_ID, RECALL_API_KEY with RECALL_REGION), AGENT_PAGE_TOKEN (openssl rand -hex 24) and PUBLIC_URL.',
+  '     For another model than Claude, set MODEL_PROVIDER and what goes with it instead of ANTHROPIC_API_KEY.',
   `  2. Make ${at('profile.md')} yours, and fill in the shared brief, ${at('data/brief.md')}: until then they`,
   '     are the examples.',
   '  3. agentvoice check',

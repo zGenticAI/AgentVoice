@@ -23,6 +23,7 @@ import {
 import { config } from '../config.ts'
 import { PARTICIPANT_LABEL, SLIDES_LABEL, identity } from '../identity.ts'
 import { type MinutesInput, writeMinutes } from '../minutes.ts'
+import { ModelError } from '../models/compatible.ts'
 import { sameSecret } from '../network.ts'
 import * as recall from '../recall.ts'
 import { PACK } from '../languages.ts'
@@ -145,8 +146,9 @@ type Flux = Pick<FluxStream, 'send' | 'close' | 'on'> & Partial<Pick<FluxStream,
 
 type MeetingEnded = Extract<ToSession, { type: 'meeting_ended' }>
 
-/** What the log says of an error: its code (ENOSPC, or Claude's HTTP status), never its message. */
+/** What the log says of an error: its code (ENOSPC, or Claude's HTTP status), never its message, unless that is known to quote nothing. */
 function errorCode(err: unknown): string {
+  if (err instanceof ModelError) return err.message
   const { code, status } = (err ?? {}) as { code?: unknown; status?: unknown }
   if (typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code)) return code
   if (typeof status === 'number') return `HTTP ${status}`

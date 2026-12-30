@@ -362,7 +362,7 @@ When Alex's camera page reconnects, the slides wait, and carry on two seconds af
 - **Recall** shows the slides in the bot's browser while they are shared, and anyone with access to your Recall dashboard can watch them there through Remote DevTools. The bot's record keeps the page's address, with a token that dies when the share stops. Zero data retention covers the share: no recording of it is kept.
 - **Your tunnel provider** carries the slide images in transit: only the slide on screen and its neighbours, never the whole deck.
 - **The voice service** gets your script without its comments, and the slides it shows, in memory only, until the bot is out of the call.
-- **Anthropic**, with each answer during the meeting: the outline (each slide's title and first sentence) and the slide on screen (your script for it and its text); with the minutes request, the presentation's title.
+- **Anthropic** (or the [model provider](models.md) you chose), with each answer during the meeting: the outline (each slide's title and first sentence) and the slide on screen (your script for it and its text); with the minutes request, the presentation's title.
 - **ElevenLabs** speaks your script.
 - **Your coding session** sees the script, comments included, when it reads it to send Alex in, and slide titles in its events (Codex gets none), `slides_status` and the questions it is handed ("On screen: slide 6 (5th of 8 in this presentation), Pricing.").
 - **The meeting**: anyone in it can screenshot or record what Alex shares.

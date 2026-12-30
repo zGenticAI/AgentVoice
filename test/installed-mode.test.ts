@@ -25,7 +25,7 @@ function installed(t: Ctx, version?: string) {
   return { ...at, owner, before: snapshot(at.pkg) }
 }
 
-const keysEmpty = { ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
+const keysEmpty = { MODEL_PROVIDER: '', MODEL_BASE_URL: '', MODEL_API_KEY: '', ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
 
 test('installed, the AgentVoice folder is ~/.agentvoice: .env, the data folder, the socket and relative paths are there', t => {
   const at = installed(t)
