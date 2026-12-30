@@ -10,7 +10,9 @@ export function statusLine(status: PresenterStatus, bot?: string): string {
   const where = bot ? `Bot ${bot}: ` : ''
   // Slide numbers are PDF page numbers, so the count of slides in the meeting is put apart from them.
   const count = `${status.of} slide${status.of === 1 ? ' is' : 's are'} in this meeting`
-  return `${where}${STATE_WORDS[status.state] ?? status.state}${held}, ${on}; it carries on from slide ${status.bookmark}; ${count}. The share is ${status.share}.`
+  const { tour } = status
+  const next = tour ? `slide ${tour.slide}, out of order, and then ${tour.then === null ? 'takes questions' : `goes back to slide ${tour.then}`}` : `slide ${status.bookmark}`
+  return `${where}${STATE_WORDS[status.state] ?? status.state}${held}, ${on}; it carries on from ${next}; ${count}. The share is ${status.share}.`
 }
 
 /** The lines to print, and the exit code, for the voice service's answer to /api/slides. */

@@ -193,6 +193,7 @@ export const slidesHeading = (owner: string) =>
  * sentence, at most SLIDES_OUTLINE_CHARS) and how to answer while presenting. While the presenter is ready (before the
  * first start, and again after a first start that was refused, did not load or was not seen), it also says the
  * presentation has not started, and which words start it: the brain can't start it by answering, as it can't leave.
+ * With backup slides in the deck, it says which phrases show them: "next slide" goes past them.
  * So the block changes only as the presenter leaves ready or goes back to it: it is cached with the rules and the brief.
  * Titles come from a PDF: their block tags are stripped, so they can't close the block. The service's own lines come
  * after it.
@@ -209,12 +210,17 @@ export function slidesBlock(slides: Pick<SlidesForBrain, 'outline' | 'notStarted
     lines.push(line)
     size += line.length + 1
   }
+  const backup = slides.outline.find(s => s.onRequest)
   return (
     `${slidesHeading(id.owner)}\n<slides>\n${lines.join('\n')}\n</slides>\n` +
     'While you present, answer in at most three short sentences; the presentation resumes after your answer. ' +
     `The slides are moved with set phrases, and a line that reaches you was not one of them. When someone asks you to move, pause, stop or restart the slides, ` +
     `never say that you can't: give the nearest phrase, such as 'Say "${id.name}, go back".' The phrases: "${id.name}, next slide", "${id.name}, go back", "${id.name}, go to slide N", ` +
-    `"${id.name}, start this slide again", "${id.name}, pause", "${id.name}, carry on" and "${id.name}, stop presenting".` +
+    `"${id.name}, walk us through this slide", "${id.name}, start this slide again", "${id.name}, pause", "${id.name}, carry on" and "${id.name}, stop presenting".` +
+    (backup
+      ? ` "Next slide" and "carry on" go past the backup slides, so never give those for one: "${id.name}, go to slide ${backup.page}" shows it, ` +
+        `"${id.name}, present slide ${backup.page}" presents it, and "${id.name}, present the backup slides" presents them all, one after another.`
+      : '') +
     (slides.notStarted
       ? ` The presentation has not started yet, so no slide is on screen. You can't start it by answering: people say "${id.name}, start the presentation" to start it.`
       : '')

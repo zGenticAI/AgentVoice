@@ -6,7 +6,7 @@ import { attention, saidAfterName } from '../src/brain/attention.ts'
 import { isCancelRequest, isLeaveRequest } from '../src/brain/text.ts'
 import { SLIDES_LINES } from '../src/consent.ts'
 import type { AgentName } from '../src/identity.ts'
-import { type OfferKind, type SlideCommand, invitesQuestion, lateNo, makeSlideCommands, neverMindCarryOn, offerCarriesOn, offerReply, offerToSomeone, slideCommand, slideRequest, slideCommands, windowReply } from '../src/slides/commands.ts'
+import { type OfferKind, type SlideCommand, invitesQuestion, lateNo, makeSlideCommands, neverMindCarryOn, offerCarriesOn, offerReply, offerToSomeone, slideCommand, slideRequest, stopsSlides, slideCommands, windowReply } from '../src/slides/commands.ts'
 
 const POSITIVES: [string, SlideCommand][] = [
   ['Alex, start the presentation.', { kind: 'start' }],
@@ -58,6 +58,60 @@ const POSITIVES: [string, SlideCommand][] = [
   ['Alex, stop sharing the slides.', { kind: 'stop' }],
   ['Alex, stop the presentation.', { kind: 'stop' }],
   ["Alex, that's enough slides.", { kind: 'stop' }],
+  ...[
+    'stop the screen sharing', 'stop the screen share', 'stop screen sharing', 'stop the sharing', 'stop screen share', 'end the screen share', 'end the screen sharing',
+    'close the slides', 'close the presentation', 'you can stop sharing now', 'you can stop presenting now', 'you can stop the screen sharing', 'stop the screen-sharing',
+    'can you stop the screen sharing please', 'can you please stop sharing your screen',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'stop' }]),
+  // Speaking a slide's script: the one on screen, or one by its number.
+  ...[
+    'walk through it', 'please walk through it', 'walk us through it', 'go through it', 'talk us through it', 'present it', 'present this slide', 'explain this slide',
+    'walk us through this slide', 'can you walk us through that slide', 'go through this slide', 'take us through the slide', 'can you explain this slide to us?', 'run through this one',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'present' }]),
+  ['Alex, present slide 24.', { kind: 'present', slide: 24 }],
+  ['Alex, walk us through slide twenty four.', { kind: 'present', slide: 24 }],
+  ['Alex, can you also present page 24, please?', { kind: 'present', slide: 24 }],
+  ['Alex, go through the last slide.', { kind: 'present', slide: 'last' }],
+  ['Alex, go to slide twenty four and walk through it.', { kind: 'present', slide: 24 }],
+  ['Alex, please go to slide number twenty four and walk through it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide twenty four and present it.', { kind: 'present', slide: 24 }],
+  ['Alex, show slide 24 and present it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide 24. Walk us through it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide 24, then explain it.', { kind: 'present', slide: 24 }],
+  ['Alex, go to slide 24 and tell us about it.', { kind: 'present', slide: 24 }],
+  ...['present slide 24 for us', 'present slide 24 too', 'present the slide 24', 'go to slide 24 and present it again', 'go to slide 24 and explain it to us'].map((said): [string, SlideCommand] => [
+    `Alex, ${said}.`, { kind: 'present', slide: 24 },
+  ]),
+  ...['walk us through it again', 'present it again', 'present the current slide', 'explain this slide again', "let's go over this slide"].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'present' }]),
+  ...['go to slide 24. Can you walk us through it?', 'can you go to slide 24? Can you walk us through it?', 'go to slide 24. Could you explain it?', 'thanks. Present slide 24.'].map((said): [string, SlideCommand] => [
+    `Alex, ${said}`, { kind: 'present', slide: 24 },
+  ]),
+  ...[
+    'thank you. Can you present the backup slides?', 'thanks. Present the backup slides.', 'great. Present the backup slides.', 'yes, present the backup slides.', "let's see the backup slides.", "I'd like to see the backup slides.",
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}`, { kind: 'backup' }]),
+  ...['next backup slide', 'go to the next backup slide', 'show us the next backup slide'].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'next', backup: true }]),
+  ['Alex, previous backup slide.', { kind: 'back' }],
+  // What follows is no question of it.
+  ["Alex, go to slide 24 and walk through it. Then we'll take questions.", { kind: 'present', slide: 24 }],
+  ['Alex, present this slide. Omar, can you mute?', { kind: 'present' }],
+  ['Alex, explain this slide. Thanks.', { kind: 'present' }],
+  // With thanks or "just" before it, and "for now" after it.
+  ...[
+    'thanks, you can stop sharing now', 'you can now stop sharing', "that's fine, you can stop sharing now", 'thank you. You can stop sharing now', 'great, you can stop sharing now',
+    'just stop the screen sharing', 'stop the screen sharing for now', "that's fine. You can stop sharing now", "that's enough. Stop sharing", "that's okay. You can stop sharing", "that's all, you can stop sharing",
+    'great, thanks, you can stop sharing now', 'perfect. You can stop sharing now', 'thanks a lot, you can stop sharing now', 'thank you very much. You can stop sharing now', 'thank you. Can you stop sharing', "you can stop sharing now, we're done",
+ 'stop presenting right now', 'stop the slide share',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'stop' }]),
+  // Every backup slide.
+  ...[
+    'present the backup slides', 'present all the backup slides', 'can you also present all the backup slides?', 'go through the backup slides', 'present all of the backup slides',
+    'show us the backup slides', 'present the back up slides', 'present the back-up slides', 'walk us through the backup slides', 'could you please go through all your backup slides',
+    'also show us the backup slides', 'go to the backup slides', 'present the four backup slides', 'go through the backup slides one by one', 'present the backup slides as well, please',
+  ].map((said): [string, SlideCommand] => [`Alex, ${said}`, { kind: 'backup' }]),
+  ...['present the backup slides for us', 'present the backups', 'great, now present the backup slides', 'present the backup slides also'].map((said): [string, SlideCommand] => [`Alex, ${said}.`, { kind: 'backup' }]),
+  ["Thanks, Alex. Let's go through the backup slides.", { kind: 'backup' }],
+  ['Alex, show us the rest of the slides.', { kind: 'backup', rest: true }],
+  ['Alex, present the remaining slides.', { kind: 'backup', rest: true }],
   // Fillers are read past, as the leave rule reads them: between the name and the command (below, for every kind),
   // inside the phrase, at its end, and before a full stop, when the command is read on into the next sentence.
   ...FILLED(),
@@ -114,6 +168,39 @@ function FILLED(): [string, SlideCommand][] {
 
 // Not commands: left to today's rules, and read exactly as before.
 const NEGATIVES = [
+  // "The last slide" to explain, or go over again, is the one just shown.
+  'Alex, can you explain the last slide again?',
+  'Alex, can we go over the last slide again?',
+  'Alex, go through the last slide again.',
+  'Alex, can you explain slide 4?',
+  // With a question after it, the question is what they want answered.
+  'Alex, can you explain this slide? Why is Team twelve dollars?',
+  'Alex, explain this slide. The numbers look wrong to me.',
+  'Alex, can you go through this? How does the pricing work?',
+  'Alex, go to slide 24 and walk through it. What does it cost?',
+  'Alex, go to slide 24. Can you walk us through it? What does it cost?',
+  'Alex, thanks. Go back.',
+  // Said to the others there.
+  "Thanks, Alex. Let's go over this.",
+  'Thanks, Alex. Shall we go through it?',
+  "Okay, thanks Alex. Let's go over that one.",
+  "Thanks, Alex. Let's do the other slides.",
+  'Alex, can you give us the backup slides?',
+  'Alex, pause and walk us through it.',
+  'Alex, are there any backup slides?',
+  'Alex, how many backup slides do you have?',
+  'Alex, what do the backup slides say?',
+  'Alex, present the backup slides to Sarah tomorrow.',
+  'Alex, stop sharing your opinion.',
+  'Alex, stop this slide.',
+  'Alex, share the screen.',
+  'Alex, explain that.',
+  'Alex, explain it.',
+  'Alex, can you walk us through the pricing?',
+  'Alex, present it to the board.',
+  'Alex, go to slide 24 and tell me the cost.',
+  'Alex, go to slide 24 and present the backup slides.',
+  'Alex, walk us through it and tell me the cost.',
   'Next slide.',
   'Next slide, Alex.',
   'Sarah, next slide please.',
@@ -212,7 +299,8 @@ test('"Alex, stop." stays a cancel and "please leave" a leave: the session check
   // And the commands are neither: they never stop Alex as a cancel would, nor make it leave.
   for (const [line] of POSITIVES) {
     assert.equal(isLeaveRequest(line), false, line)
-    assert.equal(isCancelRequest(line), false, line)
+    // "That's fine" before a stop reads as one, so the session asks for the stop first (stopsSlides).
+    assert.equal(isCancelRequest(line) && !stopsSlides(line), false, line)
   }
 })
 
@@ -354,6 +442,13 @@ test('two commands in one line, or in two sentences: both, in order; a start wit
     ['Alex, go back. Alex, go back.', [{ kind: 'back' }]],
     ['Alex, next slide and then next slide.', [{ kind: 'next' }, { kind: 'next' }]],
     ['Alex, start the presentation. Thanks for waiting, everyone.', [{ kind: 'start' }]],
+    ['Alex, start the presentation and present slide 2.', [{ kind: 'start', slide: 2 }]],
+    ['Alex, start the presentation and walk us through it.', [{ kind: 'start' }]],
+    ['Alex, present slide 5 and then carry on.', [{ kind: 'goto', slide: 5 }, { kind: 'resume' }]],
+    ['Alex, walk us through this slide and carry on.', [{ kind: 'restart' }, { kind: 'resume' }]],
+    ['Alex, present the backup slides and carry on.', [{ kind: 'backup' }]],
+    ['Alex, next slide, and walk us through it.', [{ kind: 'next' }, { kind: 'present' }]],
+    ['Alex, next slide. Can you walk us through it?', [{ kind: 'next' }, { kind: 'present' }]],
     // The second sentence is said to someone else, or is no command: the first one stands.
     ['Alex, next slide. Thanks for waiting, everyone.', [{ kind: 'next' }]],
     ['Alex, hold on. Go ahead, Omar.', [{ kind: 'pause' }]],
@@ -411,13 +506,14 @@ test('"Shall I carry on?" gets its answer in more words too; and what people may
 })
 
 test('a line said over and over is read at once: the lists of phrases overlap, and no way to split them is tried twice', () => {
-  for (const line of ['no thanks ', 'thanks ', 'thank you ', "that's all good ", 'please, ', 'next slide, ', 'never mind, ', 'carry on. '].flatMap(p => [p.repeat(400) + 'everyone', `Alex, ${p.repeat(400)}`])) {
+  for (const line of ['please ', 'now, ', 'too ', 'present ', 'you can ', 'also again ', 'screen sharing ', 'present the backup slides too ', 'no thanks ', 'thanks ', 'thank you ', "that's all good ", 'please, ', 'next slide, ', 'never mind, ', 'carry on. '].flatMap(p => [p.repeat(400) + 'everyone', `Alex, ${p.repeat(400)}`])) {
     const from = performance.now()
     for (const kind of ['follow_up', 'invited', 'questions', 'anything_else'] as const) offerReply(line, kind)
     offerCarriesOn(line)
     slideCommands(line, { inWindow: true })
     neverMindCarryOn(line)
     slideRequest(line)
+    stopsSlides(line)
     const ms = performance.now() - from
     assert.ok(ms < 400, `${line.slice(0, 20)}...: ${ms.toFixed(0)} ms`)
   }
@@ -426,12 +522,29 @@ test('a line said over and over is read at once: the lists of phrases overlap, a
 test('"carry on" with thanks, and requests about the slides in other words', () => {
   for (const line of ['Thanks, carry on.', "No, that's all, carry on.", 'No, please continue.', 'Yes, go on.']) assert.ok(offerCarriesOn(line), line)
   for (const line of ['No.', "That's all, thanks.", 'All good.']) assert.ok(!offerCarriesOn(line), line)
-  for (const line of ['Alex, I want to go to slide four.', 'Alex, move on.', 'Alex, finish the presentation.', 'Alex, next slide, next slide, next slide.', 'Alex, scroll down the page.', 'Alex, start the deck over.', 'Alex, put the slides back up.']) {
+  for (const line of ['Alex, I want to go to slide four.', 'Alex, move on.', 'Alex, finish the presentation.', 'Alex, next slide, next slide, next slide.', 'Alex, scroll down the page.', 'Alex, start the deck over.', 'Alex, put the slides back up.',
+    // The screen, and sharing it, are the slides too.
+    'Alex, stop this slide.', 'Alex, turn off the screen share.', 'Alex, stop with the screen sharing.', 'Alex, cancel the screen share.', 'Alex, unshare your screen.', 'Alex, no more screen sharing.', 'Alex, remove the screen share.',
+    'Alex, drop the screen share.', 'Alex, exit the screen share.', 'Alex, stop sharing your screen with us.', 'Alex, we want you to stop the screen sharing.', 'Alex, you can close the slides for a moment.', 'Alex, kill the screen share.',
+    'Alex, cut the sharing.', 'Alex, hide the slides.', 'Thanks, Alex. You can now hide the slides.', 'Thanks, Alex. You can take the slides down.', 'Thanks, Alex. Put the slides back up.', 'Okay, Alex. You can share the slides now.', 'Alex, quit the presentation.', 'Alex, disable the screen share.',
+    'Alex, present slides 24 and 25.', 'Alex, present all the backup slides you have.', 'Alex, present the backup slides, then take questions.']) {
     assert.equal(slideCommands(line), null, line)
     assert.ok(slideRequest(line), line)
   }
   for (const line of [
     'Thanks, Alex. Moving on.', "Okay Alex, let's move on.", 'Alex, we need to move on.', 'Alex, we need to finish the slides by Friday.', 'Alex, get the slides to Sarah later.', 'Alex, get the slides to Sarah.', 'Alex, share the slides with the team.', 'Alex, bring the slides to the meeting tomorrow.',
     'Alex, the slides look great.', "Alex, don't go to the next slide yet.", 'Alex, thanks for the slides.', 'Alex, nice slide.', 'I want to go to slide four.', 'Alex, can you show the numbers on this slide?',
+    // Another screen, and sharing something else.
+    'Alex, stop sharing your opinion.', "Thanks, Alex. Let's get into the revenue sharing.", "Thanks, Alex. I'd like to share my screen now.", "Thanks, Alex. Let's start with the login screen.",
+    "Thanks, Alex. Let's go back to the home screen design.", "Alex, let's skip the welcome screen.", "Alex, let's stop the data sharing.", 'Alex, take care of the sharing.', 'Alex, get that ready for sharing.', 'Alex, cancel the meeting.',
+    'Thanks, Alex. We need to finish the deck.',
+    // To whoever speaks next.
+    'Thanks, Alex. You can share your screen now.', 'Thanks, Alex. You can start sharing now.', 'Thanks, Alex. Share your screen, please.', "Thanks, Alex. I'd like to start sharing.", 'Thank you, Alex. You can start with the pricing page.',
+    'Great, Alex. You can take over the presentation.', 'Thanks, Alex. You should put that on the pricing page.', 'Thanks, Alex. Share the deck with everyone.', "Thanks, Alex. Let's put it on the screen.",
   ]) assert.ok(!slideRequest(line), line)
+})
+
+test('a line that only stops the slides is no "never mind", whatever comes before it', () => {
+  for (const line of ["Alex, that's fine, you can stop sharing now.", "Alex, that's enough, stop sharing.", 'Alex, stop the screen sharing.']) assert.ok(stopsSlides(line), line)
+  for (const line of ["Alex, that's fine.", 'Alex, stop.', "Alex, that's fine, carry on.", 'Alex, stop sharing your opinion.', "That's fine, you can stop sharing now."]) assert.ok(!stopsSlides(line), line)
 })

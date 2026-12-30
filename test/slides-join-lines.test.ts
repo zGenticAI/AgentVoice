@@ -115,6 +115,11 @@ test('the fixed lines of a meeting with slides: as written, named for another as
       voice: "I'm having trouble with my voice; one moment.",
       waitForOwner: "I'll wait for Sam on that.",
       wrapUp: 'Let me jump to the last slide.',
+      backup: "I'll go through the backup slides now.",
+      noBackup: "I don't have any backup slides.",
+      lastSlide: "That's the last slide.",
+      lastBackup: "That's the last backup slide.",
+      firstSlide: "That's the first slide.",
       hints: {},
     },
   )
@@ -125,7 +130,7 @@ test('the fixed lines of a meeting with slides: as written, named for another as
     microsoft_teams:
       'It looks like I can\'t share my screen here. The organizer can make me a presenter from the participant list; then say "Alex, start the presentation" again.',
   })
-  assert.equal(SLIDES_FIXED_LINES.length, 24)
+  assert.equal(SLIDES_FIXED_LINES.length, 29)
   assert.equal(new Set(SLIDES_FIXED_LINES).size, SLIDES_FIXED_LINES.length)
   for (const line of SLIDES_FIXED_LINES) {
     assert.doesNotMatch(line, /Back to|Here's slide|Moving to slide|don't have slide/, 'said live: they would put deck content on disk')
