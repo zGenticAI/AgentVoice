@@ -9,12 +9,18 @@ export interface ToolCall {
   input: Record<string, unknown>
 }
 
-const THINKING = '(?:think|thinking|thought|reasoning)'
-const OPENS = new RegExp(`<${THINKING}>`, 'i')
-const CLOSES = new RegExp(`</${THINKING}>`, 'i')
-const CALL = /<tool_calls?>|<function[=_]|<\|?tool|<｜tool|\[TOOL_(?:REQUEST|CALLS)\]|<\|python_tag\|>/i
+// How models mark their thinking, where the server they run on leaves that in the text: most as <think>, Mistral's as
+// [THINK], Cohere's as <|START_THINKING|>, Google's Gemma and OpenAI's gpt-oss as a channel beside the "final" one.
+const THINKING = '(?:seed:)?(?:think|thinking|thought|reasoning)'
+const OPENS = new RegExp(`<${THINKING}>|\\[THINK\\]|<\\|START_THINKING\\|>|<\\|channel>|<\\|channel\\|>(?:analysis|commentary)`, 'i')
+const CLOSES = new RegExp(`</${THINKING}>|\\[/THINK\\]|<\\|END_THINKING\\|>|<channel\\|>|<\\|channel\\|>final[^<]{0,20}<\\|message\\|>`, 'i')
+const CALL = /<tool_calls?>|<function[=_]|<\|tool|<tool_|<｜tool|\[TOOL_(?:REQUEST|CALLS)\]|<\|python_tag\|>/i
+// Any other mark of a model's own, such as <|im_end|>: never a word of the answer.
+const MARK = /<\|(?!channel)[a-z_]{1,30}\|>/i
 // The start of any of those, at the end of what has come so far: wait for the rest of it.
-const MAY_OPEN = /(?:<[|｜/]?[a-z_]{0,12}\|?|\[(?:T(?:O(?:O(?:L(?:_[A-Z]{0,8})?)?)?)?)?)$/i
+const MAY_OPEN = /(?:<\|channel\|>[a-z]{0,12}(?:<\|?[a-z]{0,8}\|?)?|<[|｜/]?[a-z_:]{0,30}\|?|\[\/?[A-Z_]{0,14})$/i
+/** Longer than any mark that ends the thinking. */
+const LONGEST_END = 60
 
 /** Splits a reply's text, as it streams, into what may be passed on and what may not. */
 export class AnswerText {
@@ -43,7 +49,7 @@ export class AnswerText {
       if (this.mode === 'thinking') {
         const end = CLOSES.exec(this.waiting)
         if (!end) {
-          this.waiting = this.waiting.slice(-12)
+          this.waiting = this.waiting.slice(-LONGEST_END)
           return out
         }
         this.waiting = this.waiting.slice(end.index + end[0].length)
@@ -60,7 +66,7 @@ export class AnswerText {
         }
         if (this.tools.length && (/^(?:`{1,2}|\[\s*)$/.test(this.waiting) || this.tools.some(tool => tool.startsWith(this.waiting)))) return out
       }
-      const marks = [OPENS, CLOSES, ...(this.tools.length ? [CALL] : [])]
+      const marks = [OPENS, CLOSES, ...(this.tools.length ? [CALL] : []), MARK]
       const [found] = marks.map(mark => mark.exec(this.waiting)).filter(m => m !== null).sort((a, b) => a.index - b.index)
       if (!found) {
         const wait = MAY_OPEN.exec(this.waiting)?.index ?? this.waiting.length
@@ -69,14 +75,14 @@ export class AnswerText {
         return out
       }
       out += this.pass(this.waiting.slice(0, found.index))
-      if (CALL.test(found[0])) {
+      if (this.tools.length && CALL.test(found[0])) {
         this.waiting = this.waiting.slice(found.index)
         this.mode = 'held'
         continue
       }
       this.waiting = this.waiting.slice(found.index + found[0].length)
       if (OPENS.test(found[0])) this.mode = 'thinking'
-      else {
+      else if (CLOSES.test(found[0])) {
         this.leaked ||= before !== ''
         // All of it so far was thinking.
         this.text = ''

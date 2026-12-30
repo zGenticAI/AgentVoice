@@ -69,7 +69,10 @@ export function modelSettings(env: NodeJS.ProcessEnv): ModelSettings {
   let problem = ''
   if (named && !known) problem = `MODEL_PROVIDER is "${named}", which is not a provider ${WORDS.envFile} can name: use ${list}.`
   else if (!named && stray.length) problem = `${stray.join(' and ')} ${stray.length > 1 ? 'are' : 'is'} set but MODEL_PROVIDER is not, so meetings would go to Anthropic. Set MODEL_PROVIDER in ${WORDS.envFile} to ${list}, or remove ${stray.join(' and ')}.`
-  else if (!claude) problem = baseUrlProblem(baseUrl, provider) || (model ? '' : `AGENT_MODEL is not set. With MODEL_PROVIDER=${provider}, set it in ${WORDS.envFile} to the name ${label === PROVIDERS.compatible.label ? 'the service' : label} has for the model (${WORDS.doc('models')}).`)
+  else if (claude && read('MODEL_BASE_URL')) problem = `MODEL_BASE_URL does nothing with MODEL_PROVIDER=anthropic, so meetings would go to Anthropic itself. For a gateway with Anthropic's own API, set ANTHROPIC_BASE_URL in ${WORDS.envFile} instead. If not, remove MODEL_BASE_URL.`
+  else if (!named && !read('ANTHROPIC_BASE_URL') && [model, read('MINUTES_MODEL')].some(m => m && !/claude/i.test(m))) {
+    problem = `${/claude/i.test(model) ? 'MINUTES_MODEL' : 'AGENT_MODEL'} is not a Claude model, and MODEL_PROVIDER is not set, so meetings would go to Anthropic. Set MODEL_PROVIDER in ${WORDS.envFile} to ${list}, or name a Claude model.`
+  } else if (!claude) problem = baseUrlProblem(baseUrl, provider) || anothersAddress(baseUrl, provider) || (model ? '' : `AGENT_MODEL is not set. With MODEL_PROVIDER=${provider}, set it in ${WORDS.envFile} to the name ${label === PROVIDERS.compatible.label ? 'the service' : label} has for the model (${WORDS.doc('models')}).`)
 
   return { provider, label, baseUrl, needsKey: key, local: !claude && isLocal(baseUrl), model, minutesModel: read('MINUTES_MODEL') || model, called: claude ? 'Claude' : 'the model', problem }
 }
@@ -79,6 +82,13 @@ const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).hostna
 function isLocal(url: string): boolean {
   const host = hostOf(url)
   return isThisComputer(host) || isPrivateNetwork(host) || /^[a-z0-9_-]+$/i.test(host)
+}
+
+/** A named provider with another one's address, left over from before: its key and the meeting would go there. */
+function anothersAddress(url: string, provider: ProviderName): string {
+  const other = (Object.keys(PROVIDERS) as ProviderName[]).find(name => name !== provider && PROVIDERS[name].baseUrl && hostOf(PROVIDERS[name].baseUrl) === hostOf(url))
+  if (provider === 'compatible' || !other || isLocal(url)) return ''
+  return `MODEL_BASE_URL is ${PROVIDERS[other].label}'s address, but MODEL_PROVIDER is ${provider}. Remove MODEL_BASE_URL from ${WORDS.envFile}, or set MODEL_PROVIDER=${other}.`
 }
 
 /** Why MODEL_BASE_URL can't be used, or ''. */

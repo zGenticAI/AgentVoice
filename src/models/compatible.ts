@@ -18,7 +18,7 @@ export const STALLED_MS = 30_000
 /** A model on the owner's own computer may take this long to begin (ms): it is loaded when it is first asked. */
 export const LOCAL_STARTS_MS = 60_000
 /** The longest a provider's Retry-After is waited for (ms): with someone waiting for the answer, and without. */
-const RETRY_AFTER_MS = { spoken: 3_000, unhurried: 30_000 }
+const RETRY_AFTER_MS = { spoken: 3_000, unhurried: 90_000 }
 /** Added to a short limit for a model that thinks, since most providers count its thinking in the limit. */
 export const THINKING_ROOM = 2_000
 /** A limit this long has room for thinking as it is. */
@@ -81,6 +81,9 @@ interface Refusal {
 /** A refusal of a parameter itself, not of its value. */
 const UNKNOWN = /unrecogni[sz]ed|unsupported parameter|unknown (?:parameter|field|argument|name)|does not support parameter|is not supported with this model|extra inputs|not permitted|unexpected/i
 
+/** A refusal of the token limit itself. */
+const LIMIT = /max_(?:completion_|new_)?tokens|context (?:length|window)|too many tokens|too large|too long/i
+
 export class CompatibleClient implements ModelClient {
   readonly messages: ModelClient['messages']
   private limitField: 'max_tokens' | 'max_completion_tokens'
@@ -123,15 +126,17 @@ export class CompatibleClient implements ModelClient {
     for (let changes = 0; ; ) {
       if (signal?.aborted) throw aborted()
       const field = this.limitField
+      const roomy = this.thinksAnyway
       const at = this.effort[kind]
       const effort = unsaid ? null : EFFORTS[kind][at]
       let failure: ModelError
       let retryAfterMs: number | null = null
-      const attempt = new Attempt(signal, this.opts.stalledMs ?? STALLED_MS)
+      let passedOn = false
+      const attempt = new Attempt(signal)
       try {
         const response = await this.send(this.request(body, field, limit, effort), key, attempt, options.timeout)
         if (response.ok) {
-          const reply = await this.read(response, body, attempt, options, onText, spoken)
+          const reply = await this.read(response, body, attempt, options, delta => ((passedOn = spoken), onText(delta)), spoken)
           // It took the request without it, so it was that.
           if (unsaid) this.effort[kind] = EFFORTS[kind].length - 1
           return reply
@@ -141,9 +146,15 @@ export class CompatibleClient implements ModelClient {
         if (refusal.code === 'content_filter') return { content: [], stop_reason: 'refusal' }
         failure = new ModelError(`${this.opts.label} answered HTTP ${refusal.status}${refusal.code ? ` (${refusal.code})` : ''}`, { status: refusal.status, detail: refusal.text })
         retryAfterMs = refusal.retryAfterMs
+        // Some count the limit towards what an account may use a minute (413), or can still pay for (402).
+        if ((refusal.status === 413 || (refusal.status === 402 && LIMIT.test(refusal.text))) && limit > ROOMY) {
+          limit = Math.floor(limit / 2)
+          continue
+        }
         if ((refusal.status === 400 || refusal.status === 422) && changes++ < 10) {
-          if (/tool_use_failed/.test(refusal.code + refusal.text) && again) {
+          if (/tool_use_failed/.test(refusal.code + refusal.text)) {
             // The model wrote a tool call its server couldn't read: by chance, so once more.
+            if (!again) throw failure
             again = false
             continue
           }
@@ -155,7 +166,7 @@ export class CompatibleClient implements ModelClient {
             }
             continue
           }
-          if (/max_(?:completion_|new_)?tokens|context (?:length|window)|too many tokens|too large|too long/i.test(refusal.text) && limit > ROOMY) {
+          if (LIMIT.test(refusal.text) && limit > ROOMY) {
             limit = Math.floor(limit / 2)
             continue
           }
@@ -173,11 +184,12 @@ export class CompatibleClient implements ModelClient {
         if (!passing(refusal)) throw failure
       } catch (err) {
         if (signal?.aborted) throw aborted()
-        if (err instanceof NoRoom && !this.thinksAnyway && limit < ROOMY) {
+        if (err instanceof NoRoom && !roomy && limit < ROOMY) {
           this.thinksAnyway = true
           continue
         }
-        if (err instanceof ModelError && !(err instanceof NotBegun)) throw err
+        // Once some of it has been said, it is not asked for again.
+        if (err instanceof ModelError && !(err instanceof NotBegun) && !(err instanceof BrokeOff && !passedOn)) throw err
         failure = err instanceof ModelError ? err : new ModelError(`could not reach ${this.opts.label}${networkCode(err)}`)
         // Asking again would only have it load the model from the start.
         if (err instanceof NotBegun && this.opts.local) throw failure
@@ -251,7 +263,8 @@ export class CompatibleClient implements ModelClient {
       const error = data.error ?? choice.error ?? (data.object === 'error' ? data : undefined)
       if (error) {
         const { text, code, status } = errorOf(error)
-        throw new ModelError(`${label} broke off its reply${code ? ` (${code})` : ''}`, { status, detail: text })
+        const again = code === 'tool_use_failed' || status === undefined || passing({ status, code })
+        throw new (again ? BrokeOff : ModelError)(`${label} broke off its reply${code ? ` (${code})` : ''}`, { status, detail: text })
       }
       cached ??= cachedTokens(isObject(data.usage) ? data.usage : isObject(data.x_groq) && isObject(data.x_groq.usage) ? data.x_groq.usage : {})
       const delta = isObject(choice.delta) ? choice.delta : isObject(choice.message) ? choice.message : {}
@@ -281,19 +294,23 @@ export class CompatibleClient implements ModelClient {
       if (size > MAX_REPLY) throw new ModelError(`${label} did not end its reply`)
     }
 
+    // How long it may pause: only where someone waits for it. A server may send its headers, and only then load the model
+    // or read the request, so on the owner's own computer the first words may take as long as the headers.
+    const stalled = this.opts.stalledMs ?? STALLED_MS
+    const pauses = options.timeout === undefined ? null : { first: this.opts.local ? Math.max(stalled, this.opts.localStartsMs ?? LOCAL_STARTS_MS) : stalled, then: stalled }
     if (/\bjson\b/i.test(response.headers.get('content-type') ?? '')) {
-      const whole: unknown = parsed(await attempt.within(options.timeout === undefined ? undefined : this.opts.stalledMs ?? STALLED_MS, `${label} stopped in the middle of its reply`, () => response.text()))
+      const whole: unknown = parsed(await attempt.within(pauses?.first, `${label} stopped in the middle of its reply`, () => response.text()))
       if (whole === undefined) throw new ModelError(`${label} sent something that is no reply`)
       take(Array.isArray(whole) ? whole[0] : whole)
       finish ??= isObject(whole) && Array.isArray(whole.choices) && whole.choices.length ? 'stop' : null
-    } else if (await attempt.events(response, options.timeout !== undefined, `${label} stopped in the middle of its reply`, data => {
+    } else if (await attempt.events(response, pauses, `${label} stopped in the middle of its reply`, data => {
       const event = parsed(data)
       if (event === undefined) throw new ModelError(`${label} sent something that is no reply`)
       take(event)
     })) finish ??= 'stop'
     // Neither a reason nor the end it announces: cut off, and never taken for a short answer.
-    if (finish === null) throw new ModelError(`${label} stopped in the middle of its reply`)
-    if (finish === 'error' || finish === 'insufficient_system_resource') throw new ModelError(`${label} broke off its reply (${finish})`)
+    if (finish === null) throw new BrokeOff(`${label} stopped in the middle of its reply`)
+    if (finish === 'error' || finish === 'insufficient_system_resource') throw new BrokeOff(`${label} broke off its reply (${finish})`)
 
     const last = answer.end()
     passOn(last.text)
@@ -317,6 +334,9 @@ export class CompatibleClient implements ModelClient {
 /** The service didn't begin its reply in time. */
 class NotBegun extends ModelError {}
 
+/** The reply broke off for a reason that may pass. */
+class BrokeOff extends ModelError {}
+
 /** The reply reached its limit before the answer began: spent on thinking, as a rule. */
 class NoRoom extends ModelError {}
 
@@ -325,7 +345,7 @@ class Attempt {
   private readonly stop = new AbortController()
   private readonly signal: AbortSignal
   private late = false
-  constructor(signal: AbortSignal | undefined, private readonly stalledMs: number) {
+  constructor(signal: AbortSignal | undefined) {
     this.signal = signal ? AbortSignal.any([signal, this.stop.signal]) : this.stop.signal
   }
 
@@ -343,17 +363,22 @@ class Attempt {
     }
   }
 
-  /** Reads a stream of server-sent events: true once "[DONE]" comes, false when it ends without. hurried: a long pause ends it. */
-  async events(response: Response, hurried: boolean, stalled: string, onData: (data: string) => void): Promise<boolean> {
+  /** Reads a stream of server-sent events: true once "[DONE]" comes, false when it ends without. pauses: the longest wait (ms) for the first event, and between two. */
+  async events(response: Response, pauses: { first: number; then: number } | null, stalled: string, onData: (data: string) => void): Promise<boolean> {
     const reader = response.body?.getReader()
     if (!reader) return false
     const decoder = new TextDecoder()
     let line = ''
     let data: string[] = []
+    let size = 0
     let done = false
+    let until = performance.now() + (pauses?.first ?? 0)
     const event = () => {
       const text = data.join('\n')
       data = []
+      size = 0
+      // Only an event counts: some send comments for minutes while the request waits its turn.
+      if (text.trim() && pauses) until = performance.now() + pauses.then
       if (text.trim() === '[DONE]') done = true
       else if (text.trim()) onData(text)
     }
@@ -366,13 +391,16 @@ class Attempt {
         const one = raw.replace(/\r$/, '')
         if (!one) event()
         // Lines that start with ":" are only there to keep the connection open.
-        else if (one.startsWith('data:')) data.push(one.slice(one[5] === ' ' ? 6 : 5))
+        else if (one.startsWith('data:')) {
+          data.push(one.slice(one[5] === ' ' ? 6 : 5))
+          if ((size += one.length) > MAX_REPLY) throw new ModelError(stalled)
+        }
         if (done) return
       }
     }
     try {
       while (!done) {
-        const { value, done: ended } = await this.within(hurried ? this.stalledMs : undefined, stalled, () => reader.read())
+        const { value, done: ended } = await this.within(pauses ? Math.max(0, until - performance.now()) : undefined, stalled, () => reader.read())
         if (ended) {
           lines(`${decoder.decode()}\n\n`)
           break
@@ -382,7 +410,7 @@ class Attempt {
     } catch (err) {
       if (err instanceof NotBegun) throw new ModelError(err.message)
       if (err instanceof ModelError || this.signal.aborted) throw err
-      throw new ModelError(`${stalled}${networkCode(err)}`)
+      throw new BrokeOff(`${stalled}${networkCode(err)}`)
     }
     if (done) this.finished = drain(reader)
     return done
@@ -414,10 +442,10 @@ function plainSchema(schema: Anthropic.Tool.InputSchema): Record<string, unknown
   return rest
 }
 
-/** Whether a call can be acted on: a tool that was offered, with what it requires. */
+/** Whether a call can be acted on: a tool that was offered, with the one thing it can't do without, which its schema names first. */
 function usable(call: ToolCall, tools: readonly Anthropic.Tool[]): boolean {
   const tool = tools.find(t => t.name === call.name)
-  return !!tool && (tool.input_schema.required ?? []).every(key => typeof call.input[key] === 'string' && (call.input[key] as string).trim() !== '')
+  return !!tool && (tool.input_schema.required ?? []).slice(0, 1).every(key => typeof call.input[key] === 'string' && (call.input[key] as string).trim() !== '')
 }
 
 function cachedTokens(usage: Record<string, unknown>): number | undefined {
@@ -461,8 +489,11 @@ async function refusalOf(response: Response, attempt: Attempt): Promise<Refusal>
   return { status: response.status, text: error.text || (body === undefined ? raw.slice(0, 300) : ''), code, retryAfterMs: retryAfter(response.headers) }
 }
 
-/** Whether the same request may well do in a moment. Not when the account is out of credit, which some also call "too many requests". */
-const passing = ({ status, code, text }: Refusal): boolean => (status === 408 || status === 409 || status === 429 || status >= 500) && !/insufficient_quota|billing/i.test(`${code} ${text}`)
+/**
+ * Whether the same request may well do in a moment. Not when the account is out of credit, which some also call "too many
+ * requests": by its code alone, since Groq and Gemini speak of billing in the message of every rate limit.
+ */
+const passing = ({ status, code }: { status: number; code: string }): boolean => (status === 408 || status === 409 || status === 429 || status >= 500) && !/insufficient_quota|billing/i.test(code)
 
 function retryAfter(headers: Headers): number | null {
   const ms = Number.parseFloat(headers.get('retry-after-ms') ?? '')

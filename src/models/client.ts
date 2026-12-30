@@ -3,7 +3,9 @@
 // any other provider through one translation (src/models/compatible.ts). So a new kind of provider is one file with a
 // ModelClient, and one line in modelClient below.
 import Anthropic from '@anthropic-ai/sdk'
+import { isThisComputer } from '../addresses.ts'
 import { config, keyBroken, required } from '../config.ts'
+import { keepingOpen } from '../live-fetch.ts'
 import { CompatibleClient } from './compatible.ts'
 
 export type Request = Pick<Anthropic.MessageCreateParamsNonStreaming, 'model' | 'max_tokens' | 'system' | 'messages' | 'tools' | 'tool_choice' | 'thinking' | 'output_config'>
@@ -39,7 +41,9 @@ export interface ModelClient {
 export function modelClient(opts: { fetch?: typeof fetch } = {}): ModelClient {
   const { provider, label, baseUrl, local, needsKey } = config.models
   if (provider === 'anthropic') return new Anthropic(opts)
-  return new CompatibleClient({ label, baseUrl, local, fetch: opts.fetch, key: () => modelKey(needsKey), newer: provider === 'openai' || provider === 'azure' })
+  // Never through a proxy to this computer (NODE_USE_ENV_PROXY): the words would leave it, or reach another one's localhost.
+  const direct = URL.canParse(baseUrl) && isThisComputer(new URL(baseUrl).hostname)
+  return new CompatibleClient({ label, baseUrl, local, fetch: direct ? keepingOpen() : opts.fetch, key: () => modelKey(needsKey), newer: provider === 'openai' || provider === 'azure' })
 }
 
 /** MODEL_API_KEY, or '' where none is needed and none is set. Read when first used, as every key is. */

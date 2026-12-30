@@ -91,7 +91,9 @@ const failing = async (run: Promise<unknown>): Promise<ModelError> => {
 test('without MODEL_PROVIDER, Claude answers as it always did; a model set by its first name still counts', () => {
   assert.deepEqual(modelSettings({}), { provider: 'anthropic', label: 'Anthropic', baseUrl: '', needsKey: true, local: false, model: DEFAULT_CLAUDE_MODEL, minutesModel: DEFAULT_CLAUDE_MODEL, called: 'Claude', problem: '' })
   assert.equal(modelSettings({ MODEL_PROVIDER: ' Anthropic ', ALEX_MODEL: 'claude-opus-5-5' }).model, 'claude-opus-5-5')
-  assert.equal(modelSettings({ AGENT_MODEL: 'a', MINUTES_MODEL: 'b' }).minutesModel, 'b')
+  assert.equal(modelSettings({ AGENT_MODEL: 'claude-a', MINUTES_MODEL: 'claude-b' }).minutesModel, 'claude-b')
+  assert.equal(modelSettings({ ANTHROPIC_BASE_URL: 'https://gateway.example.com', AGENT_MODEL: 'fast' }).problem, '', 'a gateway has names of its own')
+  assert.equal(modelSettings({ MODEL_PROVIDER: 'anthropic', MODEL_API_KEY: 'test-key' }).problem, '', 'left over, and used for nothing')
 })
 
 test('a provider by its name brings its address; any other service needs MODEL_BASE_URL', () => {
@@ -119,6 +121,12 @@ test('settings that could send a meeting where the owner did not mean it to go a
   assert.match(problem({ MODEL_PROVIDER: 'compatible', AGENT_MODEL: 'm', MODEL_BASE_URL: 'ftp://models.example.com' }), /is not a web address/)
   assert.match(problem({ MODEL_PROVIDER: 'compatible', AGENT_MODEL: 'm', MODEL_BASE_URL: 'http://models.example.com/v1' }), /would cross the internet unencrypted/)
   assert.match(problem({ MODEL_PROVIDER: 'compatible', AGENT_MODEL: 'm', MODEL_BASE_URL: 'http://10.example.com/v1' }), /unencrypted/, 'a name that looks like a private address is none')
+  assert.match(problem({ MODEL_PROVIDER: 'anthropic', MODEL_BASE_URL: 'https://gateway.example.com' }), /^MODEL_BASE_URL does nothing with MODEL_PROVIDER=anthropic, .* set ANTHROPIC_BASE_URL/)
+  assert.match(problem({ AGENT_MODEL: 'qwen3:8b' }), /^AGENT_MODEL is not a Claude model, and MODEL_PROVIDER is not set, so meetings would go to Anthropic/)
+  assert.match(problem({ MINUTES_MODEL: 'qwen3:8b' }), /^MINUTES_MODEL is not a Claude model/)
+  assert.match(problem({ MODEL_PROVIDER: 'mistral', AGENT_MODEL: 'm', MODEL_BASE_URL: 'https://api.groq.com/openai/v1' }), /^MODEL_BASE_URL is Groq's address, but MODEL_PROVIDER is mistral/)
+  assert.equal(problem({ MODEL_PROVIDER: 'compatible', AGENT_MODEL: 'm', MODEL_BASE_URL: 'https://api.groq.com/openai/v1' }), '')
+  assert.equal(problem({ MODEL_PROVIDER: 'ollama', AGENT_MODEL: 'm', MODEL_BASE_URL: 'http://localhost:1234/v1' }), '')
   for (const url of ['https://sam:hunter22@models.example.com/v1', 'https://models.example.com/v1?key=hunter22', 'https://models.example.com/v1#hunter22']) {
     const said = problem({ MODEL_PROVIDER: 'compatible', AGENT_MODEL: 'm', MODEL_BASE_URL: url })
     assert.match(said, /A key goes into MODEL_API_KEY/)
@@ -192,6 +200,16 @@ test('a model that thinks when told not to, and runs out of room, is asked once 
   const small = await serve(t, (res, _, { body }) => (body.max_tokens > 8192 ? refuses(res, 400, { error: { message: 'max_tokens is too large: at most 8192 completion tokens.' } }) : says(res, 'Minutes.')))
   await small.client().messages.create(request({ max_tokens: 16_000, output_config: { effort: 'medium' } }))
   assert.deepEqual(small.asked.map(a => [a.body.max_tokens, a.body.reasoning_effort]), [[16_000, 'medium'], [8_000, 'medium']])
+  for (const [status, message] of [[413, 'Request too large for model: tokens per minute (TPM): Limit 8000'], [402, 'You requested up to 16000 tokens, but can only afford 5000: fewer max_tokens.']] as const) {
+    const tight = await serve(t, (res, _, { body }) => (body.max_tokens > 4_000 ? refuses(res, status, { error: { message } }) : says(res, 'Minutes.')))
+    await tight.client().messages.create(request({ max_tokens: 16_000, output_config: { effort: 'medium' } }))
+    assert.equal(tight.asked.length, 3)
+  }
+  // Two at once that both find it out.
+  const both = await serve(t, (res, _, { body }) => void setTimeout(() => (body.max_tokens < 2000 ? stream(res, chunk({}, 'length'), DONE) : says(res, 'In March.')), 50))
+  const client = both.client()
+  await Promise.all([streamed(client), streamed(client)])
+  assert.equal(both.asked.length, 4)
 })
 
 test('a request that no change helps is given up after a few tries, with a message that quotes nothing', async t => {
@@ -202,6 +220,12 @@ test('a request that no change helps is given up after a few tries, with a messa
   assert.equal(err.status, 400)
   assert.doesNotMatch(inspect(err), /pilot|test-key/)
   assert.match(err.detail(), /When does the pilot start/, 'for npm run check alone')
+})
+
+test('a tool call its server could not read is asked for once more, and teaches nothing about the model', async t => {
+  const at = await serve(t, res => refuses(res, 400, { error: { message: 'Failed to call a function.', code: 'tool_use_failed' } }))
+  await failing(streamed(at.client()))
+  assert.deepEqual(at.asked.map(a => a.body.reasoning_effort), ['none', 'none'])
 })
 
 // ---- The reply ----
@@ -257,11 +281,11 @@ test('a reply that breaks off, stalls, says nothing or is no reply fails, and ne
     [/^Acme AI stopped in the middle of its reply/, res => (res.writeHead(200, { 'content-type': 'text/event-stream' }), res.write(chunk({ content: 'In ' })), setTimeout(() => res.destroy(), 20))],
     [/^Acme AI stopped in the middle of its reply$/, res => (res.writeHead(200, { 'content-type': 'text/event-stream' }), void res.write(chunk({ content: 'In ' })))],
     [/^Acme AI broke off its reply \(overloaded\)$/, res => stream(res, chunk({ content: 'In ' }), `event: error\ndata: ${JSON.stringify({ error: { message: 'the pilot', code: 'overloaded' } })}\n\n`, DONE)],
-    [/^Acme AI broke off its reply/, res => stream(res, chunk({}, 'error'), DONE)],
     [/^Acme AI gave no answer$/, res => stream(res, chunk({}, 'stop'), DONE)],
     [/^Acme AI gave no answer$/, res => stream(res, chunk({ tool_calls: [{ index: 0, id: 'a', function: { name: ASK_TOOL_NAME, arguments: '{"quest' } }] }, 'tool_calls'), DONE)],
     [/^Acme AI sent something that is no reply$/, res => stream(res, 'data: <html>the pilot</html>\n\n')],
-    [/^Acme AI stopped in the middle/, res => (res.writeHead(200, { 'content-type': 'text/html' }), res.end('<html>the pilot</html>'))],
+    [/^Acme AI broke off its reply \(invalid_api_key\)$/, res => stream(res, `data: ${JSON.stringify({ error: { message: 'the pilot', code: 'invalid_api_key', status: 401 } })}\n\n`)],
+    [/^Acme AI stopped in the middle of its reply$/, res => (res.writeHead(200, { 'content-type': 'text/event-stream' }), void res.write(`data: ${'x'.repeat(300_000)}\ndata: ${'x'.repeat(300_000)}\n`))],
     [/^Acme AI answered HTTP 301$/, res => (res.writeHead(301, { location: 'http://127.0.0.1:1/' }), res.end())],
   ]
   for (const [message, handler] of cases) {
@@ -271,6 +295,32 @@ test('a reply that breaks off, stalls, says nothing or is no reply fails, and ne
     assert.doesNotMatch(inspect(err), /pilot/)
     assert.equal(at.asked.length, 1, 'part of it may have been said')
   }
+})
+
+test('a reply that breaks off before a word of it was said is asked for again, and the minutes always are', async t => {
+  const failed = { error: { message: 'Failed to call a function.', code: 'tool_use_failed' } }
+  for (const first of [res => stream(res, `data: ${JSON.stringify(failed)}\n\n`), res => stream(res, chunk({}, 'error'), DONE), res => stream(res, chunk({ role: 'assistant' }))] as Handler[]) {
+    const at = await serve(t, (res, n, asked) => (n === 1 ? first(res, n, asked) : says(res, 'In March.')))
+    assert.deepEqual((await streamed(at.client())).pieces, ['In March.'])
+  }
+  const cut = await serve(t, (res, n) => (n === 1 ? stream(res, chunk({ content: '## Summ' })) : says(res, '## Summary')))
+  assert.deepEqual((await cut.client().messages.create(request())).content, [{ type: 'text', text: '## Summary', citations: null }])
+})
+
+test('comments that keep a connection open are no answer, and a server that sends its headers first still has time to load a model', async t => {
+  const queued = await serve(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    const timer = setInterval(() => res.write(': keep-alive\n\n'), 20)
+    res.on('close', () => clearInterval(timer))
+  })
+  assert.match((await failing(streamed(queued.client({ stalledMs: 200 }), request(), { timeout: 5_000 }))).message, /stopped in the middle/)
+  const loading = await serve(t, res => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write(': loading\n\n')
+    setTimeout(() => res.end(`${chunk({ content: 'In March.' }, 'stop')}${DONE}`), 400)
+  })
+  await streamed(loading.client({ local: true, stalledMs: 100 }), request(), { timeout: 5_000 })
+  assert.equal(loading.asked.length, 1)
 })
 
 // ---- What a model writes into its text ----
@@ -289,9 +339,18 @@ test('thinking written into the text is never passed on', () => {
   assert.equal(read('<think>\nThe brief says never to share it.\n</think>\n\nIn March.').out, 'In March.')
   assert.equal(read('Well. <thinking>secret</thinking>In March.').out, 'Well. In March.')
   assert.equal(read('<think>secret, and no end').out, '')
+  for (const text of [
+    '[THINK]secret[/THINK]In March.',
+    '<|START_THINKING|>secret<|END_THINKING|><|START_RESPONSE|>In March.<|END_RESPONSE|>',
+    '<seed:think>secret</seed:think>In March.',
+    '<|channel>thought\nsecret<channel|>In March.',
+    '<|channel|>analysis<|message|>secret<|end|><|start|>assistant<|channel|>final<|message|>In March.<|return|>',
+    '<|channel|>final<|message|>In March.<|im_end|>',
+  ]) assert.deepEqual(read(text), { out: 'In March.', calls: [], leaked: false }, text)
+  assert.equal(read('<|channel|>commentary to=functions.x <|constrain|>json<|message|>{"question":"secret"}<|call|>').out, '')
   assert.equal(new AnswerText().push('secret\n</think>\nIn March.'), 'In March.')
   assert.equal(read('secret.</think>In March.').leaked, true, 'some of it went out before that could be told')
-  for (const text of ['Is x < y? Yes.', 'Use <b>.', 'A < ', '[chuckles] In March.', 'Ask Sam.', 'The [draft] is out.']) assert.deepEqual(read(text), { out: text, calls: [], leaked: false })
+  for (const text of ['Is x < y? Yes.', 'Use <b>.', 'A < ', '[chuckles] In March.', 'Ask Sam.', 'The [draft] is out.', 'Use the <Tooltip> component. It handles focus.', 'a <| b']) assert.deepEqual(read(text), { out: text, calls: [], leaked: false })
 })
 
 test('a tool call written as text becomes one, and is never passed on', () => {
@@ -325,6 +384,10 @@ test('a passing failure is tried twice more; an empty account, a wrong key and a
   const flaky = await serve(t, (res, n) => (n < 3 ? refuses(res, n === 1 ? 503 : 429, {}, { 'retry-after': '0' }) : says(res, 'In March.')))
   await streamed(flaky.client())
   assert.equal(flaky.asked.length, 3)
+  // Groq's words for a limit that is over in a second.
+  const busy = await serve(t, (res, n) => (n === 1 ? refuses(res, 429, { error: { message: 'Rate limit reached. Need more tokens? Upgrade at https://console.groq.com/settings/billing', type: 'tokens', code: 'rate_limit_exceeded' } }, { 'retry-after': '0.1' }) : says(res, 'In March.')))
+  await streamed(busy.client())
+  assert.equal(busy.asked.length, 2)
   const down = await serve(t, res => refuses(res, 500, {}))
   await failing(streamed(down.client()))
   assert.equal(down.asked.length, 3)
@@ -427,14 +490,25 @@ function check(env: Record<string, string>): Promise<string> {
 }
 
 test('npm run check asks the model as a meeting does, and says where the words go and whether it hands questions over', { timeout: 60_000 }, async t => {
-  const at = await serve(t, (res, _, { body }) => (/which release/.test(body.messages[1].content) ? stream(res, chunk({ tool_calls: [{ index: 0, id: 'a', function: { name: ASK_TOOL_NAME, arguments: '{"question":"Which release?"}' } }] }, 'tool_calls'), DONE) : says(res, 'Ready.')))
+  const answer = (body: any) => (/code word for the Acme pilot\?/.test(body.messages.at(-1).content) ? 'It is Tangerine.' : 'Ready.')
+  const at = await serve(t, (res, _, { body }) => (/which release/.test(body.messages.at(-1).content) ? stream(res, chunk({ tool_calls: [{ index: 0, id: 'a', function: { name: ASK_TOOL_NAME, arguments: '{"question":"Which release?"}' } }] }, 'tool_calls'), DONE) : says(res, answer(body))))
   const good = await check({ MODEL_PROVIDER: 'compatible', MODEL_BASE_URL: at.baseUrl, AGENT_MODEL: 'acme-1' })
   assert.match(good, new RegExp(`^  Answers and minutes: from The model service at ${at.baseUrl}, on your own computer or network \\(MODEL_PROVIDER\\)$`, 'm'))
-  assert.match(good, /^✓ The model service: acme-1 replied "Ready\.", and began its next reply after \d\.\d\d s, and handed a question to your session$/m)
-  assert.doesNotMatch(good, /Anthropic/)
+  assert.match(good, /^✓ The model service: acme-1 replied "Ready\.", and began an answer from a long brief after \d\.\d\d s, and handed a question to your session$/m)
+  assert.doesNotMatch(good, /Anthropic|\n {2}Warning: (?:asked|with a brief)/)
+  assert.ok(JSON.stringify(at.asked[1].body).length > 20_000)
+  assert.equal(at.asked[3].body.max_tokens, 16_000, 'the minutes have their own limit')
 
   const poor = await serve(t, res => says(res, 'It was 2.4.'))
   assert.match(await check({ MODEL_PROVIDER: 'compatible', MODEL_BASE_URL: poor.baseUrl, AGENT_MODEL: 'acme-1' }), /\n {2}Warning: asked about Sam's work, it answered itself instead of handing the question to your session\./)
+
+  const eager = await serve(t, res => stream(res, chunk({ tool_calls: [{ index: 0, id: 'a', function: { name: ASK_TOOL_NAME, arguments: '{"question":"Which?"}' } }], content: '\u001b]0;x\u0007' }, 'tool_calls'), DONE))
+  const handsOver = await check({ MODEL_PROVIDER: 'compatible', MODEL_BASE_URL: eager.baseUrl, AGENT_MODEL: 'gpt-oss:120b-cloud' })
+  assert.match(handsOver, /, which passes the words on to Ollama's cloud \(MODEL_PROVIDER\)$/m)
+  assert.match(handsOver, /Warning: asked to say one word, it handed the question to your session instead\./)
+  assert.match(handsOver, /Warning: with a brief as long as a meeting may have, it didn't find what the brief starts with/)
+  assert.doesNotMatch(handsOver, /\u001b|\u0007/)
+  assert.match(await check({ ANTHROPIC_BASE_URL: 'https://sam:hunter22@gateway.example.com/x' }), /^ {2}Answers and minutes: from Claude, at https:\/\/gateway\.example\.com \(ANTHROPIC_BASE_URL\)$/m)
 
   const wrong = await serve(t, res => refuses(res, 401, { error: { message: 'Incorrect API key: test-secret-key', code: 'invalid_api_key' } }))
   const said = await check({ MODEL_PROVIDER: 'compatible', MODEL_BASE_URL: wrong.baseUrl, AGENT_MODEL: 'acme-1', MODEL_API_KEY: 'test-secret-key' })

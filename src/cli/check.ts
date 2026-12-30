@@ -18,6 +18,7 @@ import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
 import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, NOT_YET_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
+import { MINUTES_MAX_TOKENS } from '../minutes.ts'
 import { modelClient } from '../models/client.ts'
 import { ModelError } from '../models/compatible.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
@@ -41,6 +42,9 @@ function keyShape(name: string): string {
   return ''
 }
 
+/** What a model wrote, as this terminal can show it. */
+const shown = (text: string) => printableLine(redact(text, SECRETS))
+
 async function checkAnthropic(): Promise<string> {
   const msg = await new Anthropic().messages.create({
     model: config.model,
@@ -50,7 +54,7 @@ async function checkAnthropic(): Promise<string> {
     messages: [{ role: 'user', content: 'Say "ready" and nothing else.' }],
   })
   const text = msg.content.find(b => b.type === 'text')
-  return `${config.model} replied "${text?.type === 'text' ? text.text.trim() : '(no text)'}"`
+  return `${config.model} replied "${text?.type === 'text' ? shown(text.text.trim()) : '(no text)'}"`
 }
 
 /** The slowest first sentence (ms) that doesn't leave a meeting waiting. */
@@ -62,12 +66,12 @@ const PROMPT_ENOUGH_MS = 3_000
  */
 async function checkOtherModel(): Promise<string> {
   const brain = new Brain()
-  const ask = async (latest: string) => {
+  const ask = async (latest: string, brief = '', transcript = '') => {
     const from = performance.now()
     const said: string[] = []
     let first = 0
     let handed = false
-    for await (const event of brain.respond({ transcript: '', latest, brief: '', signal: AbortSignal.timeout(120_000) })) {
+    for await (const event of brain.respond({ transcript, latest, brief, signal: AbortSignal.timeout(120_000) })) {
       if (event.kind === 'refused') throw new Error(`${config.model} declined to answer`)
       if (event.kind === 'say') said.push(event.text)
       if (event.kind === 'say') first ||= performance.now() - from
@@ -76,17 +80,24 @@ async function checkOtherModel(): Promise<string> {
     return { said: said.join(' '), first, handed }
   }
   const ready = await ask(`${identity.name}, say "ready" and nothing else.`)
-  // The first request may have been made more than once, to learn what this service takes: time the next one.
-  const again = await ask(`${identity.name}, say "ready" once more.`)
+  // As long as a meeting's: a model with too little room loses the start of it, without a word. And the first request may
+  // have been made more than once, to learn what this service takes, so this is the one to time.
+  const talk = (lines: number) => Array.from({ length: lines }, (_, i) => `Week ${i + 1}: Priya went through the open points with Omar, and nothing changed.`).join('\n')
+  const long = await ask(`${identity.name}, what is the code word for the Acme pilot?`, `The code word for the Acme pilot is Tangerine.\n${talk(130)}`, talk(150))
   const work = await ask(`${identity.name}, which release did ${identity.owner} ship last week, and what was in it?`)
-  if (config.minutesModel !== config.model) {
-    await modelClient().messages.create({ model: config.minutesModel, max_tokens: 64, output_config: { effort: 'medium' }, messages: [{ role: 'user', content: 'Say "ready" and nothing else.' }] })
-  }
+  // With the limit the minutes have, which some models and accounts don't take.
+  await modelClient().messages.create(
+    { model: config.minutesModel, max_tokens: MINUTES_MAX_TOKENS, output_config: { effort: 'medium' }, messages: [{ role: 'user', content: 'Say "ready" and nothing else.' }] },
+    { signal: AbortSignal.timeout(120_000) },
+  )
   const warnings = [
-    again.first > PROMPT_ENOUGH_MS ? `its first sentence took ${(again.first / 1000).toFixed(1)} s: in a meeting, over ${PROMPT_ENOUGH_MS / 1000} s feels slow. Try a faster model.` : '',
+    ready.handed || !ready.said ? `asked to say one word, it handed the question to your session instead. It may do so with every question: try another model (${WORDS.doc('models')}).` : '',
+    ready.said.length > 60 ? 'asked to say one word, it said more. If that is its thinking, turn on the reasoning parser of the server it runs on, or it will think aloud in a meeting.' : '',
+    /tangerine/i.test(long.said) ? '' : `with a brief as long as a meeting may have, it didn't find what the brief starts with. Give it a larger context, or try another model (${WORDS.doc('models')}).`,
+    long.first > PROMPT_ENOUGH_MS ? `its first sentence took ${(long.first / 1000).toFixed(1)} s: in a meeting, over ${PROMPT_ENOUGH_MS / 1000} s feels slow. Try a faster model.` : '',
     work.handed ? '' : `asked about ${identity.owner}'s work, it answered itself instead of handing the question to your session. It may guess in a meeting: try another model (${WORDS.doc('models')}).`,
   ].filter(Boolean)
-  return `${config.model} replied "${ready.said || '(no text)'}"${again.first ? `, and began its next reply after ${(again.first / 1000).toFixed(2)} s` : ''}${work.handed ? ', and handed a question to your session' : ''}${warnings.map(w => `\n  Warning: ${w}`).join('')}`
+  return `${config.model} replied "${shown(ready.said).slice(0, 200) || '(no text)'}"${long.first ? `, and began an answer from a long brief after ${(long.first / 1000).toFixed(2)} s` : ''}${work.handed ? ', and handed a question to your session' : ''}${warnings.map(w => `\n  Warning: ${w}`).join('')}`
 }
 
 function checkDeepgram(): Promise<string> {
@@ -306,8 +317,13 @@ if (models.problem) {
   failed++
   console.log(`✗ Model: ${models.problem}`)
 } else {
-  const where = models.provider === 'anthropic' ? 'Claude, at Anthropic' : `${models.label} at ${models.baseUrl}${models.local ? ', on your own computer or network' : ''}`
-  console.log(`  Answers and minutes: from ${where} (MODEL_PROVIDER)`)
+  // A gateway, which the SDK reads by itself. Its origin alone: the rest can hold a key.
+  const gateway = process.env.ANTHROPIC_BASE_URL?.trim() ?? ''
+  const claude = URL.canParse(gateway) ? `Claude, at ${new URL(gateway).origin} (ANTHROPIC_BASE_URL)` : 'Claude, at Anthropic (MODEL_PROVIDER)'
+  // Ollama serves its cloud's models from the same local address.
+  const cloud = [models.model, models.minutesModel].some(model => /[:-]cloud$/i.test(model))
+  const where = models.provider === 'anthropic' ? claude : `${models.label} at ${models.baseUrl}${!models.local ? '' : cloud ? ", which passes the words on to Ollama's cloud" : ', on your own computer or network'} (MODEL_PROVIDER)`
+  console.log(`  Answers and minutes: from ${where}`)
 }
 
 for (const [name, keys, run] of models.problem ? checks.slice(1) : checks) {
