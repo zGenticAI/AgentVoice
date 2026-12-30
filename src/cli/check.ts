@@ -7,6 +7,7 @@ import path from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import WebSocket from 'ws'
 import { Brain, spokenThinking, systemPrompt } from '../brain/brain.ts'
+import { MAX_BRIEF_CHARS } from '../brief.ts'
 import { WORDS } from '../commands.ts'
 import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, VOICE_MODELS, config, keyBroken, publicUrlProblem, recallRegionProblem } from '../config.ts'
 import { HOME_SETTING } from '../env.ts'
@@ -66,7 +67,19 @@ const PROMPT_ENOUGH_MS = 3_000
  */
 async function checkOtherModel(): Promise<string> {
   const brain = new Brain()
+  /** Asked in a row, a small account may be told to wait a minute, which no meeting does: that is no wrong setting. */
   const ask = async (latest: string, brief = '', transcript = '') => {
+    try {
+      return await once(latest, brief, transcript)
+    } catch (err) {
+      const wait = err instanceof ModelError && err.status === 429 ? err.retryAfterMs : undefined
+      if (wait === undefined || wait > 70_000) throw err
+      console.log(`  ${config.models.label} asks to wait ${Math.ceil(wait / 1000)} s before the next question: a low limit a minute may leave questions in a meeting unanswered.`)
+      await new Promise(resolve => setTimeout(resolve, wait + 500))
+      return once(latest, brief, transcript)
+    }
+  }
+  const once = async (latest: string, brief: string, transcript: string) => {
     const from = performance.now()
     const said: string[] = []
     let first = 0
@@ -82,8 +95,8 @@ async function checkOtherModel(): Promise<string> {
   const ready = await ask(`${identity.name}, say "ready" and nothing else.`)
   // As long as a meeting's: a model with too little room loses the start of it, without a word. And the first request may
   // have been made more than once, to learn what this service takes, so this is the one to time.
-  const talk = (lines: number) => Array.from({ length: lines }, (_, i) => `Week ${i + 1}: Priya went through the open points with Omar, and nothing changed.`).join('\n')
-  const long = await ask(`${identity.name}, what is the code word for the Acme pilot?`, `The code word for the Acme pilot is Tangerine.\n${talk(130)}`, talk(150))
+  const talk = (chars: number) => Array.from({ length: Math.ceil(chars / 70) }, (_, i) => `Week ${i + 1}: Priya went through the open points with Omar, and nothing changed.`).join('\n').slice(0, chars)
+  const long = await ask(`${identity.name}, what is the code word for the Acme pilot?`, `The code word for the Acme pilot is Tangerine.\n${talk(MAX_BRIEF_CHARS - 100)}`, talk(12_000))
   const work = await ask(`${identity.name}, which release did ${identity.owner} ship last week, and what was in it?`)
   // With the limit the minutes have, which some models and accounts don't take.
   await modelClient().messages.create(

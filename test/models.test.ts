@@ -125,6 +125,8 @@ test('settings that could send a meeting where the owner did not mean it to go a
   assert.match(problem({ AGENT_MODEL: 'qwen3:8b' }), /^AGENT_MODEL is not a Claude model, and MODEL_PROVIDER is not set, so meetings would go to Anthropic/)
   assert.match(problem({ MINUTES_MODEL: 'qwen3:8b' }), /^MINUTES_MODEL is not a Claude model/)
   assert.match(problem({ MODEL_PROVIDER: 'mistral', AGENT_MODEL: 'm', MODEL_BASE_URL: 'https://api.groq.com/openai/v1' }), /^MODEL_BASE_URL is Groq's address, but MODEL_PROVIDER is mistral/)
+  assert.match(problem({ MODEL_PROVIDER: 'ollama', AGENT_MODEL: 'm', MODEL_BASE_URL: 'https://example.openai.azure.com/openai/v1' }), /^MODEL_BASE_URL is Azure OpenAI's address/)
+  assert.equal(problem({ MODEL_PROVIDER: 'azure', AGENT_MODEL: 'm', MODEL_BASE_URL: 'https://example.openai.azure.com/openai/v1' }), '')
   assert.equal(problem({ MODEL_PROVIDER: 'compatible', AGENT_MODEL: 'm', MODEL_BASE_URL: 'https://api.groq.com/openai/v1' }), '')
   assert.equal(problem({ MODEL_PROVIDER: 'ollama', AGENT_MODEL: 'm', MODEL_BASE_URL: 'http://localhost:1234/v1' }), '')
   for (const url of ['https://sam:hunter22@models.example.com/v1', 'https://models.example.com/v1?key=hunter22', 'https://models.example.com/v1#hunter22']) {
@@ -366,6 +368,8 @@ test('a tool call written as text becomes one, and is never passed on', () => {
     JSON.stringify({ name: ASK_TOOL_NAME, parameters: input }),
     `<tool_call><function=${ASK_TOOL_NAME}><parameter=question>\nWhich release?\n</parameter></function></tool_call>`,
     `${ASK_TOOL_NAME}${JSON.stringify(input)}`,
+    `<｜DSML｜function_calls>\n<｜DSML｜invoke name="${ASK_TOOL_NAME}">\n<｜DSML｜parameter name="question" string="true">Which release?</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>`,
+    `<minimax:tool_call><invoke name="${ASK_TOOL_NAME}"><parameter name="question">Which release?</parameter></invoke></minimax:tool_call>`,
   ]) assert.deepEqual(read(text), { out: '', calls: [{ name: ASK_TOOL_NAME, input }], leaked: false }, text)
   assert.deepEqual(read(`Let me check. <tool_call>${json}</tool_call>`), { out: 'Let me check. ', calls: [{ name: ASK_TOOL_NAME, input }], leaked: false })
   assert.deepEqual(read('{"name":"delete_everything","arguments":{}}'), { out: '', calls: [], leaked: false })
@@ -491,13 +495,14 @@ function check(env: Record<string, string>): Promise<string> {
 
 test('npm run check asks the model as a meeting does, and says where the words go and whether it hands questions over', { timeout: 60_000 }, async t => {
   const answer = (body: any) => (/code word for the Acme pilot\?/.test(body.messages.at(-1).content) ? 'It is Tangerine.' : 'Ready.')
-  const at = await serve(t, (res, _, { body }) => (/which release/.test(body.messages.at(-1).content) ? stream(res, chunk({ tool_calls: [{ index: 0, id: 'a', function: { name: ASK_TOOL_NAME, arguments: '{"question":"Which release?"}' } }] }, 'tool_calls'), DONE) : says(res, answer(body))))
+  const at = await serve(t, (res, n, { body }) => (n === 2 ? refuses(res, 429, { error: { code: 'rate_limit_exceeded' } }, { 'retry-after': '4' }) : /which release/.test(body.messages.at(-1).content) ? stream(res, chunk({ tool_calls: [{ index: 0, id: 'a', function: { name: ASK_TOOL_NAME, arguments: '{"question":"Which release?"}' } }] }, 'tool_calls'), DONE) : says(res, answer(body))))
   const good = await check({ MODEL_PROVIDER: 'compatible', MODEL_BASE_URL: at.baseUrl, AGENT_MODEL: 'acme-1' })
   assert.match(good, new RegExp(`^  Answers and minutes: from The model service at ${at.baseUrl}, on your own computer or network \\(MODEL_PROVIDER\\)$`, 'm'))
   assert.match(good, /^✓ The model service: acme-1 replied "Ready\.", and began an answer from a long brief after \d\.\d\d s, and handed a question to your session$/m)
   assert.doesNotMatch(good, /Anthropic|\n {2}Warning: (?:asked|with a brief)/)
-  assert.ok(JSON.stringify(at.asked[1].body).length > 20_000)
-  assert.equal(at.asked[3].body.max_tokens, 16_000, 'the minutes have their own limit')
+  assert.match(good, /^ {2}The model service asks to wait 4 s before the next question/m)
+  assert.ok(JSON.stringify(at.asked[2].body).length > 32_000)
+  assert.equal(at.asked[4].body.max_tokens, 16_000, 'the minutes have their own limit')
 
   const poor = await serve(t, res => says(res, 'It was 2.4.'))
   assert.match(await check({ MODEL_PROVIDER: 'compatible', MODEL_BASE_URL: poor.baseUrl, AGENT_MODEL: 'acme-1' }), /\n {2}Warning: asked about Sam's work, it answered itself instead of handing the question to your session\./)

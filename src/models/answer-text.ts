@@ -14,11 +14,11 @@ export interface ToolCall {
 const THINKING = '(?:seed:)?(?:think|thinking|thought|reasoning)'
 const OPENS = new RegExp(`<${THINKING}>|\\[THINK\\]|<\\|START_THINKING\\|>|<\\|channel>|<\\|channel\\|>(?:analysis|commentary)`, 'i')
 const CLOSES = new RegExp(`</${THINKING}>|\\[/THINK\\]|<\\|END_THINKING\\|>|<channel\\|>|<\\|channel\\|>final[^<]{0,20}<\\|message\\|>`, 'i')
-const CALL = /<tool_calls?>|<function[=_]|<\|tool|<tool_|<｜tool|\[TOOL_(?:REQUEST|CALLS)\]|<\|python_tag\|>/i
+const CALL = /<(?:[a-z]+:)?tool_calls?>|<｜DSML|<function[=_]|<\|tool|<tool_|<｜tool|\[TOOL_(?:REQUEST|CALLS)\]|<\|python_tag\|>/i
 // Any other mark of a model's own, such as <|im_end|>: never a word of the answer.
 const MARK = /<\|(?!channel)[a-z_]{1,30}\|>/i
 // The start of any of those, at the end of what has come so far: wait for the rest of it.
-const MAY_OPEN = /(?:<\|channel\|>[a-z]{0,12}(?:<\|?[a-z]{0,8}\|?)?|<[|｜/]?[a-z_:]{0,30}\|?|\[\/?[A-Z_]{0,14})$/i
+const MAY_OPEN = /(?:<\|channel\|>[a-z]{0,12}(?:<\|?[a-z]{0,8}\|?)?|<[|｜/]?[a-z_:]{0,30}[|｜]?|\[\/?[A-Z_]{0,14})$/i
 /** Longer than any mark that ends the thinking. */
 const LONGEST_END = 60
 
@@ -116,6 +116,11 @@ export function writtenCalls(held: string, tools: readonly string[]): ToolCall[]
   // <function=name><parameter=key>value</parameter></function>
   for (const [, name, body] of held.matchAll(/<function=([\w-]{1,64})>([\s\S]*?)(?:<\/function>|$)/g)) {
     const input = Object.fromEntries([...body.matchAll(/<parameter=([\w-]{1,64})>([\s\S]*?)<\/parameter>/g)].map(([, key, value]) => [key, value.trim()]))
+    if (tools.includes(name)) calls.push({ name, input })
+  }
+  // <invoke name="name"><parameter name="key">value</parameter></invoke>, with "｜DSML｜" before each word in DeepSeek's.
+  for (const [, name, body] of held.replaceAll('｜DSML｜', '').matchAll(/<invoke name="([\w-]{1,64})">([\s\S]*?)(?:<\/invoke>|$)/g)) {
+    const input = Object.fromEntries([...body.matchAll(/<parameter name="([\w-]{1,64})"[^>]{0,40}>([\s\S]*?)<\/parameter>/g)].map(([, key, value]) => [key, value.trim()]))
     if (tools.includes(name)) calls.push({ name, input })
   }
   if (calls.length) return calls

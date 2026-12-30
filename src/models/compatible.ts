@@ -30,11 +30,14 @@ const MAX_REPLY = 400_000
 export class ModelError extends Error {
   /** The HTTP status, if there was one. */
   readonly status?: number
+  /** How long the provider asked to be left alone (ms), if it did. */
+  readonly retryAfterMs?: number
   // Private, so that printing the error doesn't print it.
   readonly #detail: string
-  constructor(message: string, opts: { status?: number; detail?: string } = {}) {
+  constructor(message: string, opts: { status?: number; detail?: string; retryAfterMs?: number | null } = {}) {
     super(message)
     if (opts.status !== undefined) this.status = opts.status
+    if (typeof opts.retryAfterMs === 'number') this.retryAfterMs = opts.retryAfterMs
     this.#detail = opts.detail ?? ''
   }
   /** The provider's own words, which can quote the request: for a request that holds nothing of a meeting. */
@@ -144,7 +147,7 @@ export class CompatibleClient implements ModelClient {
         const refusal = await refusalOf(response, attempt)
         // Azure's content filter refuses the request itself: the model declined, as others say in a reply.
         if (refusal.code === 'content_filter') return { content: [], stop_reason: 'refusal' }
-        failure = new ModelError(`${this.opts.label} answered HTTP ${refusal.status}${refusal.code ? ` (${refusal.code})` : ''}`, { status: refusal.status, detail: refusal.text })
+        failure = new ModelError(`${this.opts.label} answered HTTP ${refusal.status}${refusal.code ? ` (${refusal.code})` : ''}`, { status: refusal.status, detail: refusal.text, retryAfterMs: refusal.retryAfterMs })
         retryAfterMs = refusal.retryAfterMs
         // Some count the limit towards what an account may use a minute (413), or can still pay for (402).
         if ((refusal.status === 413 || (refusal.status === 402 && LIMIT.test(refusal.text))) && limit > ROOMY) {

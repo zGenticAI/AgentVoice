@@ -11,6 +11,7 @@ import { type Names, PARTICIPANT_LABEL, SLIDES_LABEL, identity } from './identit
 import { IN_CHAT } from './chat.ts'
 import { type LanguagePack, PACK } from './languages.ts'
 import { type Reply, modelClient } from './models/client.ts'
+import { ModelError } from './models/compatible.ts'
 import { CUT_OFF } from './pipeline/playback.ts'
 import { MINUTES_DIR } from './transcript.ts'
 import { cutText, stripBlockTags } from './untrusted.ts'
@@ -180,21 +181,21 @@ export async function writeMinutes(
   try {
     message = await writer.messages.create(minutesRequest(input, model), { signal })
   } catch (err) {
-    if (signal.aborted) throw new Error(`${Called} took longer than ${Math.ceil(timeoutMs / 1000)} s`)
+    if (signal.aborted) throw new ModelError(`${Called} took longer than ${Math.ceil(timeoutMs / 1000)} s`)
     throw err
   }
   if (message.stop_reason === 'refusal') {
     const category = message.stop_details?.category
-    throw new Error(`${Called} declined to write the minutes${category ? ` (${category})` : ''}`)
+    throw new ModelError(`${Called} declined to write the minutes${category ? ` (${category})` : ''}`)
   }
   let body = message.content
     .flatMap(block => (block.type === 'text' ? [block.text] : []))
     .join('')
     .trim()
   if (!body && message.stop_reason === 'max_tokens') {
-    throw new Error(`${Called} used the whole length limit (${MINUTES_MAX_TOKENS} tokens) thinking, before writing any minutes`)
+    throw new ModelError(`${Called} used the whole length limit (${MINUTES_MAX_TOKENS} tokens) thinking, before writing any minutes`)
   }
-  if (!body) throw new Error(`${Called} returned no minutes`)
+  if (!body) throw new ModelError(`${Called} returned no minutes`)
   if (message.stop_reason === 'max_tokens') {
     console.warn('[minutes] the minutes reached the length limit and stop short')
     body += '\n\n_(The minutes stop here: they reached the length limit.)_'

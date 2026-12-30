@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { isThisComputer } from '../addresses.ts'
 import { config, keyBroken, required } from '../config.ts'
 import { keepingOpen } from '../live-fetch.ts'
-import { CompatibleClient } from './compatible.ts'
+import { CompatibleClient, ModelError } from './compatible.ts'
 
 export type Request = Pick<Anthropic.MessageCreateParamsNonStreaming, 'model' | 'max_tokens' | 'system' | 'messages' | 'tools' | 'tool_choice' | 'thinking' | 'output_config'>
 
@@ -49,5 +49,11 @@ export function modelClient(opts: { fetch?: typeof fetch } = {}): ModelClient {
 /** MODEL_API_KEY, or '' where none is needed and none is set. Read when first used, as every key is. */
 function modelKey(needed: boolean): string {
   const set = process.env.MODEL_API_KEY?.trim() ?? ''
-  return needed || keyBroken(set) ? required('MODEL_API_KEY') : set
+  if (!needed && !keyBroken(set)) return set
+  try {
+    return required('MODEL_API_KEY')
+  } catch (err) {
+    // It says what is wrong with the key, never the key: the log may have it.
+    throw new ModelError((err as Error).message)
+  }
 }

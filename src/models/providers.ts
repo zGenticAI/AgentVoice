@@ -86,7 +86,7 @@ function isLocal(url: string): boolean {
 
 /** A named provider with another one's address, left over from before: its key and the meeting would go there. */
 function anothersAddress(url: string, provider: ProviderName): string {
-  const other = (Object.keys(PROVIDERS) as ProviderName[]).find(name => name !== provider && PROVIDERS[name].baseUrl && hostOf(PROVIDERS[name].baseUrl) === hostOf(url))
+  const other = (Object.keys(PROVIDERS) as ProviderName[]).find(name => name !== provider && (name === 'azure' ? /\.azure\.com$/i.test(hostOf(url)) : PROVIDERS[name].baseUrl && hostOf(PROVIDERS[name].baseUrl) === hostOf(url)))
   if (provider === 'compatible' || !other || isLocal(url)) return ''
   return `MODEL_BASE_URL is ${PROVIDERS[other].label}'s address, but MODEL_PROVIDER is ${provider}. Remove MODEL_BASE_URL from ${WORDS.envFile}, or set MODEL_PROVIDER=${other}.`
 }
