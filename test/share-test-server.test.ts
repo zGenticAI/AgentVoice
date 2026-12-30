@@ -14,12 +14,12 @@ import { ROOT } from '../src/config.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import type { SessionOptions } from '../src/pipeline/session.ts'
 import type { BotPlan } from '../src/recall.ts'
-import { type ServiceConfig, type ServiceSession, createServers } from '../src/server.ts'
+import { type ServiceConfig, type ServiceSession, createServers, pageToken } from '../src/server.ts'
 import { loadShareTestPage, shareTestPageProblem } from '../src/sharetest/page.ts'
 import { type ShareTestStatus, type TestLineOutcome, testLine } from '../src/sharetest/protocol.ts'
 import { originOf } from '../src/sharetest/share-test.ts'
 
-const PAGE_TOKEN = 'p'.repeat(48)
+const PAGE_SECRET = 'p'.repeat(48)
 const ZOOM = 'https://us06web.zoom.us/j/123456789?pwd=abc'
 const PUBLIC = 'https://assistant.example.com'
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -127,7 +127,7 @@ async function start(t: TestContext, overrides: Partial<ServiceConfig> = {}, fak
       host: '127.0.0.1',
       controlSocket: control,
       publicUrl: PUBLIC,
-      agentPageToken: PAGE_TOKEN,
+      pageSecret: PAGE_SECRET,
       localToken,
       dataDir,
       maxMeetings: 5,
@@ -223,7 +223,7 @@ const HELLO = { type: 'hello', viewport: { width: 1280, height: 720 }, dpr: 1, v
 
 /** The camera page of the nth meeting on /audio, as the bot page opens it. */
 function cameraPage(s: Started, n: number, more: Record<string, string> = {}) {
-  const params = new URLSearchParams({ key: s.keyOf(n), token: PAGE_TOKEN, n: '0', ...more })
+  const params = new URLSearchParams({ key: s.keyOf(n), token: pageToken(PAGE_SECRET, s.keyOf(n)), n: '0', ...more })
   return upgrade(`ws://127.0.0.1:${s.publicPort}/audio?${params}`)
 }
 
@@ -689,7 +689,7 @@ test('a meeting joined without the share test is unchanged: the same bot, routes
   t.mock.method(console, 'log', (...args: unknown[]) => void logged.push(args.map(String).join(' ')))
   const s = await start(t)
   assert.equal((await join(s, { meetingUrl: ZOOM })).status, 200)
-  assert.deepEqual(s.plans[0], { meetingUrl: ZOOM, pageUrl: `${PUBLIC}/agent?key=${s.keyOf(0)}&token=${PAGE_TOKEN}` })
+  assert.deepEqual(s.plans[0], { meetingUrl: ZOOM, pageUrl: `${PUBLIC}/agent?key=${s.keyOf(0)}&token=${pageToken(PAGE_SECRET, s.keyOf(0))}` })
   const camera = await cameraPage(s, 0)
   assert.equal(camera.outcome, 'open')
   await until(() => s.started.length > 0)

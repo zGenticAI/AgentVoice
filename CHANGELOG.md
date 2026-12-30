@@ -2,6 +2,21 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
+## Unreleased
+
+### New
+
+- No tunnel and no domain? Leave `PUBLIC_URL` empty and run `npm run tunnel` (`agentvoice tunnel` from npm) once: from then on the service opens a free Cloudflare quick tunnel by itself each time it starts, with no account. It says what passes through it and asks first, and downloads Cloudflare's `cloudflared`, checked against its checksum, if this computer doesn't have it. Alex joins only once the address answers from outside. The address changes at each start, Cloudflare promises no uptime for it, and if it ends during a meeting, Alex drops out: for meetings that matter, a permanent tunnel is still the way. It has been tried with stand-ins, not in a real meeting yet ([The automatic tunnel](docs/setup.md#the-automatic-tunnel)).
+- A guide to the two ways to host it, on your own PC or on a server, with the setup and the settings for each: a tunnel on the PC; a domain name, Caddy or nginx and a systemd service on the server; and how to move from one to the other. The server steps were tried on Ubuntu 24.04 with a test certificate, not with a public domain yet ([Where to run it](docs/deployment.md)).
+
+### Changed
+
+- Each meeting's page now has a secret of its own, made at the join and never stored. Before, one long-lived secret, `AGENT_PAGE_TOKEN`, was in the address of every meeting's page, which Recall and your tunnel provider see.
+
+### What you need to do
+
+- Take `AGENT_PAGE_TOKEN` out of `.env` (`~/.agentvoice/.env` from npm): it does nothing now, and the service says so at each start while it is there. If you have a permanent tunnel, nothing else changes.
+
 ## 0.8.0
 
 Alex's answers and the minutes can come from another provider's model than Claude, or from one on your own computer, and presenting follows what people ask for: the backup slides, one slide walked through, a plain answer when there is no next slide. Claude stays the default. The slide changes come from a real test meeting, but this release itself has been tested with stand-ins for the services, not in a real meeting: try one you host first.

@@ -67,7 +67,7 @@ async function service(t: TestContext, overrides: Partial<ServiceConfig> = {}) {
       host: '127.0.0.1',
       controlSocket: path.join(dataDir, 'control.sock'),
       publicUrl: PUBLIC,
-      agentPageToken: 'p'.repeat(48),
+      pageSecret: 'p'.repeat(48),
       localToken: ensureLocalToken(dataDir),
       dataDir,
       maxMeetings: 5,

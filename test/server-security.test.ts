@@ -15,9 +15,10 @@ import { ensureLocalToken, localTokenPath, prepareDataDir, readLocalToken } from
 import { MeetingSession, PAGE_CLOSE, PAGE_ERRORS, type SessionOptions } from '../src/pipeline/session.ts'
 import { RecallError } from '../src/recall.ts'
 import type { JoinPatience } from '../src/recall.ts'
-import { PENDING_BOTS_FILE, type ServiceConfig, type ServiceSession, createServers, stopper } from '../src/server.ts'
+import { turnOn } from '../src/tunnel/program.ts'
+import { PENDING_BOTS_FILE, type ServiceConfig, type ServiceDeps, type ServiceSession, createServers, pageToken, stopper } from '../src/server.ts'
 
-const PAGE_TOKEN = 'p'.repeat(48)
+const PAGE_SECRET = 'p'.repeat(48)
 const ZOOM = 'https://us06web.zoom.us/j/123456789?pwd=abc'
 
 type Ctx = { after: (fn: () => unknown) => void }
@@ -122,6 +123,8 @@ interface Fakes {
   leaveCall?: (botId: string) => Promise<void>
   /** Throws instead of starting the meeting's session, as a missing key or an unwritable data folder does. */
   startSessionFails?: Error
+  /** The automatic tunnel, for a service with no PUBLIC_URL. */
+  tunnel?: ServiceDeps<FakeSession>['tunnel']
 }
 
 async function start(t: Ctx, overrides: Partial<ServiceConfig> = {}, fakes: Fakes = {}) {
@@ -138,7 +141,7 @@ async function start(t: Ctx, overrides: Partial<ServiceConfig> = {}, fakes: Fake
       host: '127.0.0.1',
       controlSocket: control,
       publicUrl: 'https://assistant.example.com',
-      agentPageToken: PAGE_TOKEN,
+      pageSecret: PAGE_SECRET,
       localToken,
       dataDir,
       maxMeetings: 3,
@@ -160,6 +163,7 @@ async function start(t: Ctx, overrides: Partial<ServiceConfig> = {}, fakes: Fake
         started.push(session)
         return session
       },
+      tunnel: fakes.tunnel,
     },
   )
   await service.listen()
@@ -227,14 +231,14 @@ const bridgeLink = (control: string, headers: Record<string, string> = {}) => up
 /** What the bot page adds to /audio: which try it is (n), and once it has had a 'ready', its secret and what it got. */
 type Rejoin = { n?: number; rejoin?: string; got?: number | string }
 
-const botAudio = (port: number, key: string, token = PAGE_TOKEN, more: Rejoin = {}) => {
+const botAudio = (port: number, key: string, token = pageToken(PAGE_SECRET, key), more: Rejoin = {}) => {
   const params = new URLSearchParams({ key, token })
   for (const [name, value] of Object.entries(more)) if (value !== undefined) params.set(name, String(value))
   return `ws://127.0.0.1:${port}/audio?${params}`
 }
 
 /** Opens the bot page's audio for a meeting, as Recall's browser does through the tunnel. */
-async function botPage(port: number, key: string, token = PAGE_TOKEN, more: Rejoin = {}) {
+async function botPage(port: number, key: string, token = pageToken(PAGE_SECRET, key), more: Rejoin = {}) {
   return upgrade(botAudio(port, key, token, more))
 }
 
@@ -244,7 +248,7 @@ async function botPage(port: number, key: string, token = PAGE_TOKEN, more: Rejo
  */
 function page(port: number, key: string, more: Rejoin = {}, opts: WebSocket.ClientOptions = {}) {
   return new Promise<{ outcome: 'open' | number | 'error'; ws: WebSocket; messages: any[]; ready: () => Promise<string>; code: () => Promise<number> }>(resolve => {
-    const ws = new WebSocket(botAudio(port, key, PAGE_TOKEN, more), opts)
+    const ws = new WebSocket(botAudio(port, key, undefined, more), opts)
     const messages: any[] = []
     ws.on('message', (data, isBinary) => void (isBinary || messages.push(JSON.parse(data.toString()))))
     const ready = async () => {
@@ -335,7 +339,7 @@ test('/api/join needs the local token, and starts a bot with it', async t => {
   assert.equal(ok.status, 200)
   assert.deepEqual(Object.keys(JSON.parse(ok.body)).sort(), ['bot_id', 'brief', 'brief_note', 'platform', 'speaker_probe', 'tip'])
   assert.equal(s.bots.length, 1)
-  assert.match(s.bots[0].pageUrl, /^https:\/\/assistant\.example\.com\/agent\?key=[0-9a-f-]{36}&token=p{48}$/)
+  assert.match(s.bots[0].pageUrl, /^https:\/\/assistant\.example\.com\/agent\?key=[0-9a-f-]{36}&token=[\w-]{43}$/)
 
   assert.equal((await joinRequest(s.control, s.auth, '{not json')).status, 400)
   assert.equal((await joinRequest(s.control, s.auth, JSON.stringify({ meetingUrl: 'https://evil.example/j/1' }))).status, 400)
@@ -380,6 +384,99 @@ test("a join is refused, and no bot created, when PUBLIC_URL isn't an https addr
     assert.match(refused.body, /^PUBLIC_URL /, publicUrl)
     assert.equal(s.bots.length, 0, publicUrl)
   }
+})
+
+/** An automatic tunnel whose address a test sets. */
+function fakeTunnel(url = '') {
+  const waits: number[] = []
+  const tunnel = {
+    url,
+    get problem() {
+      return this.url ? '' : 'The automatic tunnel has no public address yet: it is starting.'
+    },
+    ready: async (waitMs: number) => {
+      waits.push(waitMs)
+      return tunnel.url ? { url: tunnel.url } : { problem: `${tunnel.problem} Try again in a minute.` }
+    },
+  }
+  return { tunnel, waits }
+}
+
+test("with no PUBLIC_URL, a join uses the automatic tunnel's address once it answers, and is refused with the reason until then", async t => {
+  const { tunnel, waits } = fakeTunnel()
+  const s = await start(t, { publicUrl: '' }, { tunnel })
+  const health = async () => JSON.parse((await request(s.control, { path: '/health' })).body)
+  assert.equal((await health()).public_address, '')
+  assert.match((await health()).public_address_problem, /it is starting/)
+  const refused = await joinRequest(s.control, s.auth)
+  assert.equal(refused.status, 400)
+  assert.equal(refused.body, 'The automatic tunnel has no public address yet: it is starting. Try again in a minute.')
+  assert.equal(s.bots.length, 0)
+  assert.ok(waits[0] > 0 && waits[0] <= 20_000, `${waits[0]} ms`)
+  tunnel.url = 'https://one.trycloudflare.com'
+  assert.equal((await joinRequest(s.control, s.auth)).status, 200)
+  assert.ok(s.bots[0].pageUrl.startsWith('https://one.trycloudflare.com/agent?key='))
+  assert.equal((await health()).public_address, 'https://one.trycloudflare.com')
+
+  // A PUBLIC_URL is used instead, and the tunnel is not asked.
+  const own = fakeTunnel('https://two.trycloudflare.com')
+  const o = await start(t, {}, { tunnel: own.tunnel })
+  assert.equal((await joinRequest(o.control, o.auth)).status, 200)
+  assert.ok(o.bots[0].pageUrl.startsWith('https://assistant.example.com/agent?'))
+  assert.deepEqual(own.waits, [])
+})
+
+test("when the automatic tunnel's address goes, bots still to load their page from it are asked to leave at once; a meeting with its page has its minute", async t => {
+  const { tunnel } = fakeTunnel('https://one.trycloudflare.com')
+  let during: (() => void) | undefined
+  const s = await start(t, { publicUrl: '' }, { tunnel, createBot: async n => (during?.(), { id: `bot-${n}` }) })
+  await joinRequest(s.control, s.auth)
+  await joinRequest(s.control, s.auth)
+  assert.equal(s.service.pageConnected(), false)
+  const first = await botPage(s.publicPort, s.keyOf(0))
+  assert.equal(first.outcome, 'open')
+  assert.equal(s.service.pageConnected(), true)
+  // Nor is the tunnel replaced while a page that dropped may still come back.
+  first.ws.terminate()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(s.service.pageConnected(), true)
+  s.service.addressGone('https://other.trycloudflare.com')
+  assert.deepEqual(s.left, [])
+  tunnel.url = 'https://two.trycloudflare.com'
+  s.service.addressGone('https://one.trycloudflare.com')
+  assert.deepEqual(s.left, ['bot-2'])
+  // One that goes while Recall creates the bot: nobody else would tell that bot.
+  during = () => (tunnel.url = '')
+  const refused = await joinRequest(s.control, s.auth)
+  assert.equal(refused.status, 400)
+  assert.match(refused.body, /^The automatic tunnel ended while the bot was on its way, so it is asked to leave \(bot-3\)\./)
+  assert.deepEqual(s.left, ['bot-2', 'bot-3'])
+})
+
+test('a join before the restart that opens the automatic tunnel says to restart, not to turn it on', async t => {
+  const s = await start(t, { publicUrl: '' })
+  assert.match((await joinRequest(s.control, s.auth)).body, /^PUBLIC_URL is not set\./)
+  turnOn(s.dataDir, { program: process.execPath, downloaded: '' })
+  assert.equal((await joinRequest(s.control, s.auth)).body, 'The automatic tunnel was turned on after the voice service started: restart the service, then try again.')
+  turnOn(s.dataDir, { program: '/nowhere/cloudflared', downloaded: '' })
+  assert.match((await joinRequest(s.control, s.auth)).body, /^The automatic tunnel's program is not there any more .* Turn it on again, then restart the voice service: npm run tunnel\.$/)
+  assert.equal(s.bots.length, 0)
+})
+
+test("each meeting's page has a token of its own, which opens no other meeting", async t => {
+  const s = await start(t, { pageSecret: undefined })
+  await joinRequest(s.control, s.auth)
+  await joinRequest(s.control, s.auth)
+  const tokenOf = (n: number) => new URL(s.bots[n].pageUrl).searchParams.get('token')!
+  assert.match(tokenOf(0), /^[\w-]{43}$/)
+  assert.notEqual(tokenOf(0), tokenOf(1))
+  assert.equal((await botPage(s.publicPort, s.keyOf(1), tokenOf(0))).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(1), '')).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(1), tokenOf(1))).outcome, 'open')
+  // Nor does another service's: each start makes its own.
+  const other = await start(t, { pageSecret: undefined })
+  await joinRequest(other.control, other.auth)
+  assert.notEqual(pageToken(PAGE_SECRET, other.keyOf(0)), new URL(other.bots[0].pageUrl).searchParams.get('token'))
 })
 
 test('the log names the bot and the platform of a meeting it joins, never the meeting link, which nothing deletes', async t => {
@@ -453,6 +550,7 @@ test('CONTROL_PORT is gone: the service says so once if .env still sets it', () 
   assert.deepEqual(retiredSettings({ ALEX_MODEL: 'claude-sonnet-5-5' }), ['[config] ALEX_MODEL is now called AGENT_MODEL. It still works for now: rename it in .env.'])
   assert.deepEqual(retiredSettings({ ALEX_MODEL: 'x', AGENT_MODEL: 'y' }), [], 'AGENT_MODEL set: nothing to rename')
   assert.deepEqual(retiredSettings({}), [])
+  assert.deepEqual(retiredSettings({ AGENT_PAGE_TOKEN: 'x' }), ["[config] AGENT_PAGE_TOKEN does nothing now: each meeting's page gets a secret of its own. Remove it from .env."])
   const [warning, ...more] = retiredSettings({ CONTROL_PORT: '8788' })
   assert.equal(more.length, 0)
   assert.match(warning, /CONTROL_PORT does nothing now/)
@@ -526,14 +624,14 @@ test('a stranger asking for the pages again and again is turned away (429), whil
   for (const p of ['/agent', '/agent.js', '/pcm-worklet.js', '/slides.js', '/agent?token=wrong']) assert.equal(await ask(p), 429, p)
   assert.equal(await ask('/agent.js', { referer: 'https://assistant.example.com/agent?token=wrong' }), 429)
   // The bot's own: the page token in its address, which the page's requests carry as their Referer.
-  const own = `/agent?key=k&token=${PAGE_TOKEN}`
+  const own = `/agent?key=k&token=${pageToken(PAGE_SECRET, 'k')}`
   assert.equal(await ask(own), 200)
   for (const p of ['/agent.js', '/pcm-worklet.js']) assert.equal(await ask(p, { referer: `https://assistant.example.com${own}` }), 200, p)
   assert.equal(await ask('/health'), 200)
   assert.equal(await ask('/nothing'), 404)
   const said = warned.filter(l => l.includes('more than its limits allow'))
   assert.equal(said.length, 1, 'once a minute at most')
-  assert.ok(!warned.some(l => l.includes(PAGE_TOKEN)))
+  assert.ok(!warned.some(l => l.includes(pageToken(PAGE_SECRET, 'k'))))
 })
 
 test('the public port takes so many connections at once, and gives a request seconds to arrive, not minutes', async t => {
@@ -597,7 +695,7 @@ test('the public /health says only that the service is up; the control one says 
   assert.equal(pub.status, 200)
   assert.equal(pub.body, '{"ok":true}', 'nothing about meetings or the session link')
   const control = JSON.parse((await request(s.control, { path: '/health' })).body)
-  assert.deepEqual(control, { ok: true, session_linked: false, questions_go_to: 'nobody', meetings: 0, bot_meetings: 0, max_meetings: 3, features: ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts', 'share_view'], speaker_probe: false })
+  assert.deepEqual(control, { ok: true, session_linked: false, questions_go_to: 'nobody', meetings: 0, bot_meetings: 0, max_meetings: 3, features: ['meeting_brief', 'why_not_answered', 'share_test', 'slides', 'reply_parts', 'share_view'], speaker_probe: false, public_address: 'https://assistant.example.com', public_address_problem: '' })
 })
 
 test('a message over its limit closes the connection it came on: 1 MiB on /bridge, 64 KiB on /audio', async t => {
@@ -645,7 +743,7 @@ test('the control socket serves no pages and no audio: only /api/join, /bridge a
   }
   // Not even the audio of a live meeting, with its key and the page token: bot pages connect through the public port only.
   assert.equal((await joinRequest(s.control, s.auth)).status, 200)
-  const audio = `ws://localhost/audio?${new URLSearchParams({ key: s.keyOf(0), token: PAGE_TOKEN })}`
+  const audio = `ws://localhost/audio?${new URLSearchParams({ key: s.keyOf(0), token: pageToken(PAGE_SECRET, s.keyOf(0)) })}`
   assert.equal((await upgrade(audio, { origin: 'http://localhost' }, s.control)).outcome, 404)
   assert.equal((await upgrade(audio, {}, s.control)).outcome, 404)
   assert.equal(s.started.length, 0)
@@ -669,13 +767,13 @@ test('a bot page needs the page token and the key of a live meeting this service
   const rejoin = await first.ready()
   first.ws.send(Buffer.alloc(2560))
   await until(() => s.started[0].spoke)
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 2 })).outcome, 409, 'a second page for the same meeting at the same time')
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 2 })).outcome, 409, 'a second page for the same meeting at the same time')
 
   // The page that comes back for the meeting, with the secret from its 'ready', is let back in to the same session.
   first.ws.close()
   await closed(first.ws)
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 3 })).outcome, 409, 'not a page without it')
-  const again = await botPage(s.publicPort, key, PAGE_TOKEN, { n: 4, rejoin, got: 0 })
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 3 })).outcome, 409, 'not a page without it')
+  const again = await botPage(s.publicPort, key, undefined, { n: 4, rejoin, got: 0 })
   assert.equal(again.outcome, 'open')
   assert.deepEqual(s.started[0].attached, [{ got: 0 }])
   again.ws.close()
@@ -684,7 +782,7 @@ test('a bot page needs the page token and the key of a live meeting this service
   await until(() => s.left.length > 0)
   assert.deepEqual(s.left, ['bot-1'])
   assert.equal(s.started[0].ended, true, 'its session ended with the window')
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 5, rejoin, got: 0 })).outcome, 403)
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 5, rejoin, got: 0 })).outcome, 403)
   assert.equal(s.started.length, 1, 'one session for the meeting')
 })
 
@@ -714,13 +812,13 @@ test("once its page has sent anything, a page comes back to its session only wit
   await until(() => s.started[0].spoke)
   // Live: none of these takes the page's place.
   for (const more of [{ n: 2 }, { n: 2, rejoin: secretB, got: 0 }, { n: 2, rejoin: `${secretA}x`, got: 0 }, { n: 2, rejoin: '', got: 0 }]) {
-    assert.equal((await botPage(s.publicPort, a, PAGE_TOKEN, more)).outcome, 409, JSON.stringify(more))
+    assert.equal((await botPage(s.publicPort, a, undefined, more)).outcome, 409, JSON.stringify(more))
   }
   // Away: the same.
   pageA.ws.close()
   await until(() => s.started[0].drops === 1)
   for (const more of [{ n: 3 }, { n: 3, rejoin: secretB, got: 0 }, { n: 3, rejoin: secretA.slice(0, -1), got: 0 }]) {
-    assert.equal((await botPage(s.publicPort, a, PAGE_TOKEN, more)).outcome, 409, JSON.stringify(more))
+    assert.equal((await botPage(s.publicPort, a, undefined, more)).outcome, 409, JSON.stringify(more))
   }
   assert.equal(s.started.length, 2, 'no session was started for any of them')
   assert.deepEqual(s.started[0].attached, [])
@@ -741,9 +839,9 @@ test("a page whose first 'ready' was lost comes in without the secret while no p
   const key = s.keyOf(0)
   const first = await page(s.publicPort, key, { n: 3 })
   await first.ready()
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 3 })).outcome, 409, 'the same try')
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 2 })).outcome, 409, 'an earlier try')
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, {})).outcome, 409, 'no try number')
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 3 })).outcome, 409, 'the same try')
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 2 })).outcome, 409, 'an earlier try')
+  assert.equal((await botPage(s.publicPort, key, undefined, {})).outcome, 409, 'no try number')
   const second = await page(s.publicPort, key, { n: 4 })
   assert.equal(second.outcome, 'open', 'live')
   await closed(first.ws)
@@ -754,7 +852,7 @@ test("a page whose first 'ready' was lost comes in without the secret while no p
   assert.equal(third.outcome, 'open', 'away')
   third.ws.send(Buffer.alloc(2560))
   await until(() => s.started[0].spoke)
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 6 })).outcome, 409, 'not once a page has sent anything')
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 6 })).outcome, 409, 'not once a page has sent anything')
   assert.equal(s.started.length, 1)
   assert.deepEqual(s.started[0].attached, [{ got: undefined }, { got: 0 }])
   await wait(50)
@@ -769,7 +867,7 @@ test('what a coming-back page says it got reaches its session as a count, or not
   const rejoin = await first.ready()
   let n = 1
   for (const got of ['12', '-1', '1e3', 'x', '', '9'.repeat(16)]) {
-    const next = await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: ++n, rejoin, got })
+    const next = await botPage(s.publicPort, s.keyOf(0), undefined, { n: ++n, rejoin, got })
     assert.equal(next.outcome, 'open', got)
   }
   assert.deepEqual(s.started[0].attached.map(a => a.got), [12, undefined, undefined, undefined, undefined, undefined])
@@ -792,7 +890,7 @@ test('the page coming back while its old connection still looks live takes its p
   assert.equal(back.ws.readyState, WebSocket.OPEN)
   back.ws.send(Buffer.alloc(2560))
   await until(() => s.started[0].spoke)
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 3 })).outcome, 409, 'still one page per meeting')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 3 })).outcome, 409, 'still one page per meeting')
 })
 
 test('a try the page gave up on that arrives late is refused: each try must count up from the last one let in', async t => {
@@ -800,18 +898,18 @@ test('a try the page gave up on that arrives late is refused: each try must coun
   assert.equal((await joinRequest(s.control, s.auth)).status, 200)
   const first = await page(s.publicPort, s.keyOf(0), { n: 3 })
   const rejoin = await first.ready()
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 3, rejoin, got: 0 })).outcome, 409, 'live: the same try again')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin, got: 0 })).outcome, 409, 'live: an earlier try')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { rejoin, got: 0 })).outcome, 409, 'live: no try number')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 3, rejoin, got: 0 })).outcome, 409, 'live: the same try again')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin, got: 0 })).outcome, 409, 'live: an earlier try')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { rejoin, got: 0 })).outcome, 409, 'live: no try number')
   const later = await page(s.publicPort, s.keyOf(0), { n: 7, rejoin, got: 0 })
   assert.equal(later.outcome, 'open')
   later.ws.close()
   await until(() => s.started[0].drops === 1)
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 5, rejoin, got: 0 })).outcome, 409, 'away: an earlier try')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 7, rejoin, got: 0 })).outcome, 409, 'away: the same try')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 5, rejoin, got: 0 })).outcome, 409, 'away: an earlier try')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 7, rejoin, got: 0 })).outcome, 409, 'away: the same try')
   assert.equal(first.ws.readyState, WebSocket.CLOSED)
   assert.deepEqual(s.started[0].attached, [{ got: 0 }], 'only the later try reached the session')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 8, rejoin, got: 0 })).outcome, 'open')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 8, rejoin, got: 0 })).outcome, 'open')
 })
 
 test("the server sends {type:'hb'} and a ping every quarter of pageSilenceMs, and drops a page that has gone silent", { timeout: 10_000 }, async t => {
@@ -881,7 +979,7 @@ test('a page that does not come back within the window: its session ends (with i
   assert.deepEqual(s.left, ['bot-1'])
   await until(() => s.service.sessions.size === 0)
   assert.equal(s.service.sessions.size, 0, 'not live once it is over')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin: s.started[0].rejoin, got: 0 })).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin: s.started[0].rejoin, got: 0 })).outcome, 403)
 })
 
 test('a session that ends while its page is away (Recall says its bot left) frees its meeting at once, and lets no page in', async t => {
@@ -893,7 +991,7 @@ test('a session that ends while its page is away (Recall says its bot left) free
   assert.deepEqual(s.left, ['bot-1'], 'without waiting for the window')
   await until(() => s.service.sessions.size === 0)
   assert.equal(s.service.sessions.size, 0, 'not live once it is over')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin: s.started[0].rejoin, got: 0 })).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin: s.started[0].rejoin, got: 0 })).outcome, 403)
   await wait(20)
   assert.equal((await joinRequest(s.control, s.auth)).status, 200, 'its place is free')
 })
@@ -908,7 +1006,7 @@ test('when the meeting session ends, its page is closed with 4000 (over), the bo
   assert.equal(await code, PAGE_CLOSE.over)
   await until(() => s.left.length > 0)
   assert.deepEqual(s.left, ['bot-1'])
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin, got: 0 })).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin, got: 0 })).outcome, 403)
   assert.equal((await botPage(s.publicPort, s.keyOf(0))).outcome, 403)
   await wait(50)
   assert.deepEqual(s.left, ['bot-1'], 'its close changed nothing more')
@@ -920,11 +1018,11 @@ test('after "please leave" or a removal while the page is away, its secret no lo
   await pageComesAndGoes(s, 0)
   const session = s.started[0]
   session.leftMeeting = true // "Alex, please leave", among the last words heard before the page dropped
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin: session.rejoin, got: 0 })).outcome, 409)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin: session.rejoin, got: 0 })).outcome, 409)
   session.end()
   await until(() => s.left.length > 0)
   assert.deepEqual(s.left, ['bot-1'])
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 3, rejoin: session.rejoin, got: 0 })).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 3, rejoin: session.rejoin, got: 0 })).outcome, 403)
 })
 
 test('stopping ends the sessions whose page is away too, so their meeting_ended still goes out, and lets no page back', async t => {
@@ -946,7 +1044,7 @@ test('stopping ends the sessions whose page is away too, so their meeting_ended 
   assert.deepEqual(ended, [1])
   assert.equal(s.started[0].ended, true)
   assert.deepEqual(s.left, ['bot-1'])
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin: s.started[0].rejoin, got: 0 })).outcome, 503)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin: s.started[0].rejoin, got: 0 })).outcome, 503)
 })
 
 test('a page dropping, coming back, going silent and being refused logs no meeting key, secret, token or URL', { timeout: 10_000 }, async t => {
@@ -961,8 +1059,8 @@ test('a page dropping, coming back, going silent and being refused logs no meeti
   const rejoin = await first.ready()
   first.ws.send(Buffer.alloc(2560))
   await until(() => s.started[0].spoke)
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 2 })).outcome, 409)
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 1, rejoin, got: 0 })).outcome, 409)
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 2 })).outcome, 409)
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 1, rejoin, got: 0 })).outcome, 409)
   const back = await page(s.publicPort, key, { n: 2, rejoin, got: 640 }, { autoPong: false })
   assert.equal(back.outcome, 'open')
   await back.code()
@@ -973,7 +1071,7 @@ test('a page dropping, coming back, going silent and being refused logs no meeti
   assert.ok(logged.some(line => /page went silent/.test(line)), logged.join('\n'))
   assert.ok(logged.some(line => /came back/.test(line)), logged.join('\n'))
   for (const line of logged) {
-    for (const secret of [key, rejoin, PAGE_TOKEN, 'ws://', '/audio?', 'got=']) assert.ok(!line.includes(secret), `${secret} in: ${line}`)
+    for (const secret of [key, rejoin, PAGE_SECRET, pageToken(PAGE_SECRET, key), 'ws://', '/audio?', 'got=']) assert.ok(!line.includes(secret), `${secret} in: ${line}`)
   }
 })
 
@@ -1017,7 +1115,7 @@ async function startReal(t: Ctx, overrides: Partial<ServiceConfig> = {}, voiceMs
       host: '127.0.0.1',
       controlSocket: control,
       publicUrl: 'https://assistant.example.com',
-      agentPageToken: PAGE_TOKEN,
+      pageSecret: PAGE_SECRET,
       localToken,
       dataDir,
       maxMeetings: 3,
@@ -1080,7 +1178,7 @@ test('through a real meeting session: a page without the secret takes over only 
   const first = await page(s.publicPort, key, { n: 1 })
   const rejoin = await first.ready()
   // Its 'ready' never reached the page, which sends nothing before one, and tries again without the secret.
-  assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, { n: 1 })).outcome, 409, 'not the same try')
+  assert.equal((await botPage(s.publicPort, key, undefined, { n: 1 })).outcome, 409, 'not the same try')
   const second = await page(s.publicPort, key, { n: 2 })
   assert.equal(second.outcome, 'open')
   await closed(first.ws)
@@ -1089,7 +1187,7 @@ test('through a real meeting session: a page without the secret takes over only 
   second.ws.send(Buffer.alloc(2560))
   await until(() => s.fluxes[0].received === 1)
   for (const more of [{ n: 3 }, { n: 3, rejoin: '', got: 0 }]) {
-    assert.equal((await botPage(s.publicPort, key, PAGE_TOKEN, more)).outcome, 409, JSON.stringify(more))
+    assert.equal((await botPage(s.publicPort, key, undefined, more)).outcome, 409, JSON.stringify(more))
   }
   assert.equal(second.ws.readyState, WebSocket.OPEN)
   const back = await page(s.publicPort, key, { n: 4, rejoin, got: 0 })
@@ -1167,7 +1265,7 @@ test('the time limit still runs while the page is away: the session is told (it 
   assert.deepEqual(s.left, ['bot-1'])
   assert.ok(Date.now() - from < 2000, 'at the time limit, not at the end of the reconnect window')
   assert.deepEqual(s.started[0].timeLimits, [0.005], 'the session whose page is away was told')
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 9, rejoin: s.started[0].rejoin })).outcome, 403, 'and no page is let in for it again')
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 9, rejoin: s.started[0].rejoin })).outcome, 403, 'and no page is let in for it again')
 })
 
 test('the bot leaves at the time limit even when its session, its page away, declines to and does not end', async t => {
@@ -1207,7 +1305,7 @@ test('no page is let back in once the time limit is reached while it is away, ev
     session.end()
   }
   await until(() => session.timeLimits.length > 0, 300)
-  assert.equal((await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin: session.rejoin, got: 0 })).outcome, 403)
+  assert.equal((await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin: session.rejoin, got: 0 })).outcome, 403)
   assert.deepEqual(session.attached, [])
   posted()
   await until(() => s.left.length > 0)
@@ -1233,7 +1331,7 @@ test("a page coming back within the reconnect window can't take Alex past MAX_ME
   assert.equal((await joinRequest(s.control, s.auth)).status, 200)
   await pageComesAndGoes(s, 0)
   assert.equal((await joinRequest(s.control, s.auth)).status, 400, 'a second meeting is refused while the first may come back')
-  const back = await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin: s.started[0].rejoin, got: 0 })
+  const back = await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin: s.started[0].rejoin, got: 0 })
   assert.equal(back.outcome, 'open')
   assert.equal((await joinRequest(s.control, s.auth)).status, 400)
   back.ws.close()
@@ -1479,7 +1577,7 @@ test('the time limit counts from when the meeting first connected, not from a re
   first.ws.close()
   await closed(first.ws)
   await until(() => s.started[0].drops === 1)
-  const second = await botPage(s.publicPort, s.keyOf(0), PAGE_TOKEN, { n: 2, rejoin, got: 0 })
+  const second = await botPage(s.publicPort, s.keyOf(0), undefined, { n: 2, rejoin, got: 0 })
   assert.equal(second.outcome, 'open')
   await until(() => s.started[0].timeLimits.length > 0)
   assert.equal(s.started.length, 1, 'the page came back to the same session')

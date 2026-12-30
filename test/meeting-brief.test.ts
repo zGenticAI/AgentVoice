@@ -20,9 +20,9 @@ import { identity } from '../src/identity.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import { MeetingSession, type SessionOptions } from '../src/pipeline/session.ts'
 import { loadProfile } from '../src/profile.ts'
-import { type ServiceConfig, type ServiceSession, createServers } from '../src/server.ts'
+import { type ServiceConfig, type ServiceSession, createServers, pageToken } from '../src/server.ts'
 
-const PAGE_TOKEN = 'p'.repeat(48)
+const PAGE_SECRET = 'p'.repeat(48)
 const ZOOM = 'https://us06web.zoom.us/j/123456789?pwd=abc'
 const ACME = '# Acme\nThe pilot starts in March.'
 type Ctx = TestContext
@@ -98,7 +98,7 @@ async function start(t: Ctx, overrides: Partial<ServiceConfig> = {}, leaveCall: 
   const started: FakeSession[] = []
   const bots: { pageUrl: string }[] = []
   const service = createServers(
-    { port: 0, host: '127.0.0.1', controlSocket: control, publicUrl: 'https://assistant.example.com', agentPageToken: PAGE_TOKEN, localToken, dataDir, maxMeetings: 3, maxMeetingMinutes: 180, ...overrides },
+    { port: 0, host: '127.0.0.1', controlSocket: control, publicUrl: 'https://assistant.example.com', pageSecret: PAGE_SECRET, localToken, dataDir, maxMeetings: 3, maxMeetingMinutes: 180, ...overrides },
     {
       createBot: async plan => {
         bots.push(plan)
@@ -157,7 +157,7 @@ async function bridgeLink(t: Ctx, s: { control: string; localToken: string }) {
 }
 
 async function openPage(port: number, key: string, more: Record<string, string | number> = { n: 1 }) {
-  const params = new URLSearchParams({ key, token: PAGE_TOKEN, ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, String(v)])) })
+  const params = new URLSearchParams({ key, token: pageToken(PAGE_SECRET, key), ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, String(v)])) })
   const ws = new WebSocket(`ws://127.0.0.1:${port}/audio?${params}`)
   const messages: any[] = []
   ws.on('message', (data, isBinary) => void (isBinary || messages.push(JSON.parse(data.toString()))))
@@ -423,7 +423,7 @@ test('a real meeting session answers and writes its minutes from its own brief, 
   const sessions: MeetingSession[] = []
   const flux = new FakeFlux()
   const service = createServers(
-    { port: 0, host: '127.0.0.1', controlSocket: control, publicUrl: 'https://assistant.example.com', agentPageToken: PAGE_TOKEN, localToken, dataDir, maxMeetings: 3, maxMeetingMinutes: 180, reconnectMs: 60_000 },
+    { port: 0, host: '127.0.0.1', controlSocket: control, publicUrl: 'https://assistant.example.com', pageSecret: PAGE_SECRET, localToken, dataDir, maxMeetings: 3, maxMeetingMinutes: 180, reconnectMs: 60_000 },
     {
       createBot: async plan => (bots.push(plan), { id: `bot-${bots.length}` }),
       leaveCall: async () => {},

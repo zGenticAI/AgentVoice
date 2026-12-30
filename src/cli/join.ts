@@ -236,7 +236,7 @@ if (needs.length || args.speakerProbe) {
 // speaker_probe and slides only when asked for: without them, the request is what it always was.
 const body = { meetingUrl: args.meetingUrl, brief, ...(args.speakerProbe ? { speaker_probe: true } : {}), ...(slides ? { slides } : {}) }
 // Recall usually has a bot within seconds. When it has none free, the service goes on asking for up to 2 minutes.
-const slow = setTimeout(() => console.log('Recall.ai has not given a bot yet: still trying, for up to 2 minutes. Ctrl-C gives up.'), 8_000)
+const slow = setTimeout(() => console.log('No bot is on its way yet: still trying, for up to 2 minutes. Ctrl-C gives up.'), 8_000)
 const res = await call('POST', '/api/join', JSON.stringify(body))
 clearTimeout(slow)
 if (res instanceof Error) unreachable(res)

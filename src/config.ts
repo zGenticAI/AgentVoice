@@ -310,6 +310,9 @@ export function retiredSettings(env: NodeJS.ProcessEnv): string[] {
         `control socket (CONTROL_SOCKET, control.sock in the data folder unless set). Remove CONTROL_PORT from ${WORDS.envFile}.`,
     )
   }
+  if (env.AGENT_PAGE_TOKEN?.trim()) {
+    warnings.push(`[config] AGENT_PAGE_TOKEN does nothing now: each meeting's page gets a secret of its own. Remove it from ${WORDS.envFile}.`)
+  }
   if (env.ALEX_MODEL?.trim() && !env.AGENT_MODEL?.trim()) {
     warnings.push(`[config] ALEX_MODEL is now called AGENT_MODEL. It still works for now: rename it in ${WORDS.envFile}.`)
   }
@@ -336,7 +339,7 @@ export function recallRegionProblem(region: string): string {
  */
 export function publicUrlProblem(url: string): string {
   const example = 'such as https://assistant.example.com'
-  if (!url) return `PUBLIC_URL is not set. Set it in ${WORDS.envFile} to your tunnel's https address (${example}).`
+  if (!url) return `PUBLIC_URL is not set. Set it in ${WORDS.envFile} to your tunnel's https address (${example}), or have the service open a free tunnel by itself: ${WORDS.run('tunnel')}.`
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -378,9 +381,9 @@ export const config = {
   // Cost caps: how many meetings the assistant is in at once, and how long it stays in one (a day at most).
   maxMeetings: cap('MAX_MEETINGS', optional('MAX_MEETINGS'), 3, { whole: true }),
   maxMeetingMinutes: cap('MAX_MEETING_MINUTES', optional('MAX_MEETING_MINUTES'), 180, { max: 1440 }),
-  // Empty unless set: there is no address that would work by default (see publicUrlProblem).
+  // Empty unless set: there is no address that would work by default (see publicUrlProblem). The automatic tunnel, once
+  // it is turned on, makes one while this is empty (src/tunnel/).
   publicUrl: optional('PUBLIC_URL').replace(/\/+$/, ''),
-  agentPageToken: optional('AGENT_PAGE_TOKEN'),
   models,
   model: models.model,
   // The model that writes the minutes once a meeting is over: the same as the spoken answers' unless set.

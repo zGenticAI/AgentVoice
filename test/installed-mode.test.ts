@@ -221,7 +221,7 @@ test('installed, check names the profile from the AgentVoice folder, the setting
   assert.match(none.stdout, /^ {2}Profile: none at profile\.md, so every section has its generic default \(agentvoice init makes one from the example\)\.$/m)
   assert.match(none.stdout, /✓ Name: .*\(agentvoice check-name tries it on about 1,900 meeting lines\)/)
   assert.match(none.stdout, /ANTHROPIC_API_KEY is empty in ~\/\.agentvoice\/\.env/)
-  assert.match(none.stdout, /AGENT_PAGE_TOKEN is not set\. Set it in ~\/\.agentvoice\/\.env to the output of openssl rand -hex 24\./)
+  assert.match(none.stdout, /PUBLIC_URL is not set\. Set it in ~\/\.agentvoice\/\.env to your tunnel's https address .*, or have the service open a free tunnel by itself: agentvoice tunnel\.$/m)
   assert.match(none.stdout, /check\(s\) failed\. Fix ~\/\.agentvoice\/\.env, then run agentvoice check again\.$/m)
   assert.match(none.stdout, /SPEAKER_PROBE, for test meetings only: https:\/\/github\.com\/[\w-]+\/AgentVoice\/blob\/v\d+\.\d+\.\d+[^/]*\/docs\/speaker-probe\.md/)
   assert.doesNotMatch(none.stdout.replace(/https:\/\/\S+/g, '<link>'), /npm run|\bin \.env|docs\//)

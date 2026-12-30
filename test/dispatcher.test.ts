@@ -36,6 +36,7 @@ Set up
   init                          Make your AgentVoice folder (~/.agentvoice, or AGENTVOICE_HOME) from the examples:
                                 .env, profile.md, data/brief.md and briefs/. It never overwrites a file.
   check                         Check your settings, and try the model's, Deepgram's and ElevenLabs' keys.
+  tunnel [--yes] | status | off Have the voice service open a free tunnel by itself, if you have no public address.
   start                         Run the voice service in this terminal (Ctrl-C stops it).
   service install [--replace]   Keep the voice service running: launchd on macOS, systemd on Linux.
   service print [launchd|systemd]
@@ -120,6 +121,7 @@ test("help <command>, and <command> --help or -h, print that command's usage lin
       'Usage: agentvoice setup claude-code [<folder>] [--replace-changed] [--known-folder]\n' +
       '       agentvoice setup codex [<folder>] [--replace-changed] [--known-folder]\n' +
       '       agentvoice setup opencode [<folder>] [--source <dir>]... [--no-sources] [--replace-changed] [--known-folder]',
+    tunnel: 'Usage: npm run tunnel [-- --yes]\n       npm run tunnel -- status\n       npm run tunnel -- off',
     help: 'Usage: agentvoice help [<command>]',
     version: 'Usage: agentvoice --version',
   }

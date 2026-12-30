@@ -215,7 +215,6 @@ for (const [n, c] of CASES.entries()) {
         'ELEVENLABS_VOICE_ID=',
         'RECALL_API_KEY=test-not-a-key',
         'RECALL_REGION=us-east-1',
-        `AGENT_PAGE_TOKEN=${crypto.randomBytes(24).toString('hex')}`,
         'PUBLIC_URL=https://agentvoice.example.com',
         'PORT=0',
         'HOST=127.0.0.1',
