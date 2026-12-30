@@ -1,8 +1,10 @@
 import path from 'node:path'
+import { isPrivateNetwork, isThisComputer } from './addresses.ts'
 import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT, pathSetting } from './env.ts'
 import { WORDS } from './commands.ts'
 import { type Names, identity } from './identity.ts'
 import { LANGUAGE, type LanguageCode } from './languages.ts'
+import { modelSettings } from './models/providers.ts'
 
 export { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, ROOT, pathSetting }
 
@@ -325,12 +327,6 @@ export function recallRegionProblem(region: string): string {
   return ''
 }
 
-// Addresses the meeting bot, on the internet, can't reach: private, shared (CGNAT) and link-local IPv4 ranges, IPv6
-// unique-local and link-local ranges, and names only a local network resolves.
-const PRIVATE_IPV4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/
-const PRIVATE_IPV6 = /^\[(f[cd]|fe[89ab])[0-9a-f]*:/i
-const LOCAL_NAMES = /\.(local|internal|lan|home\.arpa)$/i
-
 /**
  * Why PUBLIC_URL can't be the bot page's address, or '' when it can. Recall's bot loads the page from the internet,
  * so it has to be the tunnel's https address, with nothing after it (the page is <address>/agent): with anything
@@ -351,11 +347,10 @@ export function publicUrlProblem(url: string): string {
   if (parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.username || parsed.password) {
     return `PUBLIC_URL is "${url}": give only your tunnel's address, with no path, ?query or #part (${example}). The bot's page is that address followed by /agent.`
   }
-  const host = parsed.hostname.replace(/\.$/, '')
-  if (/^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])$/i.test(host) || host.endsWith('.localhost')) {
+  if (isThisComputer(parsed.hostname)) {
     return `PUBLIC_URL is "${url}", this computer's own address, which the meeting bot can't reach: set it to your tunnel's https address (${example}).`
   }
-  if (PRIVATE_IPV4.test(host) || PRIVATE_IPV6.test(host) || LOCAL_NAMES.test(host)) {
+  if (isPrivateNetwork(parsed.hostname)) {
     return `PUBLIC_URL is "${url}", an address on a private network, which the meeting bot on the internet can't reach: set it to your tunnel's https address (${example}).`
   }
   return ''
@@ -364,8 +359,8 @@ export function publicUrlProblem(url: string): string {
 /** The name the install script gives the installed service (launchd label, systemd unit), unless SERVICE_LABEL says another. */
 export const DEFAULT_SERVICE_LABEL = 'local.agent-voice'
 
-// AGENT_MODEL, or ALEX_MODEL, its first name, which still works.
-const model = optional('AGENT_MODEL') || optional('ALEX_MODEL', 'claude-sonnet-5-5')
+// Whose model answers, and which: MODEL_PROVIDER, MODEL_BASE_URL, AGENT_MODEL and MINUTES_MODEL.
+const models = modelSettings(process.env)
 // ALEX_DATA_DIR: the tests point it at a folder of their own, so they never touch real transcripts. Otherwise data/ in
 // the owner's folder (this folder, in a clone).
 const dataDir = optional('ALEX_DATA_DIR') || path.join(OWNER_DIR, 'data')
@@ -386,9 +381,10 @@ export const config = {
   // Empty unless set: there is no address that would work by default (see publicUrlProblem).
   publicUrl: optional('PUBLIC_URL').replace(/\/+$/, ''),
   agentPageToken: optional('AGENT_PAGE_TOKEN'),
-  model,
+  models,
+  model: models.model,
   // The model that writes the minutes once a meeting is over: the same as the spoken answers' unless set.
-  minutesModel: optional('MINUTES_MODEL', model),
+  minutesModel: models.minutesModel,
   // AGENT_BOT_NAME (or the older ALEX_BOT_NAME), else made from the name: see src/identity.ts.
   botName: identity.botName,
   // No default: the service refuses to start until it is one of RECALL_REGIONS (recallRegionProblem).

@@ -22,7 +22,7 @@ import { PROBE_OFF, PROBE_ON } from '../src/speakers/probe.ts'
 import { formatReport } from '../src/speakers/report.ts'
 import { cloneCopy, command, envFor, probe, snapshot, startService, tempDir } from './layouts.ts'
 
-const keysEmpty = { ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
+const keysEmpty = { MODEL_PROVIDER: '', MODEL_BASE_URL: '', MODEL_API_KEY: '', ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
 
 test("the clone's own folder holds .env, data/ and profile.md, and AGENTVOICE_HOME is ignored", t => {
   const elsewhere = tempDir(t)
@@ -234,7 +234,7 @@ test("package.json's scripts are 0.2.0's, with no compiled code kept in /tmp (TS
   const test020 =
     'TSX_DISABLE_CACHE=1 AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
     'PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ' +
-    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= CHAT_DETAILS= RAISE_HAND= ACTION_ITEMS= SHARE_VIEWS= HUMOUR= VOICE_MODEL= VOICE_EXPRESSIONS= VOICE_SPEED= VOICE_STABILITY= MEETING_LANGUAGE= SLIDES_PLATFORMS= SLIDES_FOLLOW_UP_SECONDS= SESSION_ANSWER_SECONDS= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
+    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= CHAT_DETAILS= RAISE_HAND= ACTION_ITEMS= SHARE_VIEWS= HUMOUR= VOICE_MODEL= VOICE_EXPRESSIONS= VOICE_SPEED= VOICE_STABILITY= MEETING_LANGUAGE= SLIDES_PLATFORMS= SLIDES_FOLLOW_UP_SECONDS= SESSION_ANSWER_SECONDS= MODEL_PROVIDER= MODEL_BASE_URL= MODEL_API_KEY= AGENT_MODEL= ALEX_MODEL= MINUTES_MODEL= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
   assert.deepEqual(scripts, {
     start: 'TSX_DISABLE_CACHE=1 tsx src/server.ts',
     join: 'TSX_DISABLE_CACHE=1 tsx src/cli/join.ts',

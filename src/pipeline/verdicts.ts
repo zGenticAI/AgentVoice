@@ -6,6 +6,7 @@
 // with the transcript, when Alex is asked to leave or removed.
 import type { Attention } from '../brain/attention.ts'
 import { type LineVerdict, WHY_MAX_LINES } from '../bridge.ts'
+import { config } from '../config.ts'
 import { identity } from '../identity.ts'
 
 const NAME = identity.name
@@ -166,7 +167,7 @@ const OUTCOMES: Record<Outcome, (v: Verdict) => string> = {
     'Asked during the consent line, and dropped before the line was over: something said after it took its place (another question, or never mind), ' +
     `or ${NAME}'s bot page went.`,
   joined: () => `Taken together with the line said straight after it: what came of the two is told there.`,
-  failed: () => `${NAME} could not answer: Claude or ElevenLabs failed (the service log has the error).`,
+  failed: () => `${NAME} could not answer: ${config.models.called} or ElevenLabs failed (the service log has the error).`,
   slide_command: () => `${NAME} did what the command asked of the slides, if it could then.`,
 }
 

@@ -20,6 +20,7 @@ docs/in-a-meeting.md
 docs/languages.md
 docs/make-it-yours.md
 docs/minutes-and-data.md
+docs/models.md
 docs/opencode.md
 docs/presenting.md
 docs/security.md
@@ -36,6 +37,7 @@ public/pcm-worklet.js
 public/share-test.html
 public/slides.html
 public/slides.js
+src/addresses.ts
 src/brain/additions.ts
 src/brain/attention-local.ts
 src/brain/attention.ts
@@ -91,6 +93,10 @@ src/languages.ts
 src/live-fetch.ts
 src/local-token.ts
 src/minutes.ts
+src/models/answer-text.ts
+src/models/client.ts
+src/models/compatible.ts
+src/models/providers.ts
 src/name-check.ts
 src/name-corpus.ts
 src/network.ts

@@ -63,7 +63,7 @@ Usage: agentvoice <command> [options]
 Set up
   init                          Make your AgentVoice folder (~/.agentvoice, or AGENTVOICE_HOME) from the examples:
                                 .env, profile.md, data/brief.md and briefs/. It never overwrites a file.
-  check                         Check your settings, and try the Anthropic, Deepgram and ElevenLabs keys.
+  check                         Check your settings, and try the model's, Deepgram's and ElevenLabs' keys.
   start                         Run the voice service in this terminal (Ctrl-C stops it).
   service install [--replace]   Keep the voice service running: launchd on macOS, systemd on Linux.
   service print [launchd|systemd]

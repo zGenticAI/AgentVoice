@@ -1621,12 +1621,12 @@ async function main(): Promise<void> {
   // The service never runs with a name it can't hear, or one that would make it leave by mistake, or a
   // participant-list name that doesn't say it is an AI, or without knowing whose assistant it is.
   checkNameAtStartup()
-  // Nor with a Recall region its key can't work in (there is no default), or a bot page that would join deaf, or not
+  // Nor with a model provider it can't be sure of: meeting words would go where the owner didn't mean them to. Nor with a Recall region its key can't work in (there is no default), or a bot page that would join deaf, or not
   // say it is an AI: the page is read and checked here, once, and that copy is served. Nor with a profile that
   // PROFILE_FILE names but can't be read: it holds the owner's Never share and Never open. Before the data folder is
   // touched: nothing is made for a service that stops.
   const agentPage = loadAgentPage(config.agentPageFile, identity)
-  const problem = recallRegionProblem(config.recallRegion) || agentPage.problem || PROFILE.problem
+  const problem = config.models.problem || recallRegionProblem(config.recallRegion) || agentPage.problem || PROFILE.problem
   if (problem) throw new Error(problem)
   for (const warning of [...retiredSettings(process.env), ...PROFILE.warnings]) console.warn(warning)
   // Transcripts, minutes, the brief, the local token and the control socket: reachable by you only. Installed from npm,

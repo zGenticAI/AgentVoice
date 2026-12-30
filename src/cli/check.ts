@@ -6,7 +6,7 @@
 import path from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import WebSocket from 'ws'
-import { spokenThinking, systemPrompt } from '../brain/brain.ts'
+import { Brain, spokenThinking, systemPrompt } from '../brain/brain.ts'
 import { WORDS } from '../commands.ts'
 import { INSTALL_MODE, OWNER_DIR, PACKAGE_DIR, VOICE_MODELS, config, keyBroken, publicUrlProblem, recallRegionProblem } from '../config.ts'
 import { HOME_SETTING } from '../env.ts'
@@ -18,6 +18,8 @@ import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
 import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, NOT_YET_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
+import { modelClient } from '../models/client.ts'
+import { ModelError } from '../models/compatible.ts'
 import { checkName, checkOwner, describeName } from '../name-check.ts'
 import { SAMPLE_RATE } from '../pipeline/deepgram.ts'
 import { defaultVoiceProblem } from '../default-voices.ts'
@@ -49,6 +51,42 @@ async function checkAnthropic(): Promise<string> {
   })
   const text = msg.content.find(b => b.type === 'text')
   return `${config.model} replied "${text?.type === 'text' ? text.text.trim() : '(no text)'}"`
+}
+
+/** The slowest first sentence (ms) that doesn't leave a meeting waiting. */
+const PROMPT_ENOUGH_MS = 3_000
+
+/**
+ * The model of another provider (MODEL_PROVIDER), asked as a meeting asks it: with the whole rules and the tools, since
+ * some models take one and not the other. Then whether it hands a question about the owner's work to their session.
+ */
+async function checkOtherModel(): Promise<string> {
+  const brain = new Brain()
+  const ask = async (latest: string) => {
+    const from = performance.now()
+    const said: string[] = []
+    let first = 0
+    let handed = false
+    for await (const event of brain.respond({ transcript: '', latest, brief: '', signal: AbortSignal.timeout(120_000) })) {
+      if (event.kind === 'refused') throw new Error(`${config.model} declined to answer`)
+      if (event.kind === 'say') said.push(event.text)
+      if (event.kind === 'say') first ||= performance.now() - from
+      if (event.kind === 'ask_session') handed = true
+    }
+    return { said: said.join(' '), first, handed }
+  }
+  const ready = await ask(`${identity.name}, say "ready" and nothing else.`)
+  // The first request may have been made more than once, to learn what this service takes: time the next one.
+  const again = await ask(`${identity.name}, say "ready" once more.`)
+  const work = await ask(`${identity.name}, which release did ${identity.owner} ship last week, and what was in it?`)
+  if (config.minutesModel !== config.model) {
+    await modelClient().messages.create({ model: config.minutesModel, max_tokens: 64, output_config: { effort: 'medium' }, messages: [{ role: 'user', content: 'Say "ready" and nothing else.' }] })
+  }
+  const warnings = [
+    again.first > PROMPT_ENOUGH_MS ? `its first sentence took ${(again.first / 1000).toFixed(1)} s: in a meeting, over ${PROMPT_ENOUGH_MS / 1000} s feels slow. Try a faster model.` : '',
+    work.handed ? '' : `asked about ${identity.owner}'s work, it answered itself instead of handing the question to your session. It may guess in a meeting: try another model (${WORDS.doc('models')}).`,
+  ].filter(Boolean)
+  return `${config.model} replied "${ready.said || '(no text)'}"${again.first ? `, and began its next reply after ${(again.first / 1000).toFixed(2)} s` : ''}${work.handed ? ', and handed a question to your session' : ''}${warnings.map(w => `\n  Warning: ${w}`).join('')}`
 }
 
 function checkDeepgram(): Promise<string> {
@@ -90,7 +128,9 @@ async function checkElevenLabs(): Promise<string> {
 }
 
 const checks: [string, string[], () => Promise<string>][] = [
-  ['Anthropic', ['ANTHROPIC_API_KEY'], checkAnthropic],
+  config.models.provider === 'anthropic'
+    ? ['Anthropic', ['ANTHROPIC_API_KEY'], checkAnthropic]
+    : [config.models.label, config.models.needsKey || process.env.MODEL_API_KEY?.trim() ? ['MODEL_API_KEY'] : [], checkOtherModel],
   ['Deepgram', ['DEEPGRAM_API_KEY'], checkDeepgram],
   ['ElevenLabs', ['ELEVENLABS_API_KEY', 'ELEVENLABS_VOICE_ID'], checkElevenLabs],
 ]
@@ -260,7 +300,17 @@ else console.log(
     : `  Slides: presenting is off on every platform (SLIDES_PLATFORMS: add one once the screen-share test passes there, ${WORDS.doc('share-test')})`,
 )
 
-for (const [name, keys, run] of checks) {
+// Whose model answers, and so where the meeting's words go. The service won't start with a provider it can't be sure of.
+const { models } = config
+if (models.problem) {
+  failed++
+  console.log(`✗ Model: ${models.problem}`)
+} else {
+  const where = models.provider === 'anthropic' ? 'Claude, at Anthropic' : `${models.label} at ${models.baseUrl}${models.local ? ', on your own computer or network' : ''}`
+  console.log(`  Answers and minutes: from ${where} (MODEL_PROVIDER)`)
+}
+
+for (const [name, keys, run] of models.problem ? checks.slice(1) : checks) {
   const shape = keys.map(keyShape).filter(Boolean)
   if (shape.length) {
     failed++
@@ -272,10 +322,13 @@ for (const [name, keys, run] of checks) {
   } catch (err) {
     failed++
     // Whatever a library's message quotes, never a key.
-    console.log(`✗ ${name}: ${printableLine(redact((err as Error).message, SECRETS))}`)
+    const detail = err instanceof ModelError ? err.detail().slice(0, 400) : ''
+    // OpenAI's newest models take tools only where this doesn't ask.
+    const other = /\/v1\/responses/.test(detail) ? ` This model can't be used here, whatever that suggests: set AGENT_MODEL to another (${WORDS.doc('models')}).` : ''
+    console.log(`✗ ${name}: ${printableLine(redact(`${(err as Error).message}${detail ? `: ${detail}` : ''}`, SECRETS))}${other}`)
   }
 }
 console.log(
-  failed ? `\n${failed} check(s) failed. Fix ${WORDS.envFile}, then run ${WORDS.run('check')} again.` : '\nThe settings are complete, and Anthropic, Deepgram and ElevenLabs all work.',
+  failed ? `\n${failed} check(s) failed. Fix ${WORDS.envFile}, then run ${WORDS.run('check')} again.` : `\nThe settings are complete, and ${models.provider === 'compatible' ? 'the model' : models.label}, Deepgram and ElevenLabs all work.`,
 )
 process.exit(failed ? 1 : 0)

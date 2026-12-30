@@ -177,7 +177,7 @@ test('a unit is read back as launchd and systemd read it: its folder, and its pr
   assert.deepEqual([serviceKind('darwin'), serviceKind('linux'), serviceKind('win32')], ['launchd', 'systemd', null])
 })
 
-const keysEmpty = { ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
+const keysEmpty = { MODEL_PROVIDER: '', MODEL_BASE_URL: '', MODEL_API_KEY: '', ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
 
 test('installed, agentvoice check prints the Folders block before its checks, with its warnings', { timeout: 60_000 }, t => {
   const at = installedPackage(t)

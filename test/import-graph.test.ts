@@ -109,7 +109,7 @@ test('only the converter names pdf.js or the native canvas, anywhere in src/', (
 
 const networkPackages = (g: Graph) =>
   [...g.packages.keys()].filter(p => /^(node:)?(http|https|http2|net|tls|dgram|dns)$/.test(p) || /^(ws|@anthropic-ai\/sdk|@modelcontextprotocol\/sdk)(\/|$)/.test(p))
-const SERVICES = ['src/recall.ts', 'src/brain/brain.ts', 'src/pipeline/deepgram.ts', 'src/pipeline/tts.ts', 'src/server.ts']
+const SERVICES = ['src/recall.ts', 'src/brain/brain.ts', 'src/models/client.ts', 'src/models/compatible.ts', 'src/pipeline/deepgram.ts', 'src/pipeline/tts.ts', 'src/server.ts']
 
 test('npm run slides reaches no network code: no HTTP, sockets, Recall, Claude, Deepgram or ElevenLabs', () => {
   // Its status and control are loaded on their own (below): prepare, check, list and delete never reach them.

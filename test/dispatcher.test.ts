@@ -25,7 +25,7 @@ const DISPATCHER = 'src/cli/agentvoice.ts'
 const dispatch = (args: string[], { root = ROOT, env = envFor({}), cwd = ROOT }: { root?: string; env?: Record<string, string>; cwd?: string } = {}) =>
   spawnSync(TSX, [path.join(root, DISPATCHER), ...args], { env, cwd, encoding: 'utf8', timeout: 60_000 })
 
-const keysEmpty = { ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
+const keysEmpty = { MODEL_PROVIDER: '', MODEL_BASE_URL: '', MODEL_API_KEY: '', ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '', RECALL_API_KEY: '' }
 
 /** What agentvoice --help prints (spec 2.5), but for its last line. */
 const helpText = (version: string, last: string) => `AgentVoice ${version}: a voice assistant for your Zoom, Google Meet and Microsoft Teams meetings.
@@ -35,7 +35,7 @@ Usage: agentvoice <command> [options]
 Set up
   init                          Make your AgentVoice folder (~/.agentvoice, or AGENTVOICE_HOME) from the examples:
                                 .env, profile.md, data/brief.md and briefs/. It never overwrites a file.
-  check                         Check your settings, and try the Anthropic, Deepgram and ElevenLabs keys.
+  check                         Check your settings, and try the model's, Deepgram's and ElevenLabs' keys.
   start                         Run the voice service in this terminal (Ctrl-C stops it).
   service install [--replace]   Keep the voice service running: launchd on macOS, systemd on Linux.
   service print [launchd|systemd]

@@ -1,6 +1,7 @@
 // How long each answer took, stage by stage, for the service's log: one [timing] line per question, so a slow answer in a
 // real meeting shows where its time went. Only times, how the turn ended, what came of the question and whether Claude's
 // prompt cache was used: never a word of what was said, nor who or which meeting.
+import { config } from '../config.ts'
 import type { Outcome } from './verdicts.ts'
 
 /** What a stage of an answer is marked for, in the order they usually come. */
@@ -74,7 +75,7 @@ export class AnswerTimer {
     const sound = at.get('sound')
     const stages: string[] = []
     if (started >= 10) stages.push(`waited for the consent line ${seconds(started)}`)
-    if (said !== undefined) stages.push(`Claude ${seconds(said - started)}${words === undefined ? '' : ` (first words ${seconds(words - started)})`}`)
+    if (said !== undefined) stages.push(`${config.models.called} ${seconds(said - started)}${words === undefined ? '' : ` (first words ${seconds(words - started)})`}`)
     if (voice !== undefined) stages.push(`voice ${seconds(voice - (said ?? started))}`)
     // Under this, it is only the time between two lines of code.
     if (sound !== undefined && voice !== undefined && sound - voice >= 10) stages.push(`waited for someone talking ${seconds(sound - voice)}`)

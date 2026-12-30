@@ -1,15 +1,16 @@
-// Meeting minutes: written by Claude from the transcript once a meeting has ended normally.
+// Meeting minutes: written by Claude, or the model .env names (src/models/), from the transcript once a meeting has ended normally.
 // Never after "<name>, please leave" or when the host removed the assistant (the transcript is deleted then),
 // not when Recall cannot confirm how the bot left (the transcript is kept), and not when nobody spoke.
 // Kept in data/minutes, under the transcript's file name, and deleted with the transcripts after
 // TRANSCRIPT_RETENTION_DAYS (sweepOldRecords in transcript.ts).
 import fs from 'node:fs'
 import path from 'node:path'
-import Anthropic from '@anthropic-ai/sdk'
+import type Anthropic from '@anthropic-ai/sdk'
 import { config } from './config.ts'
 import { type Names, PARTICIPANT_LABEL, SLIDES_LABEL, identity } from './identity.ts'
 import { IN_CHAT } from './chat.ts'
 import { type LanguagePack, PACK } from './languages.ts'
+import { type Reply, modelClient } from './models/client.ts'
 import { CUT_OFF } from './pipeline/playback.ts'
 import { MINUTES_DIR } from './transcript.ts'
 import { cutText, stripBlockTags } from './untrusted.ts'
@@ -37,10 +38,10 @@ export interface MinutesInput {
   endedAt: Date
 }
 
-/** The part of the Anthropic client the minutes use, so tests can pass a fake. */
+/** The part of the model's client the minutes use, so tests can pass a fake. */
 export interface MinutesClient {
   messages: {
-    create(body: Anthropic.MessageCreateParamsNonStreaming, options?: { signal?: AbortSignal }): PromiseLike<Anthropic.Message>
+    create(body: Anthropic.MessageCreateParamsNonStreaming, options?: { signal?: AbortSignal }): PromiseLike<Reply>
   }
 }
 
@@ -160,38 +161,40 @@ export function minutesFile(transcriptFile: string, dir = MINUTES_DIR): string {
   return path.join(dir, path.basename(transcriptFile))
 }
 
-let client: Anthropic | null = null
+let client: MinutesClient | null = null
 
 /**
- * Asks Claude for the minutes once and writes them (0600). Resolves with the file, or throws
- * with the reason: Claude declined, returned nothing, failed or took too long.
+ * Asks the model for the minutes once and writes them (0600). Resolves with the file, or throws
+ * with the reason: it declined, returned nothing, failed or took too long.
  */
 export async function writeMinutes(
   input: MinutesInput,
   opts: { dir?: string; client?: MinutesClient; model?: string; timeoutMs?: number } = {},
 ): Promise<string> {
   const { dir = MINUTES_DIR, model = config.minutesModel, timeoutMs = MINUTES_TIMEOUT_MS } = opts
-  const claude: MinutesClient = opts.client ?? (client ??= new Anthropic())
+  const writer: MinutesClient = opts.client ?? (client ??= modelClient())
+  const { called } = config.models
+  const Called = called[0].toUpperCase() + called.slice(1)
   const signal = AbortSignal.timeout(timeoutMs)
-  let message: Anthropic.Message
+  let message: Reply
   try {
-    message = await claude.messages.create(minutesRequest(input, model), { signal })
+    message = await writer.messages.create(minutesRequest(input, model), { signal })
   } catch (err) {
-    if (signal.aborted) throw new Error(`Claude took longer than ${Math.ceil(timeoutMs / 1000)} s`)
+    if (signal.aborted) throw new Error(`${Called} took longer than ${Math.ceil(timeoutMs / 1000)} s`)
     throw err
   }
   if (message.stop_reason === 'refusal') {
     const category = message.stop_details?.category
-    throw new Error(`Claude declined to write the minutes${category ? ` (${category})` : ''}`)
+    throw new Error(`${Called} declined to write the minutes${category ? ` (${category})` : ''}`)
   }
   let body = message.content
     .flatMap(block => (block.type === 'text' ? [block.text] : []))
     .join('')
     .trim()
   if (!body && message.stop_reason === 'max_tokens') {
-    throw new Error(`Claude used the whole length limit (${MINUTES_MAX_TOKENS} tokens) thinking, before writing any minutes`)
+    throw new Error(`${Called} used the whole length limit (${MINUTES_MAX_TOKENS} tokens) thinking, before writing any minutes`)
   }
-  if (!body) throw new Error('Claude returned no minutes')
+  if (!body) throw new Error(`${Called} returned no minutes`)
   if (message.stop_reason === 'max_tokens') {
     console.warn('[minutes] the minutes reached the length limit and stop short')
     body += '\n\n_(The minutes stop here: they reached the length limit.)_'
@@ -200,7 +203,7 @@ export async function writeMinutes(
   const file = minutesFile(input.transcriptFile, dir)
   const title = `# Minutes: ${meetingTime(input.startedAt, input.endedAt)}, ${input.platform ?? 'online meeting'}`
   const note =
-    `_Written by Claude (${model}) from ${identity.name}'s speech-recognition transcript, ${path.basename(input.transcriptFile)}. ` +
+    `_Written by ${called === 'Claude' ? 'Claude' : 'an AI model'} (${model}) from ${identity.name}'s speech-recognition transcript, ${path.basename(input.transcriptFile)}. ` +
     `Names and words may be misheard${input.named ? ', and a line matched to the wrong person' : ''}: check before relying on them._`
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.writeFileSync(file, `${title}\n\n${note}\n\n${body}\n`, { mode: 0o600 })

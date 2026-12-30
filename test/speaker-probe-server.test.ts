@@ -618,7 +618,7 @@ test('npm run join --speaker-probe asks for the probe, and is refused by a servi
 })
 
 test('npm run check says whether the speaker probe is on, and what it does when it is', { timeout: 30_000 }, async () => {
-  const keys = { ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '' }
+  const keys = { MODEL_PROVIDER: '', MODEL_BASE_URL: '', MODEL_API_KEY: '', ANTHROPIC_API_KEY: '', DEEPGRAM_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_ID: '' }
   const on = await runCli('src/cli/check.ts', [], { ...keys, SPEAKER_PROBE: '1' })
   assert.match(on.out, /^ {2}Speaker probe: on\. SPEAKER_PROBE is on: a meeting joined with npm run join -- "<link>" --speaker-probe .*test meetings whose participants have agreed/m)
   const off = await runCli('src/cli/check.ts', [], { ...keys, SPEAKER_PROBE: '' })
