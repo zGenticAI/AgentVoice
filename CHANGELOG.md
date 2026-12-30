@@ -2,12 +2,14 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
-## Unreleased
+## 0.8.0
+
+Alex's answers and the minutes can come from another provider's model than Claude, or from one on your own computer, and presenting follows what people ask for: the backup slides, one slide walked through, a plain answer when there is no next slide. Claude stays the default. The slide changes come from a real test meeting, but this release itself has been tested with stand-ins for the services, not in a real meeting: try one you host first.
 
 ### New
 
 - Alex's answers and the minutes can come from another provider's model than Claude: OpenAI, Azure OpenAI, Gemini, Groq, Mistral, DeepSeek, xAI, Together AI, OpenRouter, any other service with an OpenAI-compatible endpoint, or a model on your own computer (Ollama, LM Studio, vLLM). Set `MODEL_PROVIDER`, `MODEL_API_KEY` and `AGENT_MODEL`, with `MODEL_BASE_URL` where the address isn't known, and run `npm run check`, which tries the model as a meeting would and says whether it hands questions to your session. The meeting's words then go to that provider. Claude stays the default, and nothing changes with it. Other models have not been tried in a real meeting yet ([Choosing the model](docs/models.md)).
-- "Alex, present the backup slides" goes through every slide marked `on-request: yes`, one after another, from your script, with questions and pauses as in the rest of the deck. After the last slide it then goes back to questions; in the middle of a presentation, "carry on" goes back to where it was. "Show us the rest of the slides" works too, and from your session or the terminal it is the action `backup` ([The backup slides](docs/presenting.md#the-backup-slides), [#46](https://github.com/zGenticAI/AgentVoice/issues/46)).
+- "Alex, present the backup slides" goes through every slide marked `on-request: yes`, one after another, from your script, with questions and pauses as in the rest of the deck. After the last slide it then goes back to questions; in the middle of a presentation, "carry on" goes back to where it was. After the last slide, "show us the rest of the slides" works too; before that, it carries on with the main slides. From your session or the terminal it is the action `backup` ([The backup slides](docs/presenting.md#the-backup-slides), [#46](https://github.com/zGenticAI/AgentVoice/issues/46)).
 - "Alex, walk us through it", "present this slide" and "explain this slide" say the script of the slide on screen. "Go to slide 24 and walk through it", "present slide 24" and "walk us through slide 24" show the slide and present it at once ([#47](https://github.com/zGenticAI/AgentVoice/issues/47)).
 
 ### Changed
@@ -26,8 +28,10 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 ### What you need to do
 
-- [Upgrade](README.md#upgrading) the service and your coding session together, between meetings: an older session does not know the action `backup`.
-- Nothing for the choice of model, unless you want another than Claude.
+- **Follow [Upgrading](README.md#upgrading) to its end**, between meetings: update, run the service's and your client's setup again, then restart your coding session. Service and session need to be the same version: an older session does not know the action `backup`.
+- **To stay with Claude,** nothing. Only if `AGENT_MODEL` or `MINUTES_MODEL` names a model without "claude" in its name, and `ANTHROPIC_BASE_URL` is not set, the service now refuses to start and says what to set.
+- **For another provider's model,** follow [Choosing the model](docs/models.md), run `npm run check` (`agentvoice check` if you installed from npm), and try a meeting you host. If `MINUTES_MODEL` is set, it has to name one of that provider's models too. What is said in your meetings then goes to that provider: read its terms, and tell people if your notice names the services you use.
+- **Check your voice** now, if you haven't yet: ElevenLabs says its Default voices expire on 31 December 2026. With one that has gone, Alex still greets a meeting but can't answer in it. `npm run check` warns if yours is one of them.
 
 ## 0.7.0
 

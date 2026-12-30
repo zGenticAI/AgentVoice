@@ -167,7 +167,7 @@ Anyone who says the name can steer it, by these phrases only, said to Alex as th
 - start: "Alex, start the presentation", "begin the slides", "present your slides", "start presenting", "start from slide 4";
 - move: "Alex, next slide" (or "next page"), "skip this slide", "go back", "previous slide", "one page back", "go to slide 5" (or "show slide five", "go to the last slide"), "go through that slide again";
 - have a slide presented from Sam's script: "Alex, walk us through it", "present this slide", "explain this slide", "present slide 24", "go to slide 24 and walk through it";
-- the backup slides, one after another: "Alex, present the backup slides", "go through all the backup slides", "show us the rest of the slides" ([The backup slides](presenting.md#the-backup-slides));
+- the backup slides, one after another: "Alex, present the backup slides", "go through all the backup slides", and after the last slide "show us the rest of the slides" ([The backup slides](presenting.md#the-backup-slides));
 - pause: "Alex, pause", "wait", "hold on", "hang on", "one moment", "give me a second";
 - carry on: "Alex, carry on", "continue", "go on", "keep going", "resume", "go ahead", "back to the slides";
 - stop: "Alex, stop presenting", "stop sharing", "stop the screen sharing", "you can stop sharing now", "stop the presentation", "close the slides", "that's enough slides";
