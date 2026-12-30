@@ -416,7 +416,7 @@ async function serve(t: TestContext, over: { chatQuestions?: boolean; raiseHand?
   const plans: BotPlan[] = []
   const got: RecallChatMessage[] = []
   const service = createServers(
-    { port: 0, host: '127.0.0.1', controlSocket, publicUrl: 'https://assistant.example.com', agentPageToken: 'p'.repeat(48), localToken, dataDir, maxMeetings: 5, maxMeetingMinutes: 180, speakerNames: [], ...over },
+    { port: 0, host: '127.0.0.1', controlSocket, publicUrl: 'https://assistant.example.com', pageSecret: 'p'.repeat(48), localToken, dataDir, maxMeetings: 5, maxMeetingMinutes: 180, speakerNames: [], ...over },
     {
       createBot: async plan => ({ id: `bot-${plans.push(plan)}` }),
       leaveCall: async () => {},

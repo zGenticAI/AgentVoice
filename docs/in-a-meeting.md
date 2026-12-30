@@ -195,6 +195,7 @@ The bot page talks to the service over the internet and your tunnel, and either 
 - The page plays on what it already had of Alex's voice. The transcript keeps the part of a line that reached the page, and ends it in "(cut off)" when the rest didn't.
 - While the page is away, Alex hears nothing: what is said then is not heard, an answer the drop cut off is not finished, and a question asked just before the drop is kept in the transcript but not answered. Ask again once the page is back. "Alex, never mind" said just before the drop stops what the page still plays once it is back, and "Alex, please leave" still counts: Alex keeps nothing, and leaves without a goodbye, since nobody could hear one.
 - If the page isn't back within a minute, the meeting ends for Alex: the bot leaves the call, and the part it heard gets minutes. If the meeting itself ended as the page went, or Alex was removed, Recall says so within seconds, and it ends at once, as it would have with the page there.
+- With the [automatic tunnel](setup.md#the-automatic-tunnel), a short network drop is like any other. If the tunnel's program itself ends, its address is gone, the page can't come back, and the meeting ends for Alex after that minute. Send it in again once the tunnel has its new address, a few seconds later as a rule.
 
 ## If Alex doesn't answer
 

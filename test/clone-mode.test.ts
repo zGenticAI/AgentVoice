@@ -107,7 +107,7 @@ test("a clone's npm run check says what it said: .env, npm run, docs/ and the pr
   assert.equal(none.status, 1, none.stderr)
   for (const line of [
     '  Profile: none at profile.md, so every section has its generic default (copy profile.example.md to start one).',
-    "✗ Bot link: AGENT_PAGE_TOKEN is not set. Set it in .env to the output of openssl rand -hex 24. PUBLIC_URL is not set. Set it in .env to your tunnel's https address (such as https://assistant.example.com).",
+    "✗ Bot link: PUBLIC_URL is not set. Set it in .env to your tunnel's https address (such as https://assistant.example.com), or have the service open a free tunnel by itself: npm run tunnel.",
     '  Speaker probe: off (SPEAKER_PROBE, for test meetings only: docs/speaker-probe.md)',
     '  Speaker names: off, so everyone but Alex is "Speaker" (SPEAKER_NAMES: docs/speaker-names.md)',
     '  Questions in the meeting chat: not read (CHAT_QUESTIONS)',
@@ -229,7 +229,7 @@ See docs/presenting.md.`,
   assert.deepEqual(warned, ['[identity] ALEX_BOT_NAME is now called AGENT_BOT_NAME. It still works for now: rename it in .env.'])
 })
 
-test("package.json's scripts are 0.2.0's, with no compiled code kept in /tmp (TSX_DISABLE_CACHE), AGENTVOICE_HOME cleared for the tests like the other settings, and the package checks", () => {
+test("package.json's scripts are 0.2.0's and tunnel, with no compiled code kept in /tmp (TSX_DISABLE_CACHE), AGENTVOICE_HOME cleared for the tests like the other settings, and the package checks", () => {
   const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts
   const test020 =
     'TSX_DISABLE_CACHE=1 AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
@@ -245,6 +245,7 @@ test("package.json's scripts are 0.2.0's, with no compiled code kept in /tmp (TS
     'speaker-report': 'TSX_DISABLE_CACHE=1 tsx src/cli/speaker-report.ts',
     'flux-probe': 'TSX_DISABLE_CACHE=1 tsx src/cli/flux-probe.ts',
     slides: 'TSX_DISABLE_CACHE=1 tsx src/cli/slides.ts',
+    tunnel: 'TSX_DISABLE_CACHE=1 tsx src/cli/tunnel.ts',
     test: test020.replace('AGENTVOICE_CLIENT= ', 'AGENTVOICE_CLIENT= AGENTVOICE_HOME= '),
     typecheck: 'tsc --noEmit',
     'check-package': 'TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts',

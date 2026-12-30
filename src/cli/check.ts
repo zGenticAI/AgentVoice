@@ -17,6 +17,7 @@ import { agentvoiceCommand } from '../setup/node-path.ts'
 import { cloneFileWarnings } from '../local-token.ts'
 import { cloneHomeNote, folderReport } from './check-folders.ts'
 import { PACK } from '../languages.ts'
+import { automaticTunnel, tunnelOutdated } from '../tunnel/program.ts'
 import { BACK_LINE, GOODBYE_LINE, HELLO_LINE, IN_CHAT_POST, JOIN_LINE, NO_JOKES_LINE, NOT_YET_LINE, POSTED_LINE, PROGRESS_LINES, QUIET_POST, SLIDES_LINES, SLOW_LINES, SOURCE_LINES, joinChatMessage } from '../consent.ts'
 import { IDENTITY_WARNINGS, identity } from '../identity.ts'
 import { MINUTES_MAX_TOKENS } from '../minutes.ts'
@@ -259,12 +260,16 @@ if (region) {
   console.log(`✓ Recall: region ${config.recallRegion} (the key is first used when the assistant joins a meeting)`)
 }
 
-// The bot's link: the page token, and the tunnel's https address the bot loads its page from. That the tunnel works is
-// for curl to show once the service runs: this only checks what the settings can show.
-const link = [config.agentPageToken ? '' : `AGENT_PAGE_TOKEN is not set. Set it in ${WORDS.envFile} to the output of openssl rand -hex 24.`, publicUrlProblem(config.publicUrl)].filter(Boolean)
-if (link.length) {
+// The bot's link: the tunnel's https address the bot loads its page from. That the tunnel works is for curl to show once
+// the service runs: this only checks what the settings can show. The automatic tunnel's is made at each start.
+const automatic = config.publicUrl ? null : automaticTunnel(config.dataDir)
+const link = automatic ? ('problem' in automatic ? `${automatic.problem} Turn it on again: ${WORDS.run('tunnel')}.` : '') : publicUrlProblem(config.publicUrl)
+if (link) {
   failed++
-  console.log(`✗ Bot link: ${link.join(' ')}`)
+  console.log(`✗ Bot link: ${link}`)
+} else if (automatic && 'program' in automatic) {
+  console.log(`✓ Bot link: the automatic tunnel, with a new address at each start (once the service runs, ${WORDS.run('tunnel', 'status')} says which)`)
+  if (tunnelOutdated(automatic)) console.log(`  ${tunnelOutdated(automatic)}`)
 } else {
   console.log(`✓ Bot link: ${config.publicUrl}/agent (once the service runs, curl ${config.publicUrl}/health should print {"ok":true})`)
 }

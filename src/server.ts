@@ -23,7 +23,7 @@ import http from 'node:http'
 import type { AddressInfo, ListenOptions } from 'node:net'
 import path from 'node:path'
 import type { Duplex } from 'node:stream'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
 import { Brain } from './brain/brain.ts'
@@ -61,6 +61,8 @@ import type { RecallChatMessage } from './speakers/events.ts'
 import { SpeakerNames } from './speakers/names.ts'
 import { PROBE_OFF, PROBE_ON, SpeakerProbe } from './speakers/probe.ts'
 import { RECORD_DIRS, sweepOldRecords } from './transcript.ts'
+import { automaticTunnel, tunnelOutdated } from './tunnel/program.ts'
+import { QuickTunnel, endLeftoverTunnel } from './tunnel/quick.ts'
 
 const PUBLIC_DIR = path.join(ROOT, 'public')
 // What the meeting bot loads through the tunnel, besides the agent page: its scripts.
@@ -73,6 +75,9 @@ const PAGE_WAIT_MS = 15 * 60_000
 // gave it); then the session ends, and its bot is made sure to be out of the call. A minute covers a tunnel or a router
 // restarting.
 const RECONNECT_MS = 60_000
+// How long a join waits for the automatic tunnel's address to answer: one is there within seconds of the service's start.
+const TUNNEL_WAIT_MS = 20_000
+const TUNNEL_RESTART = 'The automatic tunnel was turned on after the voice service started: restart the service, then try again.'
 // A page not heard from for this long (no audio, no answer to a ping) has dropped, though its socket may still look
 // open: a connection that died on the way can stay so for many minutes. Every quarter of it the page is sent
 // {type: 'hb'} and a ping; the page, which can't see pings, counts the same silence from its side (public/agent.js).
@@ -263,8 +268,10 @@ export interface ServiceConfig {
   host: string
   /** The control listener's Unix socket (see src/control-socket.ts). */
   controlSocket: string
+  /** The owner's own public address (PUBLIC_URL); '' for none: the automatic tunnel's is used then, if it is on. */
   publicUrl: string
-  agentPageToken: string
+  /** What the bot pages' tokens are made from (pageToken): new for each service, unless a test passes one. */
+  pageSecret?: string
   /**
    * The bot page served at /agent, filled in and checked (loadAgentPage in src/pages.ts: AGENT_PAGE_FILE's page, or
    * public/agent.html). Without one, public/agent.html with this process's names, read when the service is made.
@@ -366,7 +373,15 @@ export interface ServiceDeps<S extends ServiceSession> {
    * stopScreenshare, unless a test passes fakes): the screen-share test, and a meeting's slides.
    */
   screenshare?: { start(botId: string, url: string): Promise<number>; stop(botId: string): Promise<number> }
+  /** The automatic tunnel (src/tunnel/quick.ts), if it is on: asked for the public address when there is no PUBLIC_URL. */
+  tunnel?: Pick<QuickTunnel, 'url' | 'problem' | 'ready'>
 }
+
+/**
+ * The token in the address of a meeting's bot page, which also opens its audio: the meeting's own, so that nothing the
+ * tunnel, Recall or a log saw of one meeting is of any use for another.
+ */
+export const pageToken = (secret: string, key: string): string => createHmac('sha256', secret).update(key).digest('base64url')
 
 export interface Service<S extends ServiceSession> {
   readonly publicServer: http.Server
@@ -375,6 +390,10 @@ export interface Service<S extends ServiceSession> {
   readonly sessions: ReadonlySet<S>
   /** The slide shares of the meetings with slides, and the public routes they answer (src/slides/share.ts). */
   readonly slides: SlideShares
+  /** The automatic tunnel's address is gone for good: bots that have not loaded their page from it are asked to leave. */
+  addressGone(url: string): void
+  /** Whether any meeting's page is connected now, or may still come back. */
+  pageConnected(): boolean
   /**
    * Listens on both listeners, then asks the bots a run that crashed left in their calls to leave (PENDING_BOTS_FILE):
    * also when the public port is taken, before it gives up.
@@ -410,6 +429,8 @@ const STOPPING = 'The voice service is stopping: try again once it has started a
 interface Meeting<S> {
   key: string
   botId: string
+  /** The public address its bot was given: the automatic tunnel's may be another by now. */
+  publicUrl?: string
   /** None for a bot a run that crashed left behind: no page is let in for it. */
   platform?: recall.Platform
   /**
@@ -480,10 +501,10 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     return text
   }
   const pendingFile = path.join(cfg.dataDir, PENDING_BOTS_FILE)
+  const pageSecret = cfg.pageSecret ?? randomBytes(32).toString('hex')
   const backoff = cfg.leaveBackoffMs?.length ? cfg.leaveBackoffMs : LEAVE_BACKOFF_MS
   // Meetings started through /api/join or join_meeting, keyed by the random key in the bot page URL, until their
-  // bot is out of the call. Only these keys open a bot session: the page token travels to Recall, the tunnel and the
-  // bot's browser, so it alone is not enough.
+  // bot is out of the call. Only these keys open a bot session, each with its own token.
   const meetings = new Map<string, Meeting<S>>()
   const sessions = new Set<S>()
   // Bots Recall is still creating: they hold their place under MAX_MEETINGS already, and stop() waits for them.
@@ -753,10 +774,26 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       if (off) throw new JoinError(off)
       if (slides.pageProblem) throw new JoinError(`The slides page can't be served, so no presentation could load: ${slides.pageProblem}`)
     }
-    if (!cfg.agentPageToken) throw new JoinError(`Set AGENT_PAGE_TOKEN in ${WORDS.envFile} first.`)
     // A page the bot can't load would leave it in the meeting, silent, until the page wait runs out or it is asked to leave.
-    const unreachable = publicUrlProblem(cfg.publicUrl)
-    if (unreachable) throw new JoinError(unreachable)
+    let publicUrl = cfg.publicUrl
+    if (!publicUrl && deps.tunnel) {
+      // The automatic tunnel's address, once it answers. Waited for here, before anything below is counted: another join
+      // may come meanwhile. The wait is part of what whoever asked allows the whole join.
+      const askedAt = Date.now()
+      const waitMs = Math.min(TUNNEL_WAIT_MS, patience.waitMs ?? TUNNEL_WAIT_MS)
+      const got = await deps.tunnel.ready(waitMs, patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal)
+      if (patience.signal?.aborted) throw new JoinError('Given up.')
+      if (stopping) throw new JoinError(STOPPING)
+      if ('problem' in got) throw new JoinError(got.problem)
+      publicUrl = got.url
+      if (patience.waitMs !== undefined) patience = { ...patience, waitMs: Math.max(0, patience.waitMs - (Date.now() - askedAt)) }
+    } else {
+      const unreachable = publicUrlProblem(publicUrl)
+      // The automatic tunnel may have been turned on since this service started, or its program may be gone.
+      const later = publicUrl ? null : automaticTunnel(cfg.dataDir)
+      if (later) throw new JoinError('problem' in later ? `${later.problem} Turn it on again, then restart the voice service: ${WORDS.run('tunnel')}.` : TUNNEL_RESTART)
+      if (unreachable) throw new JoinError(unreachable)
+    }
     if (stopping) throw new JoinError(STOPPING)
     const busy = liveMeetings() + creating.size
     if (busy >= cfg.maxMeetings) {
@@ -779,7 +816,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       }
     }
     const key = randomUUID()
-    const pageUrl = `${cfg.publicUrl}/agent?key=${key}&token=${cfg.agentPageToken}`
+    const pageUrl = `${publicUrl}/agent?key=${key}&token=${pageToken(pageSecret, key)}`
     // Speaker names, where SPEAKER_NAMES is on. Never beside the speaker probe, which changes nothing of a meeting.
     const naming = !probing && (cfg.speakerNames ?? config.speakerNames).includes(platform)
     // Nor are questions typed in the chat answered in a meeting with the probe.
@@ -795,7 +832,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const plan: recall.BotPlan = {
       meetingUrl,
       pageUrl,
-      ...(eventsToken ? { eventsUrl: recall.recallEventsUrl(cfg.publicUrl, key, eventsToken) } : {}),
+      ...(eventsToken ? { eventsUrl: recall.recallEventsUrl(publicUrl, key, eventsToken) } : {}),
       ...(naming ? { names: true } : {}),
       ...(chatting ? { chat: true } : {}),
       ...(!probing && cfg.raiseHand ? { hand: true } : {}),
@@ -817,7 +854,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       creating.delete(creation)
     }
     const pageWait = cfg.pageWaitMs ?? PAGE_WAIT_MS
-    const meeting: Meeting<S> = { key, botId: bot.id, platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own, ...(views ? { views } : {}) }
+    const meeting: Meeting<S> = { key, botId: bot.id, publicUrl, platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own, ...(views ? { views } : {}) }
     if (eventsToken) {
       // "Please leave", or a removal: Recall's connection goes at once, and takes nothing more.
       const onDiscard = () => meeting.events?.terminate()
@@ -831,10 +868,10 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
         timing: { silenceMs: cfg.recallSilenceMs, pingMs: cfg.recallPingMs },
       })
     }
-    if (sharing) meeting.shareTest = newShareTest(bot.id)
+    if (sharing) meeting.shareTest = newShareTest(bot.id, publicUrl)
     if (deck) {
       const botId = bot.id
-      const share = slides.create({ botId, images: deck.images, start: url => screenshare.start(botId, url), stop: () => screenshare.stop(botId) })
+      const share = slides.create({ publicUrl, botId, images: deck.images, start: url => screenshare.start(botId, url), stop: () => screenshare.stop(botId) })
       meeting.slides = { deck, share, platform }
     }
     meetings.set(key, meeting)
@@ -845,6 +882,11 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if (patience.signal?.aborted) {
       leave(meeting, 'whoever asked for it gave up')
       throw new JoinError(`Given up. The bot that was on its way (${bot.id}) is asked to leave.`)
+    }
+    // The automatic tunnel ended while Recall created it: its page's address is gone.
+    if (!cfg.publicUrl && deps.tunnel && deps.tunnel.url !== publicUrl) {
+      addressGone(publicUrl)
+      throw new JoinError(`The automatic tunnel ended while the bot was on its way, so it is asked to leave (${bot.id}). Try again in a minute.`)
     }
     // A bot whose page never comes (the tunnel was down, say) would sit in the call silent, at a cost.
     meeting.timer = setTimeout(() => leave(meeting, 'its page never connected'), pageWait)
@@ -866,16 +908,27 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   }
 
   /** A meeting's screen-share test: its page's address on the tunnel, with each share's token, and Recall's calls. */
-  function newShareTest(botId: string): ShareTest {
-    const pageOrigin = URL.parse(cfg.publicUrl)?.origin ?? ''
+  function newShareTest(botId: string, publicUrl: string): ShareTest {
+    const pageOrigin = URL.parse(publicUrl)?.origin ?? ''
     return new ShareTest({
       botId,
-      pageUrl: token => `${cfg.publicUrl}${SHARE_TEST_PAGE_PATH}?${new URLSearchParams({ t: token })}`,
+      pageUrl: token => `${publicUrl}${SHARE_TEST_PAGE_PATH}?${new URLSearchParams({ t: token })}`,
       pageOrigin,
       start: url => screenshare.start(botId, url),
       stop: () => screenshare.stop(botId),
       timing: cfg.shareTestTiming,
     })
+  }
+
+  /**
+   * The automatic tunnel's address is gone for good: the bots that were still to load their page from it never can, so
+   * they are asked to leave now rather than when the page wait runs out. A meeting whose page was connected has lost it,
+   * and ends once its reconnect window is over.
+   */
+  function addressGone(url: string): void {
+    for (const meeting of [...meetings.values()]) {
+      if (meeting.publicUrl === url && meeting.state === 'waiting') leave(meeting, 'the public address its page is at is gone')
+    }
   }
 
   /** The live share (or one in its grace) whose token this is, and its meeting: none for a meeting that is ending. */
@@ -1045,8 +1098,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     limitedLoggedAt = Date.now()
   }
 
-  /** Whether an address has the page token, as the bot's own page does (and the requests that page makes, as their Referer). */
-  const isBotPage = (url: URL | null): boolean => !!url && !!cfg.agentPageToken && sameSecret(url.searchParams.get('token') ?? '', cfg.agentPageToken)
+  /** Whether an address has a meeting's key and its page token, as the bot's own page does (and the requests that page makes, as their Referer). */
+  const isBotPage = (url: URL | null): boolean =>
+    !!url && sameSecret(url.searchParams.get('token') ?? '', pageToken(pageSecret, url.searchParams.get('key') ?? ''))
 
   /** Whether a page or script may go out now: the bot's always, a stranger's from the allowance. */
   function mayServe(req: http.IncomingMessage, url: URL): boolean {
@@ -1071,8 +1125,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true }), 'application/json')
     // The screen-share test's page: only while a share is on, with its token. Otherwise not found, as any other path.
     if (req.method === 'GET' && url.pathname === SHARE_TEST_PAGE_PATH) {
-      const host = URL.parse(cfg.publicUrl)?.host
-      if (host && shareTestPage.html && shareFor(url.searchParams.get('t') ?? '')) {
+      const host = URL.parse(shareFor(url.searchParams.get('t') ?? '')?.meeting.publicUrl ?? '')?.host
+      if (host && shareTestPage.html) {
         return send(res, 200, shareTestPage.html, 'text/html; charset=utf-8', shareTestHeaders(shareTestPage, host))
       }
     }
@@ -1095,7 +1149,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if (slides.upgrade(req, socket, head, url, { handOver, refuse })) return
     // Only the bot page's audio.
     if (url.pathname !== '/audio') return refuse(socket, 404, 'not found')
-    if (!cfg.agentPageToken || !sameSecret(url.searchParams.get('token') ?? '', cfg.agentPageToken)) return refuse(socket, 403, 'forbidden')
+    if (!isBotPage(url)) return refuse(socket, 403, 'forbidden')
     if (stopping) return refuse(socket, 503, 'the voice service is stopping')
     const key = url.searchParams.get('key') ?? ''
     const meeting = meetings.get(key)
@@ -1244,6 +1298,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
         features: [...SERVICE_FEATURES],
         // Whether a meeting joined with --speaker-probe may measure who is speaking (SPEAKER_PROBE).
         speaker_probe: cfg.speakerProbe === true,
+        // The address the meeting bot is given, and why there is none yet (the automatic tunnel's: npm run tunnel -- status).
+        public_address: cfg.publicUrl || deps.tunnel?.url || '',
+        public_address_problem: cfg.publicUrl ? '' : (deps.tunnel?.problem ?? ''),
       }
       return send(res, 200, JSON.stringify(health), 'application/json')
     }
@@ -1492,6 +1549,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     bridge,
     sessions,
     slides,
+    addressGone,
+    pageConnected: () => [...meetings.values()].some(m => m.page !== undefined || m.state === 'away'),
     async listen() {
       // Refuses to start beside another service on the same socket, before anything listens: so a second service
       // never takes the first one's port, nor asks the first one's bots to leave (recover).
@@ -1644,13 +1703,25 @@ async function main(): Promise<void> {
   const kept = cachedLines(config.slidesPlatforms)
   const lines = new LineCache({ dir: path.join(config.dataDir, 'tts-cache'), lines: kept })
 
-  const service = createServers(
+  // Without a PUBLIC_URL, the automatic tunnel, if the owner has turned it on (npm run tunnel). Started once the service
+  // listens, and ended last: the bots' pages, and their goodbyes, come through it.
+  const automatic = config.publicUrl ? null : automaticTunnel(config.dataDir)
+  const tunnel =
+    automatic && 'program' in automatic
+      ? new QuickTunnel({
+          program: automatic.program,
+          dataDir: config.dataDir,
+          inUse: () => service.pageConnected(),
+          onGone: url => service.addressGone(url),
+        })
+      : undefined
+
+  const service: Service<MeetingSession> = createServers(
     {
       port: config.port,
       host: config.host,
       controlSocket: config.controlSocket,
       publicUrl: config.publicUrl,
-      agentPageToken: config.agentPageToken,
       agentPage: agentPage.page,
       localToken,
       dataDir: config.dataDir,
@@ -1675,6 +1746,7 @@ async function main(): Promise<void> {
           ...(config.shareViews !== 'off' && !speakerProbe ? { viewWords: true } : {}),
         }),
       screenshare: { start: recall.startScreenshare, stop: recall.stopScreenshare },
+      tunnel,
     },
   )
 
@@ -1683,12 +1755,24 @@ async function main(): Promise<void> {
   // that has stopped), the owner's session hears that each meeting ended, with its minutes if they are written within
   // 10 s, and bots still joining are asked to leave. A crash does the same, so no bot is left silent in a call, then
   // exits with 1.
-  const stop = stopper(service, { endSessions: sessions => endSessions(sessions, 10_000), exit: code => process.exit(code) })
-  process.once('SIGTERM', () => stop('SIGTERM'))
-  process.once('SIGINT', () => stop('SIGINT'))
+  const stop = stopper(service, {
+    endSessions: sessions => endSessions(sessions, 10_000),
+    // The tunnel ends last, and quickly; it never keeps the service from stopping.
+    exit: code => void Promise.race([tunnel?.stop(), new Promise(resolve => setTimeout(resolve, 4_000))]).finally(() => process.exit(code)),
+  })
+  // A second one doesn't wait: it exits at once, through 'exit', so the automatic tunnel's cloudflared goes too.
+  // (Not one that comes with the first: npm and tsx may pass a Ctrl-C on that the terminal has sent here too.)
+  let signalledAt = 0
+  const onSignal = (signal: NodeJS.Signals) => {
+    if (signalledAt && performance.now() - signalledAt > 1_000) process.exit(1)
+    signalledAt ||= performance.now()
+    stop(signal)
+  }
+  process.on('SIGTERM', onSignal)
+  process.on('SIGINT', onSignal)
   // Closing the Terminal that runs npm start (or a dropped SSH session) sends SIGHUP: stop in order then too, or the
   // bots would stay in their calls.
-  process.once('SIGHUP', () => stop('SIGHUP'))
+  process.on('SIGHUP', onSignal)
   process.on('uncaughtException', err => {
     console.error('[crash] uncaught exception:', err)
     stop('a crash (uncaught exception)', 1)
@@ -1719,7 +1803,7 @@ async function main(): Promise<void> {
   if (!['127.0.0.1', '::1', 'localhost'].includes(config.host)) {
     console.warn(
       `[security] WARNING: HOST=${config.host}, so port ${config.port} is open to other machines, not only to the tunnel on this one.\n` +
-        '[security] It serves only the bot page and the audio of meetings this service started (with AGENT_PAGE_TOKEN), but\n' +
+        '[security] It serves only the bot page and the audio of meetings this service started, but\n' +
         '[security] leave HOST unset unless the tunnel runs on another machine.',
     )
   }
@@ -1728,10 +1812,15 @@ async function main(): Promise<void> {
   const port = (service.publicServer.address() as AddressInfo).port
   console.log(`${identity.name} is listening.`)
   const bound = config.host.includes(':') ? `[${config.host}]` : config.host
-  console.log(`  For the meeting bot:     http://${bound}:${port} (the tunnel points here)`)
-  console.log(`  Public address:          ${config.publicUrl || '(not set)'}`)
-  const link = [config.agentPageToken ? '' : 'AGENT_PAGE_TOKEN is not set.', publicUrlProblem(config.publicUrl)].filter(Boolean)
-  if (link.length) console.warn(`[start] ${link.join(' ')} Until then, a meeting can't be joined.`)
+  console.log(`  For the meeting bot:     http://${bound}:${port} (your tunnel or web server points here)`)
+  console.log(`  Public address:          ${config.publicUrl || (tunnel ? 'the automatic tunnel\'s, which is opening: a new one at each start' : '(not set)')}`)
+  if (!tunnel) endLeftoverTunnel(config.dataDir)
+  if (automatic && 'program' in automatic && tunnelOutdated(automatic)) console.warn(`[start] ${tunnelOutdated(automatic)}`)
+  if (tunnel) tunnel.start(`http://${['0.0.0.0', '[::]'].includes(bound) ? '127.0.0.1' : bound}:${port}`)
+  else {
+    const missing = automatic && 'problem' in automatic ? `${automatic.problem} Turn it on again: ${WORDS.run('tunnel')}.` : publicUrlProblem(config.publicUrl)
+    if (missing) console.warn(`[start] ${missing} Until then, a meeting can't be joined.`)
+  }
   console.log(`  This computer only:      ${config.controlSocket} (${WORDS.run('join')}, the zoom-meeting channel)`)
   console.log(`  Details:                 curl --unix-socket ${shellPath(config.controlSocket)} http://localhost/health`)
 }

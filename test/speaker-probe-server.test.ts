@@ -15,11 +15,11 @@ import { ROOT } from '../src/config.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import type { SessionOptions } from '../src/pipeline/session.ts'
 import type { BotPlan } from '../src/recall.ts'
-import { type ServiceConfig, type ServiceSession, createServers } from '../src/server.ts'
+import { type ServiceConfig, type ServiceSession, createServers, pageToken } from '../src/server.ts'
 import { RecallEvents } from '../src/speakers/connection.ts'
 import { PROBE_OFF, type SpeakerProbe } from '../src/speakers/probe.ts'
 
-const PAGE_TOKEN = 'p'.repeat(48)
+const PAGE_SECRET = 'p'.repeat(48)
 const ZOOM = 'https://us06web.zoom.us/j/123456789?pwd=abc'
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 async function until(ok: () => boolean, tries = 300): Promise<void> {
@@ -82,7 +82,7 @@ async function start(t: TestContext, overrides: Partial<ServiceConfig> = {}, lea
   const started: FakeSession[] = []
   const plans: BotPlan[] = []
   const service = createServers(
-    { port: 0, host: '127.0.0.1', controlSocket: control, publicUrl: 'https://assistant.example.com', agentPageToken: PAGE_TOKEN, localToken, dataDir, maxMeetings: 5, maxMeetingMinutes: 180, ...overrides },
+    { port: 0, host: '127.0.0.1', controlSocket: control, publicUrl: 'https://assistant.example.com', pageSecret: PAGE_SECRET, localToken, dataDir, maxMeetings: 5, maxMeetingMinutes: 180, ...overrides },
     {
       createBot: async plan => {
         plans.push(plan)
@@ -172,7 +172,7 @@ function participantEvent(kind: string, pid: number, name: string | null, o: { b
 /** Opens the nth meeting's bot page, so its session starts with the meeting's probe. */
 async function openPage(s: Started, n: number) {
   const count = s.started.length
-  const params = new URLSearchParams({ key: s.keyOf(n), token: PAGE_TOKEN, n: '1' })
+  const params = new URLSearchParams({ key: s.keyOf(n), token: pageToken(PAGE_SECRET, s.keyOf(n)), n: '1' })
   const ws = new WebSocket(`ws://127.0.0.1:${s.publicPort}/audio?${params}`)
   await new Promise((resolve, reject) => {
     ws.once('open', resolve)
@@ -235,7 +235,7 @@ test('with SPEAKER_PROBE on, only a join that asks for it gets the probe: its ow
   assert.equal(a.key, s.keyOf(1), "the meeting's own key")
   assert.match(s.plans[1].eventsUrl!, /^wss:\/\/assistant\.example\.com\/recall\/\?key=[0-9a-f-]{36}&token=[\w-]{43}$/)
   assert.notEqual(a.token, b.token, 'a token of its own for each meeting')
-  assert.notEqual(a.token, PAGE_TOKEN)
+  assert.notEqual(a.token, pageToken(PAGE_SECRET, a.key))
 
   // join_meeting, which the model calls, never turns it on.
   const ws = new WebSocket('ws://localhost/bridge', { headers: { authorization: `Bearer ${s.localToken}` }, createConnection: () => net.connect(s.control) })
@@ -276,7 +276,7 @@ test("Recall's connection needs exactly /recall/, no Origin, a meeting this serv
   assert.equal((await link(recallPath(a.key, b.token))).outcome, 403, "another meeting's token")
   assert.equal((await link(recallPath('made-up', a.token))).outcome, 403, 'a key this service did not give out')
   assert.equal((await link(recallPath(s.keyOf(2), a.token))).outcome, 403, 'a meeting without the probe')
-  assert.equal((await link(recallPath(a.key, PAGE_TOKEN))).outcome, 403, 'the page token opens nothing here')
+  assert.equal((await link(recallPath(a.key, pageToken(PAGE_SECRET, a.key)))).outcome, 403, 'the page token opens nothing here')
 
   // A handshake ws refuses (a websocket version nobody speaks) takes no turn: the next one gets in at once.
   const bad = http.request({

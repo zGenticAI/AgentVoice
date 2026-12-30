@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { INSTALL_MODE, type InstallMode, OWNER_DIR, PACKAGE_NAME, PACKAGE_VERSION, tildePath } from './home.ts'
 
-export type Script = 'join' | 'check' | 'slides' | 'check-name' | 'speaker-report' | 'flux-probe'
+export type Script = 'join' | 'check' | 'slides' | 'check-name' | 'speaker-report' | 'flux-probe' | 'tunnel'
 
 export interface CommandWords {
   /**

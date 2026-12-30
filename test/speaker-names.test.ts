@@ -392,7 +392,7 @@ async function serve(t: TestContext, speakerNames: string[], speakerProbe = fals
   const plans: BotPlan[] = []
   const given: { names?: SpeakerNames; probe?: unknown }[] = []
   const service = createServers(
-    { port: 0, host: '127.0.0.1', controlSocket, publicUrl: 'https://assistant.example.com', agentPageToken: 'p'.repeat(48), localToken, dataDir, maxMeetings: 5, maxMeetingMinutes: 180, speakerNames, speakerProbe },
+    { port: 0, host: '127.0.0.1', controlSocket, publicUrl: 'https://assistant.example.com', pageSecret: 'p'.repeat(48), localToken, dataDir, maxMeetings: 5, maxMeetingMinutes: 180, speakerNames, speakerProbe },
     {
       createBot: async plan => ({ id: `bot-${plans.push(plan)}` }),
       leaveCall: async () => {},

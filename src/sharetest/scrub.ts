@@ -36,6 +36,8 @@ export function scrubber(o: { secrets: string[]; meetingUrl: string; publicUrl: 
       if (bot) out = out.split(`bot ${bot}`).join('the bot').split(bot).join('the bot')
       // The public address's host reads as such, so an Origin header that was the page's own says only that.
       if (host) out = out.split(host).join(PUBLIC_HOST)
+      // The automatic tunnel's, which only the service knows.
+      out = out.replace(/\b[a-z0-9-]+\.trycloudflare\.com\b/gi, PUBLIC_HOST)
       // Any address left but that bare origin (a share's, with its token; a link's): none belongs in the report.
       out = out.replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, found => {
         // Punctuation after an address is the sentence's, not the address's.

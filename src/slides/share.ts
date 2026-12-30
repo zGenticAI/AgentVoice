@@ -961,10 +961,9 @@ type Refusal = 'origin' | 'token' | 'stopping' | 'revoked' | 'too_fast'
  * link are not found, as any other path, whether or not a share is live.
  */
 export class SlideShares {
-  private readonly controls = new Set<ShareControl>()
+  /** Each meeting's share, and the public address its page was given (the automatic tunnel's changes when it starts anew). */
+  private readonly controls = new Map<ShareControl, URL | null>()
   readonly wss = new WebSocketServer({ noServer: true, maxPayload: LINK_MAX_BYTES, perMessageDeflate: false })
-  private readonly origin: string
-  private readonly host: string
   private refusals: Partial<Record<Refusal, number>> = {}
   private refusalsLoggedAt = -Infinity
 
@@ -977,11 +976,7 @@ export class SlideShares {
       timing?: Partial<ShareTiming>
       now?: () => number
     },
-  ) {
-    const url = URL.parse(opts.publicUrl)
-    this.origin = url?.origin ?? ''
-    this.host = url?.host ?? ''
-  }
+  ) {}
 
   /** Why the slides page can't be served, or '': a meeting can't present until it is fixed. */
   get pageProblem(): string {
@@ -989,15 +984,14 @@ export class SlideShares {
   }
 
   /** A meeting's share, answered for by these routes until it is closed (forget). */
-  create(deps: Omit<ShareDeps, 'pageUrl'>): ShareControl {
-    const base = this.opts.publicUrl
+  create({ publicUrl: base = this.opts.publicUrl, ...deps }: Omit<ShareDeps, 'pageUrl'> & { publicUrl?: string }): ShareControl {
     const control = new ShareControl({
       timing: this.opts.timing,
       now: this.opts.now,
       ...deps,
       pageUrl: (id, token) => `${base}${SLIDES_PAGE_PATH}?${new URLSearchParams({ s: id, t: token })}`,
     })
-    this.controls.add(control)
+    this.controls.set(control, URL.parse(base))
     return control
   }
 
@@ -1009,14 +1003,14 @@ export class SlideShares {
 
   /** Every share is closed, and every link with it: the service is stopping or closing. */
   closeAll(): void {
-    for (const control of this.controls) control.close()
+    for (const control of this.controls.keys()) control.close()
     this.controls.clear()
     for (const ws of this.wss.clients) ws.terminate()
   }
 
   /** Whether any meeting has a live share: only then are the routes found. */
   get live(): boolean {
-    for (const control of this.controls) if (control.live) return true
+    for (const control of this.controls.keys()) if (control.live) return true
     return false
   }
 
@@ -1024,7 +1018,7 @@ export class SlideShares {
   private find(id: string): { control: ShareControl; share: Share } | null {
     if (!id) return null
     let found: { control: ShareControl; share: Share } | null = null
-    for (const control of this.controls) {
+    for (const control of this.controls.keys()) {
       const share = control.shareFor(id)
       if (share) found = { control, share }
     }
@@ -1032,13 +1026,13 @@ export class SlideShares {
   }
 
   /** The page's headers: its script from here only, images from its own blobs, and its link on the public address only. */
-  headers(): Record<string, string> {
+  private headers(host: string): Record<string, string> {
     const csp = [
       "default-src 'none'",
       "script-src 'self'",
       "style-src 'unsafe-inline'",
       'img-src blob:',
-      `connect-src wss://${this.host}${SLIDES_LINK_PATH}`,
+      `connect-src wss://${host}${SLIDES_LINK_PATH}`,
       "base-uri 'none'",
       "form-action 'none'",
     ].join('; ')
@@ -1053,15 +1047,16 @@ export class SlideShares {
   request(method: string | undefined, url: URL): RouteAnswer | null {
     if (method !== 'GET' || (url.pathname !== SLIDES_PAGE_PATH && url.pathname !== SLIDES_SCRIPT_PATH)) return null
     const page = this.opts.page
-    if (page.problem || !this.host) return null
+    if (page.problem) return null
     const found = this.find(url.searchParams.get('s') ?? '')
+    const host = found ? this.controls.get(found.control)?.host : ''
     const known = found !== null && ShareControl.accepting(found.share) && ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')
     if (url.pathname === SLIDES_SCRIPT_PATH) return { status: 200, body: page.script, type: 'text/javascript', headers: { 'x-content-type-options': 'nosniff' }, known }
-    if (this.opts.stopping() || !known) return null
+    if (this.opts.stopping() || !known || !host) return null
     // The page asks for its script with the share's id and token too (both base64url), so the server knows it for the
     // bot's: it sends no Referer.
     const own = `src="${SLIDES_SCRIPT_PATH}?s=${found.share.id}&amp;t=${found.share.token}"`
-    return { status: 200, body: page.html.replace(`src="${SLIDES_SCRIPT_PATH}"`, () => own), type: 'text/html; charset=utf-8', headers: this.headers(), known }
+    return { status: 200, body: page.html.replace(`src="${SLIDES_SCRIPT_PATH}"`, () => own), type: 'text/html; charset=utf-8', headers: this.headers(host), known }
   }
 
   /** Counts a refusal, and logs the counts by reason at most once a minute. */
@@ -1097,7 +1092,8 @@ export class SlideShares {
     }
     const found = this.find(url.searchParams.get('s') ?? '')
     if (!found || !ShareControl.tokenIs(found.share, url.searchParams.get('t') ?? '')) return refuse(404, 'not found', 'token')
-    if (!this.origin || req.headers.origin !== this.origin) return refuse(403, 'forbidden', 'origin')
+    const origin = this.controls.get(found.control)?.origin
+    if (!origin || req.headers.origin !== origin) return refuse(403, 'forbidden', 'origin')
     if (this.opts.stopping()) return refuse(503, 'the voice service is stopping', 'stopping')
     if (!ShareControl.accepting(found.share)) return refuse(403, 'forbidden', 'revoked')
     if (!found.control.allowUpgrade(found.share)) return refuse(429, 'too many connections', 'too_fast')

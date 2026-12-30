@@ -18,7 +18,7 @@ import { ROOT } from '../src/config.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import type { SessionOptions, SessionSlides } from '../src/pipeline/session.ts'
 import type { BotPlan } from '../src/recall.ts'
-import { type ServiceConfig, type ServiceSession, createServers } from '../src/server.ts'
+import { type ServiceConfig, type ServiceSession, createServers, pageToken } from '../src/server.ts'
 import { type LiveSession, slidesHandlers } from '../src/sessions.ts'
 import { decksDir } from '../src/slides/deck.ts'
 import { SlidesRefused, joinScript, meetingDeck } from '../src/slides/join.ts'
@@ -27,7 +27,7 @@ import type { OwnerAction, PresenterStatus } from '../src/slides/presenter.ts'
 import { canonicalText, parseScript } from '../src/slides/script.ts'
 import { DECK_ID, SCRIPT, writeDeck } from './fixtures/slides/deck-on-disk.ts'
 
-const PAGE_TOKEN = 'p'.repeat(48)
+const PAGE_SECRET = 'p'.repeat(48)
 const ZOOM = 'https://us06web.zoom.us/j/123456789?pwd=abc'
 const MEET = 'https://meet.google.com/abc-defg-hij'
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -116,7 +116,7 @@ async function start(t: TestContext, overrides: Partial<ServiceConfig> = {}) {
       host: '127.0.0.1',
       controlSocket: control,
       publicUrl: 'https://assistant.example.com',
-      agentPageToken: PAGE_TOKEN,
+      pageSecret: PAGE_SECRET,
       localToken,
       dataDir,
       maxMeetings: 3,
@@ -175,7 +175,7 @@ const slidesApi = (s: Started, body?: object, headers: Record<string, string> = 
     : request(s.control, { method: 'POST', path: '/api/slides', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
 
 async function openPage(port: number, key: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio?${new URLSearchParams({ key, token: PAGE_TOKEN, n: '1' })}`)
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio?${new URLSearchParams({ key, token: pageToken(PAGE_SECRET, key), n: '1' })}`)
   await new Promise((resolve, reject) => {
     ws.once('open', resolve)
     ws.once('unexpected-response', (_req, res) => reject(new Error(`refused: ${res.statusCode}`)))

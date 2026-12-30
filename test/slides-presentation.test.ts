@@ -22,7 +22,7 @@ import { identity } from '../src/identity.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import { MeetingSession } from '../src/pipeline/session.ts'
 import { botRequest } from '../src/recall.ts'
-import { createServers } from '../src/server.ts'
+import { createServers, pageToken } from '../src/server.ts'
 import { decksDir } from '../src/slides/deck.ts'
 import { joinScript } from '../src/slides/join.ts'
 import type { PresenterTiming } from '../src/slides/presenter.ts'
@@ -30,7 +30,7 @@ import type { ShareTiming } from '../src/slides/share.ts'
 import { SCRIPT, writeDeck } from './fixtures/slides/deck-on-disk.ts'
 
 const PUBLIC = 'https://assistant.example.com'
-const PAGE_TOKEN = 'p'.repeat(48)
+const PAGE_SECRET = 'p'.repeat(48)
 const ZOOM = 'https://us06web.zoom.us/j/123456789?pwd=abc'
 const MEET = 'https://meet.google.com/abc-defg-hij'
 const RECALL = 'https://us-east-1.recall.ai/api/v1'
@@ -190,7 +190,7 @@ async function presentation(t: TestContext, opts: { platforms: string[] }) {
       host: '127.0.0.1',
       controlSocket: path.join(dataDir, 'control.sock'),
       publicUrl: PUBLIC,
-      agentPageToken: PAGE_TOKEN,
+      pageSecret: PAGE_SECRET,
       localToken: ensureLocalToken(dataDir),
       dataDir,
       maxMeetings: 3,
@@ -281,7 +281,7 @@ test('a whole presentation, offline: join, consent, start, share and acks, narra
 
   // --- The camera page connects: the consent line of a meeting with slides, said in full.
   const key = new URL(p.plans[0].pageUrl).searchParams.get('key')!
-  const camera = new WebSocket(`ws://127.0.0.1:${p.publicPort()}/audio?${new URLSearchParams({ key, token: PAGE_TOKEN, n: '1' })}`)
+  const camera = new WebSocket(`ws://127.0.0.1:${p.publicPort()}/audio?${new URLSearchParams({ key, token: pageToken(PAGE_SECRET, key), n: '1' })}`)
   let cameraClosed = false
   camera.on('close', () => void (cameraClosed = true))
   camera.on('error', () => {})

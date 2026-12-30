@@ -14,6 +14,7 @@ brief.example.md
 docs/choosing-a-name.md
 docs/claude-code.md
 docs/codex.md
+docs/deployment.md
 docs/development.md
 docs/flux-probe.md
 docs/in-a-meeting.md
@@ -81,6 +82,7 @@ src/cli/slides-control.ts
 src/cli/slides-status.ts
 src/cli/slides.ts
 src/cli/speaker-report.ts
+src/cli/tunnel.ts
 src/commands.ts
 src/config.ts
 src/consent.ts
@@ -159,5 +161,8 @@ src/speakers/probe.ts
 src/speakers/report.ts
 src/terminal.ts
 src/transcript.ts
+src/tunnel/outside.ts
+src/tunnel/program.ts
+src/tunnel/quick.ts
 src/untrusted.ts
 test/fixtures/name-corpus.json
