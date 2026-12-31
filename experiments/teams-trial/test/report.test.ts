@@ -52,9 +52,11 @@ test('each reason to stop is said', () => {
   r.attempts.push(attempt(9, 'refused', false))
   r.sound = 'none: disabled'
   r.out = [650]
+  r.missed = [{ way: 'in', match: 0.31, level: -38 }]
   r.own = [own(0.9)]
   assert.deepEqual(results(r), ['stop', 'stop', 'stop', 'stop', 'not known yet'])
   r.attempts.push(attempt(5003, 'removed'))
   assert.equal(results(r)[4], 'stop')
+  assert.match(summary(r, 0.4), /to it, best match 0\.31 of the 0\.4 needed, meeting at -38 dB/)
   assert.match(summary(r, 0.4), /removed: 0\/5003; ended for everyone: not tried/)
 })

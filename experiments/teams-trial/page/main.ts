@@ -303,10 +303,11 @@ async function hop(from: Guest, to: Guest) {
   const hear = async (guest: Guest) => {
     const heard = await guest.between(start - 100, start + 2500)
     const { at, match } = find(heard, sweep)!
-    return { match, level: decibels(loudness(heard.subarray(at, at + sweep.length))), after: Math.round((at * 1000) / RATE - 100) }
+    return { match, level: decibels(loudness(heard.subarray(at, at + sweep.length))), all: decibels(loudness(heard)), after: Math.round((at * 1000) / RATE - 100) }
   }
-  const [other, own] = [await hear(to), await hear(from)]
-  return { delay: other.match >= FOUND ? other.after : null, own }
+  const other = await hear(to)
+  const { match, level, after } = await hear(from)
+  return { delay: other.match >= FOUND ? other.after : null, other, own: { match, level, after } }
 }
 async function cutOff(from: Guest, to: Guest) {
   const one = chirp(48000)
@@ -330,11 +331,17 @@ const measure = () => run('Measuring the delay', async () => {
   }
   measuring = true
   try {
-    for (let i = 0; i < 5; i++) {
+    const missed = (way: 'out' | 'in', { delay, other }: Awaited<ReturnType<typeof hop>>) => {
+      if (delay === null) report.missed.push({ way, match: other.match, level: other.all })
+    }
+    for (let i = 0; i < 8; i++) {
       const out = await both(() => hop(first, second!))
       report.out.push(out.delay)
       report.own.push(out.own)
-      report.in.push((await both(() => hop(second!, first))).delay)
+      missed('out', out)
+      const back = await both(() => hop(second!, first))
+      report.in.push(back.delay)
+      missed('in', back)
       render()
     }
     for (let i = 0; i < 3; i++) report.tail.push(await both(() => cutOff(first, second!)))

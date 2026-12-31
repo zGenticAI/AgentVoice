@@ -52,6 +52,8 @@ export interface Report {
   /** Alex to the other test guest, and the other way (ms), one figure per try; null where it wasn't heard. */
   out: (number | null)[]
   in: (number | null)[]
+  /** The tries that weren't heard: how near the best match came (0 to 1), and how loud the meeting was then (dB). */
+  missed: { way: 'out' | 'in'; match: number; level: number }[]
   /** How long the others still heard it after it was told to stop (ms). */
   tail: (number | null)[]
   /** Its own chirp in what it heard itself: how well it matched (0 to 1), how loud (dB) and how much later (ms). */
@@ -73,7 +75,7 @@ export interface Report {
 
 export function emptyReport(kit = ''): Report {
   return {
-    version: 1, kit, browser: '', headless: false, system: '', attempts: [], out: [], in: [], tail: [], own: [],
+    version: 1, kit, browser: '', headless: false, system: '', attempts: [], out: [], in: [], missed: [], tail: [], own: [],
     people: 0, speakers: 0, marks: [], notes: [], answers: {},
   }
 }
@@ -153,6 +155,7 @@ export function summary(r: Report, found: number): string {
   lines.push('', '## Measured', '')
   lines.push(`- Browser: ${r.browser || 'not known'}${r.headless ? ', without a window' : ''}; ${r.system || 'system not known'}; Microsoft's kit ${r.kit}`)
   lines.push(`- From it to the others: ${ms(r.out)}`, `- From the others to it: ${ms(r.in)}`, `- Still heard after it stopped: ${ms(r.tail)}`)
+  if (r.missed.length) lines.push(`- Test sounds not recognised: ${r.missed.map(m => `${m.way === 'out' ? 'from it' : 'to it'}, best match ${m.match.toFixed(2)} of the ${found} needed, meeting at ${m.level} dB`).join('; ')}`)
   lines.push(`- Camera as sent: ${size(r.camera)}`, `- Slide as sent: ${size(r.screen)}${r.share ? ` (${r.share})` : ''}`)
   lines.push(`- Speaking marks: ${r.speakers} of ${r.people} people had one; how long after the sound: ${ms(r.marks)}`)
   lines.push(`- Meeting chat: writing: ${r.chat?.write ?? 'not tried'}; reading: ${r.chat?.read ?? 'not tried'}`)

@@ -2,7 +2,7 @@
 
 A throwaway page that puts an openly named AI guest into a Teams meeting through Microsoft's own calling kit (Azure Communication Services), without Recall. It answers one question: is a Teams bot of our own worth building? It is not part of AgentVoice, uses none of its code, and is not in the npm package.
 
-It has been run against a pretend meeting only. No one has tried it in a real Teams meeting yet: that is what it is for.
+It is for trying things out in a test meeting, not for real ones.
 
 ## What it finds out
 
@@ -69,9 +69,9 @@ A new Chrome window opens with the page. It uses a profile of its own and its so
 3. Ask someone to speak. The bar next to **What it hears** should move.
 4. Press **Introduce itself**. Ask whether people heard it clearly. Without a voice program on your computer (a Mac has one), skip this.
 5. Press **Listen 5 seconds, then repeat**, and say something at once. It plays the same 5 seconds back to the meeting.
-6. Press **Let in the second test guest**, and let it in from Teams. Ask for quiet, and for headsets or muted microphones (each their own: **Mute all** mutes the test guests too, and then the page has a button to unmute them), then press **Measure the delay**. You hear short sweeping sounds for about 40 seconds.
+6. Press **Let in the second test guest**, and let it in from Teams. Ask for quiet, and for headsets or muted microphones (each their own: **Mute all** mutes the test guests too, and then the page has a button to unmute them), then press **Measure the delay**. You hear short sweeping sounds for about a minute.
 7. Press **Share a slide**, then **Next slide**. Ask which lines people can read. Press **Stop sharing**.
-8. Press **Write in the chat** and **Read the chat**. Microsoft has withdrawn this for new Azure accounts, so expect a refusal. It is tried because the documentation isn't clear.
+8. Press **Write in the chat** and **Read the chat**. It can work today, but Microsoft ends this chat service on 30 September 2028.
 9. If you can record in Teams, start a recording. The page should say so within a few seconds. If Teams wants everyone to agree first, the page shows a button for that. Stop the recording again.
 10. Answer the yes and no questions on the page.
 11. **Remove the guest** from the participant list in Teams. On the page, choose **Removed by someone** under "How did it really end?".
