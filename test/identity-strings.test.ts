@@ -337,8 +337,8 @@ test('the channel and the voice service write what reading .env warned about at 
 test('the bot page gets the names, HTML-escaped, in its text and in data-agent-name for its script', () => {
   assert.deepEqual(
     fs.readdirSync(path.join(ROOT, 'public')).filter(f => f.endsWith('.html')),
-    ['agent.html', 'share-test.html', 'slides.html'],
-    "the bot's page, the share test's, and the slides page",
+    ['agent.html', 'share-test.html', 'slides.html', 'teams.html'],
+    "the bot's page, the share test's, the slides page, and the Teams bot's window",
   )
   // The share test's page shows nothing of the assistant, its owner or the meeting, so it has no names to fill in.
   const shareTest = fs.readFileSync(path.join(ROOT, 'public', 'share-test.html'), 'utf8')

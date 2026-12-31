@@ -32,7 +32,7 @@ if (!key) {
 }
 // Every key and token in the environment, so that nothing the probe prints or writes can hold one.
 const secrets = Object.entries(process.env)
-  .filter(([name, value]) => /(KEY|TOKEN|SECRET)$/.test(name) && (value?.trim().length ?? 0) >= 8)
+  .filter(([name, value]) => /(KEY|TOKEN|SECRET|CONNECTION_STRING)$/.test(name) && (value?.trim().length ?? 0) >= 8)
   .map(([, value]) => (value as string).trim())
 
 let version = ''

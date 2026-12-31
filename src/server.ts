@@ -61,6 +61,8 @@ import type { RecallChatMessage } from './speakers/events.ts'
 import { SpeakerNames } from './speakers/names.ts'
 import { PROBE_OFF, PROBE_ON, SpeakerProbe } from './speakers/probe.ts'
 import { RECORD_DIRS, sweepOldRecords } from './transcript.ts'
+import { TeamsBots, isOwnBot, joinsLink } from './teams/bot.ts'
+import { kitFile } from './teams/kit.ts'
 import { automaticTunnel, tunnelOutdated } from './tunnel/program.ts'
 import { QuickTunnel, endLeftoverTunnel } from './tunnel/quick.ts'
 
@@ -77,6 +79,10 @@ const PAGE_WAIT_MS = 15 * 60_000
 const RECONNECT_MS = 60_000
 // How long a join waits for the automatic tunnel's address to answer: one is there within seconds of the service's start.
 const TUNNEL_WAIT_MS = 20_000
+/** Where the Teams bot's window is on the local listener, and Microsoft's kit, which goes out nowhere else (src/teams/). */
+const TEAMS_WINDOW_PATH = '/teams'
+const TEAMS_KIT_PATH = '/teams-kit.js'
+const TEAMS_PERSONAL = "A link of Teams for personal use (teams.live.com) can't be joined with AgentVoice's own Teams bot: Microsoft lets its guests into the Teams of organisations only. Set TEAMS_BOT to recall for this meeting, and restart the voice service."
 const TUNNEL_RESTART = 'The automatic tunnel was turned on after the voice service started: restart the service, then try again.'
 // A page not heard from for this long (no audio, no answer to a ping) has dropped, though its socket may still look
 // open: a connection that died on the way can stay so for many minutes. Every quarter of it the page is sent
@@ -297,6 +303,8 @@ export interface ServiceConfig {
    * and /recall/ takes its participant events. Off unless set.
    */
   speakerProbe?: boolean
+  /** Why Recall can't be asked for a bot ('' or undefined when it can): a service with its own Teams bot may run without it. */
+  recallProblem?: string
   /** SPEAKER_NAMES: the platforms on which the transcript says who spoke (config.speakerNames unless a test passes one). */
   speakerNames?: readonly string[]
   /** CHAT_QUESTIONS: questions typed in the meeting chat are answered there. Off unless set. */
@@ -373,6 +381,8 @@ export interface ServiceDeps<S extends ServiceSession> {
    * stopScreenshare, unless a test passes fakes): the screen-share test, and a meeting's slides.
    */
   screenshare?: { start(botId: string, url: string): Promise<number>; stop(botId: string): Promise<number> }
+  /** The Teams bot of its own (TEAMS_BOT=own, src/teams/bot.ts), if it is on: Teams meetings are joined with it, and not with Recall's. */
+  teams?: Pick<TeamsBots, 'problem' | 'createBot' | 'leaveCall'> & { kitFile: string }
   /** The automatic tunnel (src/tunnel/quick.ts), if it is on: asked for the public address when there is no PUBLIC_URL. */
   tunnel?: Pick<QuickTunnel, 'url' | 'problem' | 'ready'>
 }
@@ -392,6 +402,10 @@ export interface Service<S extends ServiceSession> {
   readonly slides: SlideShares
   /** The automatic tunnel's address is gone for good: bots that have not loaded their page from it are asked to leave. */
   addressGone(url: string): void
+  /** The Teams bot's window, on the local listener: '' until it listens, and without a Teams bot of its own. */
+  readonly teamsWindowUrl: string
+  /** A Teams bot of its own is out of its call without having been asked to leave: a meeting that still waits for its page is over. */
+  teamsBotOver(botId: string, why: string): void
   /** Whether any meeting's page is connected now, or may still come back. */
   pageConnected(): boolean
   /**
@@ -585,7 +599,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   /** Asks Recall once: true once the bot is out of its call (or can't be asked), false if it is worth asking again. */
   async function askToLeave(meeting: Meeting<S>): Promise<boolean> {
     try {
-      await deps.leaveCall(meeting.botId)
+      await (isOwnBot(meeting.botId) ? deps.teams?.leaveCall(meeting.botId) : deps.leaveCall(meeting.botId))
       console.log(`[leave] bot ${meeting.botId} is leaving its call`)
     } catch (err) {
       if (recall.worthRetrying(err)) return false
@@ -765,6 +779,15 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     }
     const sharing = shareTest === true
     if (sharing && shareTestPage.problem) throw new JoinError(shareTestPage.problem)
+    // AgentVoice's own Teams bot, where it is on: it joins from this computer, and nothing of the meeting goes to Recall.
+    const teams = platform === 'microsoft_teams' ? deps.teams : undefined
+    if (teams) {
+      if (!joinsLink(meetingUrl)) throw new JoinError(TEAMS_PERSONAL)
+      const cannot = given !== undefined && given !== null ? 'present slides' : probing ? 'run the speaker probe' : sharing ? 'run the screen-share test' : ''
+      if (cannot) throw new JoinError(`AgentVoice's own Teams bot (TEAMS_BOT=own) can't ${cannot} yet. Set TEAMS_BOT to recall for this meeting, and restart the voice service.`)
+      const problem = teams.problem()
+      if (problem) throw new JoinError(problem)
+    } else if (cfg.recallProblem) throw new JoinError(`Only Microsoft Teams meetings can be joined without Recall.ai. ${cfg.recallProblem}`)
     // Slides only where the owner has turned presenting on, once the screen-share test passed there: said first, as no
     // other problem with the deck matters until then. null is JSON's way to leave them out.
     const presenting = given !== undefined && given !== null
@@ -775,8 +798,11 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       if (slides.pageProblem) throw new JoinError(`The slides page can't be served, so no presentation could load: ${slides.pageProblem}`)
     }
     // A page the bot can't load would leave it in the meeting, silent, until the page wait runs out or it is asked to leave.
-    let publicUrl = cfg.publicUrl
-    if (!publicUrl && deps.tunnel) {
+    // The Teams bot of its own loads it from this computer, so it needs no public address.
+    let publicUrl = teams ? '' : cfg.publicUrl
+    if (teams) {
+      // Nothing to wait for.
+    } else if (!publicUrl && deps.tunnel) {
       // The automatic tunnel's address, once it answers. Waited for here, before anything below is counted: another join
       // may come meanwhile. The wait is part of what whoever asked allows the whole join.
       const askedAt = Date.now()
@@ -818,9 +844,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const key = randomUUID()
     const pageUrl = `${publicUrl}/agent?key=${key}&token=${pageToken(pageSecret, key)}`
     // Speaker names, where SPEAKER_NAMES is on. Never beside the speaker probe, which changes nothing of a meeting.
-    const naming = !probing && (cfg.speakerNames ?? config.speakerNames).includes(platform)
+    const naming = !probing && !teams && (cfg.speakerNames ?? config.speakerNames).includes(platform)
     // Nor are questions typed in the chat answered in a meeting with the probe.
-    const chatting = !probing && cfg.chatQuestions === true
+    const chatting = !probing && !teams && cfg.chatQuestions === true
     // The connection for Recall's participant events has a token of its own, new for each meeting: never the page token,
     // and never logged. Without names, chat questions or the probe, the bot is asked for exactly what it always was.
     const eventsToken = probing || naming || chatting ? randomBytes(32).toString('base64url') : ''
@@ -840,7 +866,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       ...(views ? { views } : {}),
       ...(deck ? { slides: { minutes: deck.script.minutes } } : {}),
     }
-    const creation = deps.createBot(plan, { ...patience, signal: patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal })
+    const creation = (teams ?? deps).createBot(plan, { ...patience, signal: patience.signal ? AbortSignal.any([patience.signal, stopAsking.signal]) : stopAsking.signal })
     creating.add(creation)
     let bot: { id: string }
     try {
@@ -854,7 +880,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       creating.delete(creation)
     }
     const pageWait = cfg.pageWaitMs ?? PAGE_WAIT_MS
-    const meeting: Meeting<S> = { key, botId: bot.id, publicUrl, platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own, ...(views ? { views } : {}) }
+    const meeting: Meeting<S> = { key, botId: bot.id, ...(teams ? {} : { publicUrl }), platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own, ...(views ? { views } : {}) }
     if (eventsToken) {
       // "Please leave", or a removal: Recall's connection goes at once, and takes nothing more.
       const onDiscard = () => meeting.events?.terminate()
@@ -884,7 +910,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       throw new JoinError(`Given up. The bot that was on its way (${bot.id}) is asked to leave.`)
     }
     // The automatic tunnel ended while Recall created it: its page's address is gone.
-    if (!cfg.publicUrl && deps.tunnel && deps.tunnel.url !== publicUrl) {
+    if (!teams && !cfg.publicUrl && deps.tunnel && deps.tunnel.url !== publicUrl) {
       addressGone(publicUrl)
       throw new JoinError(`The automatic tunnel ended while the bot was on its way, so it is asked to leave (${bot.id}). Try again in a minute.`)
     }
@@ -929,6 +955,12 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     for (const meeting of [...meetings.values()]) {
       if (meeting.publicUrl === url && meeting.state === 'waiting') leave(meeting, 'the public address its page is at is gone')
     }
+  }
+
+  function teamsBotOver(botId: string, why: string): void {
+    // One whose page is, or was, connected hears of it from its session, which asks how the bot left.
+    const meeting = [...meetings.values()].find(m => m.botId === botId)
+    if (meeting?.state === 'waiting') leave(meeting, why)
   }
 
   /** The live share (or one in its grace) whose token this is, and its meeting: none for a meeting that is ending. */
@@ -1114,6 +1146,35 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     }
     overLimit()
     return false
+  }
+
+  // --- Local listener: the Teams bot's window, for the Chrome this service opens on this computer (src/teams/) -------
+
+  const teamsFiles = new Map<string, { file: string; type: string }>(
+    deps.teams
+      ? [
+          [TEAMS_WINDOW_PATH, { file: path.join(PUBLIC_DIR, 'teams.html'), type: 'text/html; charset=utf-8' }],
+          ['/teams.js', { file: path.join(PUBLIC_DIR, 'teams.js'), type: 'text/javascript' }],
+          // Read when it is asked for: it may be downloaded while the service runs.
+          [TEAMS_KIT_PATH, { file: deps.teams.kitFile, type: 'text/javascript' }],
+        ]
+      : [],
+  )
+  const localHost = () => `localhost:${(localServer?.address() as AddressInfo | null)?.port}`
+
+  /** The bot's window and the kit, and the bot page and its scripts, as the public port serves them. Only by its own name, so no web page can have a name of its own lead here. */
+  function handleLocal(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const url = requestUrl(req)
+    if (!url || req.method !== 'GET' || req.headers.host !== localHost()) return send(res, 404, 'not found')
+    const own = teamsFiles.get(url.pathname)
+    if (own) return void fs.promises.readFile(own.file, 'utf8').then(body => send(res, 200, body, own.type), () => send(res, 404, 'not found'))
+    const file = served.get(url.pathname)
+    return file ? send(res, 200, file.body, file.type) : send(res, 404, 'not found')
+  }
+
+  function onLocalUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (req.headers.host !== localHost() || requestUrl(req)?.pathname !== '/audio') return refuse(socket, 404, 'not found')
+    onPublicUpgrade(req, socket, head)
   }
 
   function handlePublic(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -1521,6 +1582,10 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
   const controlServer = http.createServer(guarded(handleControl))
   controlServer.on('upgrade', guardedUpgrade('control', onControlUpgrade))
 
+  // Only with a Teams bot of its own, and on this computer only, at whatever port is free.
+  const localServer = deps.teams ? http.createServer(guarded(handleLocal, false)) : null
+  localServer?.on('upgrade', guardedUpgrade('audio', onLocalUpgrade))
+
   const listenOn = (server: http.Server, options: ListenOptions) =>
     new Promise<void>((resolve, reject) => {
       server.once('error', reject)
@@ -1532,8 +1597,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
 
   const closeServers = () =>
     Promise.all(
-      [publicServer, controlServer]
-        .filter(s => s.listening)
+      [publicServer, controlServer, localServer]
+        .filter(s => s !== null && s.listening)
+        .map(s => s as http.Server)
         .map(
           s =>
             new Promise<void>(resolve => {
@@ -1550,7 +1616,12 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     sessions,
     slides,
     addressGone,
-    pageConnected: () => [...meetings.values()].some(m => m.page !== undefined || m.state === 'away'),
+    get teamsWindowUrl() {
+      return localServer?.listening ? `http://${localHost()}${TEAMS_WINDOW_PATH}` : ''
+    },
+    teamsBotOver,
+    // Through the public address: the Teams bot's own page has no part in it.
+    pageConnected: () => [...meetings.values()].some(m => !isOwnBot(m.botId) && (m.page !== undefined || m.state === 'away')),
     async listen() {
       // Refuses to start beside another service on the same socket, before anything listens: so a second service
       // never takes the first one's port, nor asks the first one's bots to leave (recover).
@@ -1567,6 +1638,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
         await listenOn(controlServer, { path: cfg.controlSocket })
         // Inside a folder only you can open already; and readable and writable by you only, where that counts too.
         fs.chmodSync(cfg.controlSocket, 0o600)
+        if (localServer) await listenOn(localServer, { port: 0, host: '127.0.0.1' })
       } catch (err) {
         await closeServers()
         throw err
@@ -1685,7 +1757,11 @@ async function main(): Promise<void> {
   // PROFILE_FILE names but can't be read: it holds the owner's Never share and Never open. Before the data folder is
   // touched: nothing is made for a service that stops.
   const agentPage = loadAgentPage(config.agentPageFile, identity)
-  const problem = config.models.problem || recallRegionProblem(config.recallRegion) || agentPage.problem || PROFILE.problem
+  // With a Teams bot of its own and nothing of Recall's set, it runs without Recall, for Teams meetings only.
+  const ownTeams = config.teamsBot === 'own'
+  const recallProblem = recallRegionProblem(config.recallRegion)
+  const withoutRecall = ownTeams && !config.recallRegion && !process.env.RECALL_API_KEY?.trim()
+  const problem = config.models.problem || (withoutRecall ? '' : recallProblem) || agentPage.problem || PROFILE.problem
   if (problem) throw new Error(problem)
   for (const warning of [...retiredSettings(process.env), ...PROFILE.warnings]) console.warn(warning)
   // Transcripts, minutes, the brief, the local token and the control socket: reachable by you only. Installed from npm,
@@ -1716,6 +1792,18 @@ async function main(): Promise<void> {
         })
       : undefined
 
+  const teams = ownTeams
+    ? new TeamsBots({
+        connection: config.acsConnection,
+        botName: identity.botName,
+        dataDir: config.dataDir,
+        chromePath: config.chromePath,
+        window: config.teamsBotWindow,
+        windowUrl: () => service.teamsWindowUrl,
+        onOver: (botId, why) => service.teamsBotOver(botId, why),
+      })
+    : undefined
+
   const service: Service<MeetingSession> = createServers(
     {
       port: config.port,
@@ -1733,13 +1821,16 @@ async function main(): Promise<void> {
       raiseHand: config.raiseHand,
       actionItems: config.actionItems !== 'off',
       shareViews: config.shareViews,
+      ...(withoutRecall ? { recallProblem } : {}),
     },
     {
       createBot: recall.createBot,
       leaveCall: recall.leaveCall,
+      ...(teams ? { teams: Object.assign(teams, { kitFile: kitFile(config.dataDir) }) } : {}),
       startSession: (ws, opts, { bridge, brief, reconnectMs, speakerProbe, speakerNames, slides, shareViews }) =>
         new MeetingSession(ws, opts, {
           brain, bridge, brief, speak: lines.speak, reconnectMs, speakerProbe, speakerNames, slides,
+          ...(teams && isOwnBot(opts.botId ?? '') ? { recall: teams } : {}),
           // Not beside the speaker probe, which changes nothing of a meeting.
           ...(config.raiseHand && !speakerProbe ? { raiseHand: {} } : {}),
           ...(shareViews ? { shareViews: { how: shareViews } } : {}),
@@ -1819,7 +1910,13 @@ async function main(): Promise<void> {
   if (tunnel) tunnel.start(`http://${['0.0.0.0', '[::]'].includes(bound) ? '127.0.0.1' : bound}:${port}`)
   else {
     const missing = automatic && 'problem' in automatic ? `${automatic.problem} Turn it on again: ${WORDS.run('tunnel')}.` : publicUrlProblem(config.publicUrl)
-    if (missing) console.warn(`[start] ${missing} Until then, a meeting can't be joined.`)
+    if (missing && !withoutRecall) console.warn(`[start] ${missing} Until then, ${teams ? 'only Microsoft Teams meetings can be joined' : "a meeting can't be joined"}.`)
+  }
+  if (teams) {
+    teams.tidy()
+    const lacking = teams.problem()
+    console.log(`  Microsoft Teams:         AgentVoice's own bot, in a Chrome on this computer${withoutRecall ? ' (Zoom and Google Meet need Recall.ai, which is not set up)' : ''}`)
+    if (lacking) console.warn(`[start] ${lacking} Until then, a Teams meeting can't be joined.`)
   }
   console.log(`  This computer only:      ${config.controlSocket} (${WORDS.run('join')}, the zoom-meeting channel)`)
   console.log(`  Details:                 curl --unix-socket ${shellPath(config.controlSocket)} http://localhost/health`)

@@ -18,7 +18,7 @@ When someone starts talking over Alex, it pauses at once, whether the answer is 
 
 The transcript keeps what the meeting heard of Alex, not what it meant to say. When Alex is cut off, its line keeps the words the page had played by then, whole words only, and ends in "(cut off)" ("The pilot starts in… (cut off)"). A line it never got to is left out. The same goes when you say "Alex, never mind", when a new question stops an answer, when the page goes, and when ElevenLabs fails partway through a line. How much was heard is worked out from when each piece of Alex's voice reached the page, and for a line whose voice did not all go out, from about how long the line takes to say (figures and signs such as % and $ count for more than letters). So it can be a word or so out, and it rounds down. The minutes, the next answers, and the transcript your session reads all follow it.
 
-Alex also leaves by itself, through Recall's automatic leave:
+Alex also leaves by itself, through Recall's automatic leave (with a [Teams bot of its own](teams-bot.md#in-the-meeting), by rules much like these):
 - after 10 minutes in a waiting room or lobby without being let in;
 - 5 minutes after it got in, if nobody else has joined;
 - as soon as everyone else has left, and when only other bots (such as note-takers) are left, by Recall's own checks;

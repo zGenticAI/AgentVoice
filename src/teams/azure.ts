@@ -1,0 +1,96 @@
+// What the Teams bot asks of the owner's Azure Communication Services resource (ACS_CONNECTION_STRING): a guest identity
+// for each meeting, with a token to call and chat as it, its messages in the meeting chat, and that identity's deletion.
+// The resource's key stays in this process: it signs these requests, and Chrome is only given the guest's own token.
+// Docs: https://learn.microsoft.com/rest/api/communication/authentication (the signature),
+// https://learn.microsoft.com/rest/api/communication/identity, https://learn.microsoft.com/rest/api/communication/chat
+import { createHash, createHmac } from 'node:crypto'
+
+const IDENTITY_VERSION = '2026-09-23'
+const CHAT_VERSION = '2025-03-15'
+const CALL_MS = 15_000
+// The longest a token can last. A meeting is left before then (MAX_MEETING_MINUTES is at most a day).
+const TOKEN_MINUTES = 1440
+
+export interface Resource {
+  endpoint: string
+  key: string
+}
+
+/** The resource a connection string names, or null when it isn't one. */
+export function readConnection(text: string): Resource | null {
+  const parts = new Map(text.trim().split(';').map(part => [part.slice(0, part.indexOf('=')).trim().toLowerCase(), part.slice(part.indexOf('=') + 1).trim()]))
+  const url = URL.parse(parts.get('endpoint') ?? '')
+  const key = parts.get('accesskey') ?? ''
+  return url?.protocol === 'https:' && key ? { endpoint: url.origin, key } : null
+}
+
+/** Azure answered, but not with success. Never what it wrote, which can quote the request. */
+export class AzureError extends Error {
+  constructor(
+    readonly status: number,
+    what: string,
+  ) {
+    super(`Azure would not ${what} (${status})`)
+    this.name = 'AzureError'
+  }
+}
+
+async function call(what: string, url: string, init: RequestInit, get: typeof fetch): Promise<Record<string, unknown>> {
+  let res: Response
+  try {
+    res = await get(url, { ...init, signal: AbortSignal.timeout(CALL_MS) })
+  } catch {
+    throw new Error(`Azure could not be reached to ${what}`)
+  }
+  const text = await res.text().catch(() => '')
+  if (!res.ok) throw new AzureError(res.status, what)
+  try {
+    return (JSON.parse(text || '{}') ?? {}) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+/** The headers that show a request comes from whoever holds the resource's key. */
+export function signed(method: string, url: URL, body: string, key: string, now = new Date()): Record<string, string> {
+  const date = now.toUTCString()
+  const hash = createHash('sha256').update(body).digest('base64')
+  const text = `${method}\n${url.pathname}${url.search}\n${date};${url.host};${hash}`
+  const signature = createHmac('sha256', Buffer.from(key, 'base64')).update(text).digest('base64')
+  return { 'x-ms-date': date, 'x-ms-content-sha256': hash, authorization: `HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=${signature}` }
+}
+
+export interface Guest {
+  id: string
+  token: string
+}
+
+/** A new guest identity, with a token to call and chat as it. */
+export async function createGuest(at: Resource, get: typeof fetch = fetch): Promise<Guest> {
+  const url = new URL(`/identities?api-version=${IDENTITY_VERSION}`, at.endpoint)
+  const body = JSON.stringify({ createTokenWithScopes: ['voip', 'chat'], expiresInMinutes: TOKEN_MINUTES })
+  const made = await call('make a guest for the meeting', url.href, { method: 'POST', headers: { 'content-type': 'application/json', ...signed('POST', url, body, at.key) }, body }, get)
+  const { identity, accessToken } = made as { identity?: { id?: string }; accessToken?: { token?: string } }
+  if (!identity?.id || !accessToken?.token) throw new Error('Azure made no guest for the meeting')
+  return { id: identity.id, token: accessToken.token }
+}
+
+/** Deletes a guest identity, and with it its token. */
+export async function deleteGuest(at: Resource, id: string, get: typeof fetch = fetch): Promise<void> {
+  const url = new URL(`/identities/${encodeURIComponent(id)}?api-version=${IDENTITY_VERSION}`, at.endpoint)
+  await call('delete the guest', url.href, { method: 'DELETE', headers: signed('DELETE', url, '', at.key) }, get)
+}
+
+/** Posts a message in the meeting's chat, as the guest. */
+export async function postMessage(at: Resource, guest: Guest, chat: string, name: string, message: string, get: typeof fetch = fetch): Promise<void> {
+  await call(
+    'post a chat message',
+    `${at.endpoint}/chat/threads/${encodeURIComponent(chat)}/messages?api-version=${CHAT_VERSION}`,
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${guest.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ content: message, senderDisplayName: name, type: 'text' }),
+    },
+    get,
+  )
+}

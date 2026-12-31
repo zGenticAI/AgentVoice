@@ -37,6 +37,8 @@ Set up
                                 .env, profile.md, data/brief.md and briefs/. It never overwrites a file.
   check                         Check your settings, and try the model's, Deepgram's and ElevenLabs' keys.
   tunnel [--yes] | status | off Have the voice service open a free tunnel by itself, if you have no public address.
+  teams-bot [--yes] | status | off
+                                Get ready to join Microsoft Teams meetings with a bot of its own, without Recall.ai.
   start                         Run the voice service in this terminal (Ctrl-C stops it).
   service install [--replace]   Keep the voice service running: launchd on macOS, systemd on Linux.
   service print [launchd|systemd]

@@ -953,7 +953,7 @@ export class MeetingSession {
       .then(ending => {
         if (this.probe === probe) this.probe = null
         if (!ending || this.ended) return
-        console.log(`[leave] bot ${botId} has left the call, Recall says, so its meeting session ends without waiting for its page`)
+        console.log(`[leave] bot ${botId} has left the call, so its meeting session ends without waiting for its page`)
         this.botEnding = ending
         this.end()
       })

@@ -29,11 +29,12 @@ import { defaultVoiceProblem } from '../default-voices.ts'
 import { synthesize } from '../pipeline/tts.ts'
 import { agentPageFileProblem } from '../pages.ts'
 import { PROFILE, PROFILE_SECTIONS, type ProfileSection } from '../profile.ts'
+import { teamsBotLacks } from './teams-bot.ts'
 import { PROBE_ON } from '../speakers/probe.ts'
 import { printableLine, redact } from '../terminal.ts'
 
 // Every key and token in the settings, so that no error printed here can hold one.
-const SECRETS = Object.entries(process.env).filter(([n, v]) => /(KEY|TOKEN|SECRET)$/.test(n) && (v?.trim().length ?? 0) >= 8).map(([, v]) => (v as string).trim())
+const SECRETS = Object.entries(process.env).filter(([n, v]) => /(KEY|TOKEN|SECRET|CONNECTION_STRING)$/.test(n) && (v?.trim().length ?? 0) >= 8).map(([, v]) => (v as string).trim())
 
 function keyShape(name: string): string {
   const raw = process.env[name]
@@ -253,18 +254,31 @@ if (!owned.errors.length && !named.errors.length) {
 
 // Recall: its key works in one region only, and there is no default. The key itself is first used by a join.
 const region = recallRegionProblem(config.recallRegion)
-if (region) {
+// Nor is it needed for Teams meetings alone, with a Teams bot of its own (as src/server.ts has it).
+const withoutRecall = config.teamsBot === 'own' && !config.recallRegion && !process.env.RECALL_API_KEY?.trim()
+if (withoutRecall) {
+  console.log('  Recall: not set up, so only Microsoft Teams meetings can be joined')
+} else if (region) {
   failed++
   console.log(`✗ Recall: ${region}`)
 } else {
   console.log(`✓ Recall: region ${config.recallRegion} (the key is first used when the assistant joins a meeting)`)
 }
 
+// The bot for Teams meetings: Recall's, or AgentVoice's own with TEAMS_BOT=own.
+if (config.teamsBot === 'own') {
+  const lacks = teamsBotLacks()
+  if (lacks) failed++
+  console.log(lacks ? `✗ Teams bot: ${lacks}` : "✓ Teams bot: AgentVoice's own, on this computer (TEAMS_BOT; your Azure resource is first used when it joins a meeting)")
+}
+
 // The bot's link: the tunnel's https address the bot loads its page from. That the tunnel works is for curl to show once
 // the service runs: this only checks what the settings can show. The automatic tunnel's is made at each start.
 const automatic = config.publicUrl ? null : automaticTunnel(config.dataDir)
 const link = automatic ? ('problem' in automatic ? `${automatic.problem} Turn it on again: ${WORDS.run('tunnel')}.` : '') : publicUrlProblem(config.publicUrl)
-if (link) {
+if (withoutRecall) {
+  // The Teams bot loads its page from this computer.
+} else if (link) {
   failed++
   console.log(`✗ Bot link: ${link}`)
 } else if (automatic && 'program' in automatic) {

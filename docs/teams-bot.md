@@ -1,0 +1,80 @@
+# A Teams bot of your own
+
+Alex joins meetings with Recall.ai's bot. For Microsoft Teams you can use AgentVoice's own bot instead, which runs on your computer (`TEAMS_BOT=own`). Recall.ai stays the default, and Zoom and Google Meet always use it.
+
+It is new. The way it joins, hears and speaks was measured in two real test meetings, with a trial version. The bot itself has only met a pretend meeting so far. Try it in a test meeting of your own before you rely on it.
+
+Installed from npm, each `npm run <command> -- …` on this page is `agentvoice <command> …`, and `.env` and `data/` are in your AgentVoice folder: `~/.agentvoice/.env` and `~/.agentvoice/data/`.
+
+## What changes
+
+| | Recall.ai's bot (the default) | The bot of its own |
+| --- | --- | --- |
+| **Where it runs** | At Recall.ai | In a Google Chrome window on the computer the service runs on, which has to stay awake |
+| **Who gets the meeting's sound** | Microsoft, Recall.ai, your tunnel provider, then your computer | Microsoft, then your computer |
+| **Public address** | Needed | Not needed |
+| **Cost** | Recall.ai's price | Microsoft's, by the minute for each guest in a call ([Azure's prices](https://azure.microsoft.com/pricing/details/communication-services/)): about $0.24 an hour when we looked, in December 2026 |
+| **Listening, answering, leaving, minutes** | Yes | Yes |
+| **[Slides](presenting.md), [questions typed in the chat](in-a-meeting.md#questions-typed-in-the-chat), [speaker names](speaker-names.md)** | Yes | Not yet: a join with slides is refused, and the settings for the other two do nothing in its meetings |
+| **Teams for personal use** (`teams.live.com` links) | Yes | No: Microsoft doesn't let these guests in |
+
+What Alex hears still goes to Deepgram, and the rest to the other services, as [Where meeting data goes](../README.md#where-meeting-data-goes) lists.
+
+## Before you start
+
+- **Google Chrome** on the computer the service runs on. Chromium and Microsoft Edge work the same way, but have not been tried in a real meeting.
+- **An Azure account** with billing set up.
+- **Microsoft's licence.** The part that joins the call is Microsoft's calling kit, [`@azure/communication-calling`](https://www.npmjs.com/package/@azure/communication-calling), which has a licence of its own. AgentVoice doesn't include it: `npm run teams-bot` downloads it to your computer once you accept that licence. The licence lets you use it "to develop and test your applications", and doesn't say plainly whether everyday use is covered. Read it, and ask Microsoft if you are not sure.
+- **Meetings that let guests in.** Alex waits in the lobby until someone lets it in. Teams may warn people that it is a bot, and an organisation can keep out guests without an account, or bots. If yours does, ask its administrator. AgentVoice does nothing to get round either.
+
+## Set it up
+
+1. **Make the Azure resource.** Sign in at [portal.azure.com](https://portal.azure.com).
+   1. Search for **Resource groups**, choose **Create**, and name it, say, `agentvoice`. Make it first: it can't always be made together with the resource.
+   2. Choose **Create a resource**, search for **Communication Services**, and create one in that group, with any name and the data location nearest you.
+   3. Open the resource, then **Settings > Keys**, and copy the **Connection string** under the primary key. It starts with `endpoint=https://`. You need no phone number, and nothing has to be connected to Teams.
+2. **Put it in `.env`.** The connection string is a password: keep it out of chats and commits.
+
+   ```ini
+   TEAMS_BOT=own
+   ACS_CONNECTION_STRING=endpoint=https://...;accesskey=...
+   ```
+
+3. **Download Microsoft's kit.** It says what it does and asks once.
+
+   ```bash
+   npm run teams-bot
+   # installed from npm:
+   agentvoice teams-bot
+   ```
+
+4. **Restart the voice service,** then check: `npm run check` has a line for the Teams bot, and `npm run teams-bot -- status` says what is still missing.
+5. **Try it in a Teams meeting you host,** with people who know it is a test. Send Alex in as always, with `npm run join -- "<link>"` or from your coding session, and let it in from the lobby.
+
+To go back to Recall.ai, take `TEAMS_BOT` out of `.env` and restart the service. `npm run teams-bot -- off` deletes the kit.
+
+If you use only Teams, leave `RECALL_API_KEY` and `RECALL_REGION` empty: the service then runs without Recall.ai, and refuses Zoom and Google Meet links.
+
+## In the meeting
+
+- **The window.** Each meeting has a Chrome window of its own, with an empty profile, so none of your sign-ins are in it. It can be behind other windows, but closing it takes Alex out of the meeting. It makes no sound on your computer, and never uses your microphone or camera. On a computer without a screen, such as a server, Chrome runs without a window; `TEAMS_BOT_WINDOW=false` does the same anywhere. Neither has been tried in a real meeting.
+- **If Teams records the meeting.** Where the meeting's rules ask everyone to agree to being recorded or transcribed, Teams mutes whoever hasn't agreed. Alex agrees by itself, which covers only its own voice and picture, so that it can be heard. Everyone else is asked by Teams, as always. The service's log says when a recording or a transcription starts.
+- **When it leaves by itself.** After 10 minutes in the lobby; after 5 minutes if nobody else comes; about 10 seconds after everyone else has left; and after 15 minutes of silence, counted from its tenth minute in the meeting. Unlike Recall.ai's, it counts other bots, such as note-takers, as people.
+- **If someone removes it,** its transcript and minutes of the meeting are deleted, as always.
+- **If the service is killed,** Chrome closes with it, and Alex drops out of the meeting.
+
+## What Microsoft gets and keeps
+
+Each meeting gets a guest identity in your Azure resource: a random id, with a token that ends within a day. The service makes it as Alex joins and deletes it once Alex is out. Microsoft gets Alex's voice, its picture (the [bot page](make-it-yours.md#the-bot-page)) and its chat messages, as it does for anyone in a Teams meeting. The chat messages stay in the meeting's chat.
+
+Your Azure key stays in the service: Chrome is given only the guest's token, through a private pipe, and never in an address. The window's page is served to this computer only ([Ports and security](security.md)).
+
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| "Azure refused the key in ACS_CONNECTION_STRING" | Copy the connection string again. If you made new keys in Azure, the old ones have stopped working. |
+| It never shows up in the lobby | See the service's log. An organisation that refuses guests without an account often turns them away without a word to the people in the meeting. |
+| It is in the meeting, but nobody hears it | Look for the microphone sign beside its name. If someone muted it, only Alex can turn its sound on again: ask it to leave, and send it in again. |
+| The camera shows nothing | The log has a line with "no camera picture". Alex still hears and speaks. |
+| "The Teams bot could not start" | Update Chrome, or set `CHROME_PATH` in `.env` to the Chrome you want it to use. |

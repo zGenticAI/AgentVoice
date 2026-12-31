@@ -229,12 +229,12 @@ See docs/presenting.md.`,
   assert.deepEqual(warned, ['[identity] ALEX_BOT_NAME is now called AGENT_BOT_NAME. It still works for now: rename it in .env.'])
 })
 
-test("package.json's scripts are 0.2.0's and tunnel, with no compiled code kept in /tmp (TSX_DISABLE_CACHE), AGENTVOICE_HOME cleared for the tests like the other settings, and the package checks", () => {
+test("package.json's scripts are 0.2.0's, tunnel and teams-bot, with no compiled code kept in /tmp (TSX_DISABLE_CACHE), AGENTVOICE_HOME cleared for the tests like the other settings, and the package checks", () => {
   const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts
   const test020 =
     'TSX_DISABLE_CACHE=1 AGENT_NAME=Alex AGENT_NAME_VARIANTS= AGENT_NAME_MISHEARD= AGENT_BOT_NAME= ALEX_BOT_NAME= OWNER_NAME=Sam OWNER_FULL_NAME= COMPANY_NAME= ' +
     'PROFILE_FILE=test/fixtures/no-profile.md AGENT_PAGE_FILE= SERVICE_LABEL= RECALL_REGION=us-east-1 DEEPGRAM_KEYTERMS= ' +
-    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= CHAT_DETAILS= RAISE_HAND= ACTION_ITEMS= SHARE_VIEWS= HUMOUR= VOICE_MODEL= VOICE_EXPRESSIONS= VOICE_SPEED= VOICE_STABILITY= MEETING_LANGUAGE= SLIDES_PLATFORMS= SLIDES_FOLLOW_UP_SECONDS= SESSION_ANSWER_SECONDS= MODEL_PROVIDER= MODEL_BASE_URL= MODEL_API_KEY= AGENT_MODEL= ALEX_MODEL= MINUTES_MODEL= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
+    'ZOOM_JOIN_TELEGRAM_CHATS= AGENTVOICE_CLIENT= TEAMS_BOT= ACS_CONNECTION_STRING= CHROME_PATH= TEAMS_BOT_WINDOW= SPEAKER_PROBE= SPEAKER_NAMES= CHAT_QUESTIONS= CHAT_DETAILS= RAISE_HAND= ACTION_ITEMS= SHARE_VIEWS= HUMOUR= VOICE_MODEL= VOICE_EXPRESSIONS= VOICE_SPEED= VOICE_STABILITY= MEETING_LANGUAGE= SLIDES_PLATFORMS= SLIDES_FOLLOW_UP_SECONDS= SESSION_ANSWER_SECONDS= MODEL_PROVIDER= MODEL_BASE_URL= MODEL_API_KEY= AGENT_MODEL= ALEX_MODEL= MINUTES_MODEL= ALEX_DATA_DIR=$(mktemp -d) node --import tsx --test test/*.test.ts'
   assert.deepEqual(scripts, {
     start: 'TSX_DISABLE_CACHE=1 tsx src/server.ts',
     join: 'TSX_DISABLE_CACHE=1 tsx src/cli/join.ts',
@@ -246,6 +246,7 @@ test("package.json's scripts are 0.2.0's and tunnel, with no compiled code kept 
     'flux-probe': 'TSX_DISABLE_CACHE=1 tsx src/cli/flux-probe.ts',
     slides: 'TSX_DISABLE_CACHE=1 tsx src/cli/slides.ts',
     tunnel: 'TSX_DISABLE_CACHE=1 tsx src/cli/tunnel.ts',
+    'teams-bot': 'TSX_DISABLE_CACHE=1 tsx src/cli/teams-bot.ts',
     test: test020.replace('AGENTVOICE_CLIENT= ', 'AGENTVOICE_CLIENT= AGENTVOICE_HOME= '),
     typecheck: 'tsc --noEmit',
     'check-package': 'TSX_DISABLE_CACHE=1 tsx test/package/check-package.ts',

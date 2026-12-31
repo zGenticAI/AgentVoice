@@ -121,7 +121,7 @@ async function shareTest(args: JoinArgs): Promise<number> {
     return reply
   }
   // Every key and token here, so that nothing the test prints or writes can hold one.
-  const secrets = [token, ...Object.entries(process.env).filter(([n, v]) => /(KEY|TOKEN|SECRET)$/.test(n) && (v?.trim().length ?? 0) >= 8).map(([, v]) => (v as string).trim())]
+  const secrets = [token, ...Object.entries(process.env).filter(([n, v]) => /(KEY|TOKEN|SECRET|CONNECTION_STRING)$/.test(n) && (v?.trim().length ?? 0) >= 8).map(([, v]) => (v as string).trim())]
   let version = ''
   try {
     version = String(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? '')
