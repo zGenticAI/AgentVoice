@@ -13,6 +13,10 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 - Each meeting's page now has a secret of its own, made at the join and never stored. Before, one long-lived secret, `AGENT_PAGE_TOKEN`, was in the address of every meeting's page, which Recall and your tunnel provider see.
 
+### Security
+
+- `ws` 8.23.1 to 8.23.4: four denial-of-service fixes, where whoever is at the other end of a connection can crash the program, use up its memory or keep it busy (GHSA-w7p6-25gg-jppr, GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525, high). The voice service uses `ws` for its realtime connections. It checks a connection's secret before it reads anything from it, so a stranger who only knows the address could not use these.
+
 ### What you need to do
 
 - Take `AGENT_PAGE_TOKEN` out of `.env` (`~/.agentvoice/.env` from npm): it does nothing now, and the service says so at each start while it is there. If you have a permanent tunnel, nothing else changes.
