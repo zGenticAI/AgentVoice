@@ -68,8 +68,17 @@ export interface Guest {
 /** A new guest identity, with a token to call and chat as it. */
 export async function createGuest(at: Resource, get: typeof fetch = fetch): Promise<Guest> {
   const url = new URL(`/identities?api-version=${IDENTITY_VERSION}`, at.endpoint)
-  const body = JSON.stringify({ createTokenWithScopes: ['voip', 'chat'], expiresInMinutes: TOKEN_MINUTES })
-  const made = await call('make a guest for the meeting', url.href, { method: 'POST', headers: { 'content-type': 'application/json', ...signed('POST', url, body, at.key) }, body }, get)
+  const make = (scopes: string[]) => {
+    const body = JSON.stringify({ createTokenWithScopes: scopes, expiresInMinutes: TOKEN_MINUTES })
+    return call('make a guest for the meeting', url.href, { method: 'POST', headers: { 'content-type': 'application/json', ...signed('POST', url, body, at.key) }, body }, get)
+  }
+  // Microsoft is retiring the chat, and may not give it to every resource: the call works without it.
+  const made = await make(['voip', 'chat']).catch(async err => {
+    if (!(err instanceof AzureError) || ![400, 403].includes(err.status)) throw err
+    const guest = await make(['voip'])
+    console.warn(`[teams] Azure gave the bot no use of the meeting chat (${err.status}), so its notice can't be posted there`)
+    return guest
+  })
   const { identity, accessToken } = made as { identity?: { id?: string }; accessToken?: { token?: string } }
   if (!identity?.id || !accessToken?.token) throw new Error('Azure made no guest for the meeting')
   return { id: identity.id, token: accessToken.token }

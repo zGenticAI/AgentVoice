@@ -1,6 +1,9 @@
 // A stand-in for Microsoft's calling kit, for test/teams-bot.test.ts: a pretend meeting inside the Teams bot's window, with
 // one person in it, who says one long note (440 Hz). The meeting link's query says what it does (?refuse, ?empty, ?consent,
-// ?quiet) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
+// ?quiet, ?anew: its sound is replaced, behind the same object, as after a dropped network; ?stubborn: with ?consent, the
+// first yes fails; ?silenced: with ?consent, someone had muted the bot long before;
+// ?later: with ?consent, the recording starts once the camera is on, which then goes off slowly; ?nocamera: with ?consent, it
+// may have no camera, and someone mutes it after its yes) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
 class Events {
   heard = new Map()
   on(name, run) {
@@ -53,6 +56,11 @@ class Call extends Events {
     this.sound = sound
     void this.run(who)
   }
+  mute() {
+    this.isMuted = true
+    this.mutedAt = performance.now()
+    this.say('isMutedChanged')
+  }
   async tell(what) {
     const res = await fetch(this.ask.get('tell'), { method: 'POST', body: JSON.stringify(what) }).catch(() => null)
     return res?.json()
@@ -82,9 +90,21 @@ class Call extends Events {
     if (!this.ask.has('quiet')) person.start()
     this.remoteAudioStreams = [{ getMediaStream: async () => meeting.stream }]
     if (!this.ask.has('empty')) this.remoteParticipants = [{ state: 'Connected' }, { state: 'InLobby' }]
-    this.isMuted = this.ask.has('consent')
+    this.isMuted = this.ask.has('consent') && !this.ask.has('later')
     this.go('Connected')
+    if (this.ask.has('silenced')) this.mute()
     this.info = { threadId: '19:meeting_abc@thread.v2' }
+    if (this.ask.has('anew')) {
+      const later = ctx.createMediaStreamDestination()
+      const other = ctx.createOscillator()
+      other.frequency.value = 660
+      other.connect(later)
+      other.start()
+      await wait(1500)
+      for (const track of meeting.stream.getTracks()) track.stop()
+      this.remoteAudioStreams[0].getMediaStream = async () => later.stream
+      this.say('remoteAudioStreamsUpdated')
+    }
     await this.tell({ voice: await note(ctx, this.sound.stream, 10_000) })
     for (;;) {
       const { end } = (await this.tell({ waiting: true, muted: this.isMuted })) ?? {}
@@ -95,7 +115,8 @@ class Call extends Events {
   }
   feature(name) {
     const call = this
-    const on = this.ask.has('consent') && name === 'recording'
+    // ?silenced: the recording starts once the mute is old enough to be someone's wish.
+    const on = this.ask.has('consent') && name === 'recording' && (!this.ask.has('silenced') || performance.now() - this.mutedAt > 11_000) && (!this.ask.has('later') || this.filmed)
     return {
       isRecordingActive: on,
       isTranscriptionActive: false,
@@ -104,6 +125,10 @@ class Call extends Events {
       },
       async grantTeamsConsent() {
         await call.tell({ consent: true })
+        if (call.ask.has('stubborn') && !call.failed) {
+          call.failed = true
+          throw new Error('Failed to set consent')
+        }
         setTimeout(() => (call.agreed = true), 300)
       },
     }
@@ -111,9 +136,17 @@ class Call extends Events {
   async unmute() {
     if (this.ask.has('consent') && !this.agreed) throw new Error('not agreed yet')
     this.isMuted = false
+    this.say('isMutedChanged')
+    if (this.ask.has('nocamera')) setTimeout(() => this.mute(), 1000)
   }
   async startVideo(camera) {
+    if (this.ask.has('nocamera')) throw new Error('Failed to start video')
     this.localVideoStreams = [camera]
+    if (this.ask.has('later') && !this.filmed) {
+      this.filmed = true
+      this.mute()
+      setTimeout(() => (this.localVideoStreams = []), 2000)
+    }
     const video = document.createElement('video')
     video.muted = true
     video.srcObject = camera.stream

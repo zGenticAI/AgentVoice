@@ -598,6 +598,12 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
 
   /** Asks Recall once: true once the bot is out of its call (or can't be asked), false if it is worth asking again. */
   async function askToLeave(meeting: Meeting<S>): Promise<boolean> {
+    if (cfg.recallProblem && !isOwnBot(meeting.botId)) {
+      // Left by an earlier run, before Recall was taken out of the settings: asking would fail for ever.
+      console.warn(`[leave] bot ${meeting.botId} is Recall.ai's, which is no longer set up, so it can't be asked to leave: if it is still in its call, remove it by hand`)
+      gone(meeting)
+      return true
+    }
     try {
       await (isOwnBot(meeting.botId) ? deps.teams?.leaveCall(meeting.botId) : deps.leaveCall(meeting.botId))
       console.log(`[leave] bot ${meeting.botId} is leaving its call`)
@@ -1761,7 +1767,7 @@ async function main(): Promise<void> {
   const ownTeams = config.teamsBot === 'own'
   const recallProblem = recallRegionProblem(config.recallRegion)
   const withoutRecall = ownTeams && !config.recallRegion && !process.env.RECALL_API_KEY?.trim()
-  const problem = config.models.problem || (withoutRecall ? '' : recallProblem) || agentPage.problem || PROFILE.problem
+  const problem = config.models.problem || config.teamsBotProblem || (withoutRecall ? '' : recallProblem) || agentPage.problem || PROFILE.problem
   if (problem) throw new Error(problem)
   for (const warning of [...retiredSettings(process.env), ...PROFILE.warnings]) console.warn(warning)
   // Transcripts, minutes, the brief, the local token and the control socket: reachable by you only. Installed from npm,

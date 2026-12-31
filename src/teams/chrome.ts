@@ -54,7 +54,7 @@ interface Reply {
   id?: number
   method?: string
   sessionId?: string
-  params?: { name?: string; payload?: string }
+  params?: { name?: string; payload?: string; sessionId?: string }
   result?: { result?: { value?: unknown }; exceptionDetails?: { text?: string; exception?: { description?: string } }; targetInfos?: { targetId: string; type: string }[]; sessionId?: string }
   error?: { message?: string }
 }
@@ -153,6 +153,9 @@ export class Chrome {
         return
       }
       if (event && typeof event === 'object') this.hears.run(event as Record<string, unknown>)
+    } else if (reply.method === 'Inspector.targetCrashed' || (reply.method === 'Target.detachedFromTarget' && reply.params?.sessionId === this.session)) {
+      // Its page has crashed, or its window was closed: the call went with it, but Chrome itself can stay (it does on a Mac).
+      this.child.kill()
     }
   }
 

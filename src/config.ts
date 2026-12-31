@@ -320,12 +320,11 @@ export function retiredSettings(env: NodeJS.ProcessEnv): string[] {
 }
 
 /** Which bot joins Microsoft Teams meetings: Recall.ai's, or AgentVoice's own (src/teams/), only when it is asked for by name. */
-export function teamsBotSetting(value: string): 'recall' | 'own' {
-  const v = value.trim().toLowerCase()
-  if (['', 'recall', 'own'].includes(v)) return v === 'own' ? 'own' : 'recall'
-  // Refused, not guessed: it decides which company the meeting's sound goes to.
-  throw new Error(`TEAMS_BOT is "${value}": use own (AgentVoice's own Teams bot, on this computer) or recall (Recall.ai's, the default).`)
-}
+export const teamsBotSetting = (value: string): 'recall' | 'own' => (value.trim().toLowerCase() === 'own' ? 'own' : 'recall')
+
+/** Why TEAMS_BOT can't be used, or ''. The service then doesn't start, and never guesses: it decides which company the meeting's sound goes to. */
+export const teamsBotProblem = (value: string): string =>
+  ['', 'recall', 'own'].includes(value.trim().toLowerCase()) ? '' : `TEAMS_BOT is "${value.trim()}": use own (AgentVoice's own Teams bot, on this computer) or recall (Recall.ai's, the default).`
 
 /** The regions Recall runs in. A Recall API key works in its own region only, so there is no default. */
 export const RECALL_REGIONS = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'] as const
@@ -404,6 +403,7 @@ export const config = {
   // The bot for Teams meetings (src/teams/): the Azure resource it joins with, the Chrome it runs in, and whether that
   // Chrome shows its window.
   teamsBot: teamsBotSetting(optional('TEAMS_BOT')),
+  teamsBotProblem: teamsBotProblem(optional('TEAMS_BOT')),
   acsConnection: optional('ACS_CONNECTION_STRING'),
   chromePath: optional('CHROME_PATH') && pathSetting(optional('CHROME_PATH')),
   teamsBotWindow: optional('TEAMS_BOT_WINDOW').toLowerCase() !== 'false',

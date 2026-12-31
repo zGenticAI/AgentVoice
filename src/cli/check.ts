@@ -244,6 +244,8 @@ if (!owned.errors.length && !named.errors.length) {
   console.log(`  Chat notice: ${joinChatMessage(undefined, undefined, { chat, hand, actionItems, views })}`)
   // Where SPEAKER_NAMES is on, the notice says names are noted.
   if (config.speakerNames.length) console.log(`  Chat notice with speaker names: ${joinChatMessage(undefined, undefined, { names: true, chat, hand, actionItems, views })}`)
+  // The Teams bot of its own reads no chat and notes no names, whatever those settings say.
+  if (config.teamsBot === 'own' && (chat || config.speakerNames.length)) console.log(`  Chat notice in Teams meetings: ${joinChatMessage(undefined, undefined, { hand, actionItems, views })}`)
   // A meeting with slides says more: read these before turning presenting on (SLIDES_PLATFORMS). In English only.
   if (!PACK) {
     console.log(`  Consent line with slides: ${SLIDES_LINES.join}`)
@@ -266,7 +268,7 @@ if (withoutRecall) {
 }
 
 // The bot for Teams meetings: Recall's, or AgentVoice's own with TEAMS_BOT=own.
-if (config.teamsBot === 'own') {
+if (config.teamsBot === 'own' || config.teamsBotProblem) {
   const lacks = teamsBotLacks()
   if (lacks) failed++
   console.log(lacks ? `✗ Teams bot: ${lacks}` : "✓ Teams bot: AgentVoice's own, on this computer (TEAMS_BOT; your Azure resource is first used when it joins a meeting)")
@@ -299,10 +301,12 @@ if (page) {
 
 // The speaker probe: for test meetings only, so it is said whenever it is on.
 console.log(config.speakerProbe ? `  Speaker probe: on. ${PROBE_ON}` : `  Speaker probe: off (SPEAKER_PROBE, for test meetings only: ${WORDS.doc('speaker-probe')})`)
+// Neither the names nor the chat's questions work with the Teams bot of its own yet.
+const notInTeams = config.teamsBot === 'own' ? ', but not in Teams meetings, with the bot of its own' : ''
 // Speaker names: off on each platform until SPEAKER_NAMES lists it.
 console.log(
   config.speakerNames.length
-    ? `  Speaker names: the transcript names who spoke on ${config.speakerNames.join(', ')} (SPEAKER_NAMES)`
+    ? `  Speaker names: the transcript names who spoke on ${config.speakerNames.join(', ')}${notInTeams} (SPEAKER_NAMES)`
     : `  Speaker names: off, so everyone but ${identity.name} is "Speaker" (SPEAKER_NAMES: ${WORDS.doc('speaker-names')})`,
 )
 // The language of the meetings: English unless MEETING_LANGUAGE names another.
@@ -315,7 +319,7 @@ if (PACK) {
   console.log(`  Warning: have someone who speaks ${PACK.english} read the consent line, the chat notice and these lines before you use them.`)
 }
 // Questions typed in the meeting chat: off unless CHAT_QUESTIONS is on.
-console.log(`  Questions in the meeting chat: ${config.chatQuestions ? 'answered there' : 'not read'} (CHAT_QUESTIONS)`)
+console.log(`  Questions in the meeting chat: ${config.chatQuestions ? `answered there${notInTeams}` : 'not read'} (CHAT_QUESTIONS)`)
 // Its hand, for a question put to the room that nobody answers: off unless RAISE_HAND is on.
 console.log(`  Raised hand: ${config.raiseHand ? 'for a question nobody answers, when your brief has the answer' : 'never'} (RAISE_HAND)`)
 // The meeting's action items, for the owner's session to register: off unless ACTION_ITEMS is ask or auto.

@@ -50,28 +50,32 @@ let leaving = false
 let camera = null
 let frame = null
 
-/** Routes the meeting's sound to the bot page, and again whenever the kit has a new stream for it (after a dropped connection). */
-async function listen() {
-  let remote
-  let source
-  const take = async () => {
-    const next = call?.remoteAudioStreams[0]
-    if (!next || next === remote) return
-    remote = next
-    const stream = await next.getMediaStream()
-    if (remote !== next) return
+let heard
+let source
+/**
+ * Routes the meeting's sound to the bot page: at the start, and again when the kit has made its connection anew after a
+ * dropped network. It then gives the same stream object as before, with other sound in it, so it is the sound itself
+ * (its track) that tells whether anything changed.
+ */
+async function hearMeeting() {
+  try {
+    const stream = await call?.remoteAudioStreams[0]?.getMediaStream()
+    const track = stream?.getAudioTracks()[0]
+    if (!track || track === heard) return
+    heard = track
     // Some versions of Chrome pass on a call's sound only while something plays it. Muted, so nobody hears it here.
     player.srcObject = stream
     await player.play().catch(() => {})
+    if (heard !== track) return
     source?.disconnect()
     source = ctx.createMediaStreamSource(stream)
     source.connect(ears)
     source.connect(meter)
     tell({ type: 'hearing' })
+  } catch (err) {
+    heard = undefined
+    tell({ type: 'trouble', what: 'hearing', why: reason(err) })
   }
-  const again = () => take().catch(err => ((remote = undefined), tell({ type: 'trouble', what: 'hearing', why: reason(err) })))
-  call.on('remoteAudioStreamsUpdated', again)
-  await again()
 }
 
 /** Tells the service who else is there, as a count, that there was sound, and the meeting chat's id, as they change. */
@@ -79,6 +83,7 @@ async function watch(mine) {
   const samples = new Float32Array(meter.fftSize)
   let told = {}
   let soundAt = -Infinity
+  const steps = [step('recording', recorded), step('the camera', show)]
   while (call === mine) {
     const people = mine.remoteParticipants.filter(p => !['InLobby', 'Disconnected'].includes(p.state)).length
     const chat = mine.info?.threadId ?? ''
@@ -89,29 +94,72 @@ async function watch(mine) {
       soundAt = performance.now()
       tell({ type: 'sound' })
     }
-    await recorded(mine).catch(err => tell({ type: 'trouble', what: 'recording', why: reason(err) }))
+    // Its sound has stopped for good, and nothing said so.
+    if (heard?.readyState === 'ended') void hearMeeting()
+    for (const run of steps) void run(mine)
     await wait(LOOK_MS)
   }
 }
 
+/** Something to see to at each look, one at a time, which holds nothing else up. It is tried again after a failure, which is told once. */
+function step(what, run) {
+  let busy = false
+  let told = ''
+  return async mine => {
+    if (busy) return
+    busy = true
+    try {
+      await run(mine)
+    } catch (err) {
+      if (call === mine && reason(err) !== told) tell({ type: 'trouble', what, why: (told = reason(err)) })
+    }
+    busy = false
+  }
+}
+
+/** The recording or transcription under way that waits for the bot's yes, if one does. */
+const asking = mine => [Features.Recording, Features.Transcription].map(f => mine.feature(f)).find(f => (f.isRecordingActive || f.isTranscriptionActive) && f.isTeamsConsentRequired)
+
 let recording = ''
-let agreed = false
+// Since when it has been muted. A mute older than this as Teams asks for its yes is someone's wish, and stays.
+let mutedAt = Infinity
+const WISH_MS = 10_000
+// While it has yet to agree, or to turn its sound on again after that: when it tries next.
+let owes = false
+let staysMuted = false
+let nextTry = 0
+const AGAIN_MS = 5000
 /**
  * Teams recording or transcribing: the service is told. Where the meeting's rules ask everyone to agree to it, Teams mutes
- * whoever hasn't, so the bot agrees for itself, which covers only its own voice and picture, and turns those on again.
+ * whoever hasn't, so the bot agrees for itself, which covers only its own voice and picture, and turns its sound on again,
+ * once each time it is asked. (Its camera, which Teams stops too, is show's.)
  */
 async function recorded(mine) {
   const [video, text] = [mine.feature(Features.Recording), mine.feature(Features.Transcription)]
   const on = [video.isRecordingActive ? 'recording' : '', text.isTranscriptionActive ? 'transcription' : ''].filter(Boolean).join(' and ')
   if (on !== recording) tell({ type: 'recorded', on: (recording = on) })
-  const asks = () => Boolean(video.isTeamsConsentRequired || text.isTeamsConsentRequired)
-  if (!on || agreed || !asks()) return
-  agreed = true
-  await (video.isTeamsConsentRequired ? video : text).grantTeamsConsent()
-  // Teams takes a moment to know of it, and refuses the sound until then.
-  for (let i = 0; i < 50 && asks(); i++) await wait(200)
-  if (mine.isMuted) await mine.unmute()
-  if (camera && !mine.localVideoStreams.length) await mine.startVideo(camera)
+  if (asking(mine) && !owes) {
+    owes = true
+    staysMuted = mine.isMuted && performance.now() - mutedAt > WISH_MS
+    nextTry = 0
+  }
+  if (!owes || performance.now() < nextTry) return
+  nextTry = performance.now() + AGAIN_MS
+  if (asking(mine)) {
+    await asking(mine).grantTeamsConsent()
+    // Teams takes a moment to know of it, and refuses the sound until then.
+    for (let i = 0; i < 50 && asking(mine); i++) await wait(200)
+  }
+  if (mine.isMuted && !staysMuted) await mine.unmute()
+  owes = false
+}
+
+let nextShow = 0
+/** Its camera on, from when it has a picture: at the start, and again whenever Teams has turned it off. */
+async function show(mine) {
+  if (!camera || mine.localVideoStreams.length || asking(mine) || performance.now() < nextShow) return
+  nextShow = performance.now() + AGAIN_MS
+  await mine.startVideo(camera)
 }
 
 /** The bot page, in the frame that fills this window: from when the bot is let in until it is out. */
@@ -146,18 +194,21 @@ globalThis.agentVoiceBot = {
       tell({ type: 'state', state: mine.state })
       if (mine.state !== 'Connected' || admitted) return
       admitted = true
+      // Nobody in the meeting can have muted it before now.
+      if (mine.isMuted) mutedAt = performance.now()
       openPage(page)
-      void listen()
+      mine.on('remoteAudioStreamsUpdated', hearMeeting)
+      void hearMeeting()
       void watch(mine)
     }
     mine.on('stateChanged', changed)
+    mine.on('isMutedChanged', () => (mutedAt = mine.isMuted ? performance.now() : Infinity))
     changed()
   },
 
-  /** Films this window, which the bot page fills, as the bot's camera. Chrome wants a person's click for it, which the service stands in for. */
+  /** Films this window, which the bot page fills, for the bot's camera (show). Chrome wants a person's click for it, which the service stands in for. */
   async film() {
-    const mine = call
-    if (!mine || camera) return
+    if (!call || camera) return
     const picture = document.createElement('canvas')
     picture.width = WIDTH
     picture.height = HEIGHT
@@ -184,7 +235,6 @@ globalThis.agentVoiceBot = {
     const clock = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${1000 / FPS})`])))
     clock.onmessage = paint
     camera = new LocalVideoStream(picture.captureStream(FPS))
-    if (call === mine) await mine.startVideo(camera)
   },
 
   /** Leaves the meeting. How it left, or null if it never asked to join. */

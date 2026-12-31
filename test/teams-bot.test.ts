@@ -12,7 +12,7 @@ import { type TestContext, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
 import { teamsBotArgs, whatTheBotIs } from '../src/cli/teams-bot.ts'
-import { teamsBotSetting } from '../src/config.ts'
+import { teamsBotProblem, teamsBotSetting } from '../src/config.ts'
 import { ensureLocalToken } from '../src/local-token.ts'
 import type { SessionOptions } from '../src/pipeline/session.ts'
 import type { BotPlan } from '../src/recall.ts'
@@ -49,11 +49,12 @@ function azure(answers: { chat?: number[]; make?: number } = {}) {
   return { asked, get }
 }
 
-test('Teams meetings go through Recall unless TEAMS_BOT says own, and a value that is neither is refused', () => {
+test('Teams meetings go through Recall unless TEAMS_BOT says own, and a value that is neither is a problem the service and check tell', () => {
   assert.equal(teamsBotSetting(''), 'recall')
   assert.equal(teamsBotSetting('recall'), 'recall')
   assert.equal(teamsBotSetting(' Own '), 'own')
-  assert.throws(() => teamsBotSetting('yes'), /TEAMS_BOT is "yes"/)
+  for (const fine of ['', 'recall', ' Own ']) assert.equal(teamsBotProblem(fine), '')
+  assert.match(teamsBotProblem('yes'), /TEAMS_BOT is "yes"/)
 })
 
 test('a connection string is read, and anything else is not one', () => {
@@ -92,6 +93,20 @@ test('a guest is made with a token to call and chat, posts as itself, and is del
   await assert.rejects(createGuest(at, azure({ make: 401 }).get), (err: Error) => err instanceof AzureError && err.status === 401 && !err.message.includes(KEY))
 })
 
+test('where Azure gives no chat, the guest is made for the call alone; a refused key is not tried again', async () => {
+  const at = readConnection(CONNECTION)!
+  const scopes: string[][] = []
+  const get = (status: number) => (async (_: string, init: RequestInit = {}) => {
+    const asked = JSON.parse(String(init.body)).createTokenWithScopes
+    scopes.push(asked)
+    return asked.includes('chat') ? new Response('{}', { status }) : Response.json({ identity: { id: 'g' }, accessToken: { token: 't' } })
+  }) as typeof fetch
+  assert.deepEqual(await createGuest(at, get(403)), { id: 'g', token: 't' })
+  assert.deepEqual(scopes.splice(0), [['voip', 'chat'], ['voip']])
+  await assert.rejects(createGuest(at, get(401)), AzureError)
+  assert.equal(scopes.length, 1)
+})
+
 test("a call's end is read as a removal, as an end, or as unknown, and never as a removal on a guess", () => {
   // Both seen in a real meeting.
   assert.equal(callEnding({ code: 0, subCode: 5000 }).kind, 'removed')
@@ -116,6 +131,22 @@ test('it leaves a lobby nobody opens, a meeting nobody comes to, one that has em
   assert.equal(whyLeave(at(), SETTLED_MS + SILENT_MS - 1), '')
   assert.equal(whyLeave(at(), SETTLED_MS + SILENT_MS), 'nobody has said anything for a while')
   assert.equal(whyLeave(at({ soundAt: SETTLED_MS + 1000 }), SETTLED_MS + SILENT_MS), '')
+})
+
+test('its wait for an empty meeting starts as the last one goes, not as something last changed', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const bots = new TeamsBots({ connection: CONNECTION, botName: 'Alex (AI)', dataDir: folder(t), windowUrl: () => '', onOver: () => {} })
+  const bot = { id: 'teams-1', askedAt: Date.now(), admittedAt: Date.now(), people: 0, met: false, aloneSince: Date.now(), soundAt: Date.now(), chat: '', muted: false }
+  const hears = (people: number, muted = false) => (bots as any).heard(bot, {}, { type: 'meeting', people, chat: '', muted })
+  hears(1)
+  t.mock.timers.tick(5 * 60_000)
+  hears(0)
+  t.mock.timers.tick(EMPTY_MS - 1)
+  // Something else changing doesn't start it again.
+  hears(0, true)
+  assert.equal(whyLeave(bot, Date.now()), '')
+  t.mock.timers.tick(1)
+  assert.equal(whyLeave(bot, Date.now()), 'everyone else left')
 })
 
 test('links of Teams for personal use are told from the others', () => {
@@ -434,6 +465,67 @@ test('where the meeting asks everyone to agree to its recording, it agrees for i
   m.sessions[0].ws.send(voice(1000, 2))
   await until(() => m.told.some(e => e.muted === false), 15_000, 'its voice')
   assert.equal(m.told.filter(e => 'consent' in e).length, 1)
+})
+
+test('a yes to the recording that fails is given again, until it is heard', withChrome, async t => {
+  const m = await meeting(t)
+  await m.joined('&consent&stubborn')
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  m.sessions[0].ws.send(voice(1000, 2))
+  await until(() => m.told.some(e => e.muted === false), 20_000, 'its voice')
+  assert.equal(m.told.filter(e => 'consent' in e).length, 2)
+})
+
+test('muted by someone long before the recording, it agrees and stays muted', withChrome, async t => {
+  const m = await meeting(t)
+  await m.joined('&consent&silenced')
+  await m.got('consent')
+  await sleep(2000)
+  assert.ok(m.told.filter(e => 'muted' in e).every(e => e.muted === true))
+  assert.equal(m.told.filter(e => 'consent' in e).length, 1)
+})
+
+test('a camera that Teams stops slowly for the recording comes back after its yes', withChrome, async t => {
+  const m = await meeting(t)
+  await m.joined('&consent&later')
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  m.sessions[0].ws.send(voice(1000, 2))
+  await until(() => m.told.filter(e => 'camera' in e).length === 2, 20_000, 'the camera again')
+  await until(() => m.told.findLast(e => 'muted' in e)?.muted === false, 10_000, 'its voice')
+})
+
+test('a camera it may not have never has it undo a mute', withChrome, async t => {
+  const m = await meeting(t)
+  await m.joined('&consent&nocamera')
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  m.sessions[0].ws.send(voice(1000, 2))
+  const heard = () => m.told.filter(e => 'muted' in e).map(e => e.muted)
+  await until(() => heard().includes(false) && heard().at(-1) === true, 20_000, 'the mute')
+  const before = heard().length
+  await sleep(6500)
+  assert.ok(heard().length > before && heard().slice(before).every(muted => muted))
+})
+
+test('after a dropped network it hears the meeting again, though the kit gives the same stream object', withChrome, async t => {
+  const m = await meeting(t)
+  await m.joined('&anew')
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  const { heard } = m.sessions[0]
+  await until(() => heard.length > 10 && Math.abs(hertz(Buffer.concat(heard.slice(-10))) - 660) < 15, 20_000, 'the new sound')
+})
+
+test('its page crashing, or its window closing while Chrome stays, is the end of its call', withChrome, async t => {
+  const m = await meeting(t)
+  for (const how of ['Page.crash', 'close']) {
+    const id = await m.joined()
+    await until(() => m.sessions.length === m.over.length + 1, 20_000, 'the page')
+    const { chrome } = (m.bots as any).bots.get(id)
+    const before = m.over.length
+    if (how === 'close') void chrome.ask('window.close()').catch(() => {})
+    else void chrome.send(how).catch(() => {})
+    await until(() => m.over.length > before, 5000, `the end after ${how}`)
+    assert.deepEqual(await m.bots.howBotEnded(id), { kind: 'ended', sub_code: "the bot's Chrome window closed" })
+  }
 })
 
 test('turned away in the lobby, or with its Chrome closed, the meeting is over and nothing is left', withChrome, async t => {

@@ -35,7 +35,7 @@ const DOWNLOAD_MS = 10 * 60_000
 const npmProblem = (err: unknown): string => {
   const { stderr = '', message = '' } = err as { stderr?: string; message?: string }
   const lines = `${stderr}\n${message}`.split('\n').map(l => l.replace(/^npm (error|ERR!)\s*/, '').trim())
-  return (lines.find(l => l && !/^code /.test(l)) ?? 'npm failed').slice(0, 300)
+  return (lines.find(l => l && !/^(code|syscall|errno) /.test(l)) ?? 'npm failed').slice(0, 300)
 }
 
 /** Downloads the kit, and packs it for the bot's window. Only once the owner has accepted Microsoft's terms (src/cli/teams-bot.ts). */
@@ -43,6 +43,8 @@ export async function installKit(dataDir: string): Promise<void> {
   const dir = teamsDir(dataDir)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.chmodSync(dir, 0o700)
+  // Of a download that was stopped with Ctrl-C.
+  for (const file of fs.readdirSync(dir)) if (file.startsWith('download-')) fs.rmSync(path.join(dir, file), { recursive: true, force: true })
   const work = fs.mkdtempSync(path.join(dir, 'download-'))
   try {
     const lock = fs.readFileSync(LOCK, 'utf8')
@@ -50,7 +52,7 @@ export async function installKit(dataDir: string): Promise<void> {
     fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name, private: true, dependencies }))
     fs.writeFileSync(path.join(work, 'package-lock.json'), lock)
     // ci: exactly the packages of the lock file, each checked against its checksum there. None of their scripts are run.
-    await run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: work, timeout: DOWNLOAD_MS, maxBuffer: 16 * 1024 * 1024 }).catch(err => {
+    await run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: work, timeout: DOWNLOAD_MS, maxBuffer: 16 * 1024 * 1024 }).catch(err => {
       throw new Error(`Microsoft's kit could not be downloaded from npm: ${npmProblem(err)}`)
     })
     // esbuild comes with tsx, which runs AgentVoice itself.

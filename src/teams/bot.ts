@@ -226,12 +226,12 @@ export class TeamsBots {
         console.log(`[teams] bot ${bot.id} is in the meeting`)
         void this.settleIn(bot, plan)
         return
-      case 'meeting':
-        bot.people = Number(event.people) || 0
-        if (bot.people) {
-          bot.met = true
-          bot.aloneSince = now
-        }
+      case 'meeting': {
+        const people = Number(event.people) || 0
+        // Told only as something changes, so the clock starts as the last of them goes.
+        if (people || bot.people) bot.aloneSince = now
+        if (people) bot.met = true
+        bot.people = people
         if (typeof event.chat === 'string') bot.chat = event.chat
         // Muted by someone in the meeting, or by Teams until it has agreed to a recording. Never undone against someone's wish.
         if (Boolean(event.muted) !== bot.muted) {
@@ -239,6 +239,7 @@ export class TeamsBots {
           console.log(`[teams] bot ${bot.id} ${bot.muted ? 'is muted in Teams, so nobody can hear it' : 'can be heard again'}`)
         }
         return
+      }
       case 'sound':
         bot.soundAt = now
         return

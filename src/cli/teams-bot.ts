@@ -42,7 +42,7 @@ export function whatTheBotIs(): string {
     '    Someone in the meeting has to let it in from the lobby. An organisation can keep such guests, or bots, out of its meetings.',
     '  - It needs an Azure Communication Services resource of yours, which Microsoft bills by the minute of a call.',
     "  - The meeting's sound goes from Microsoft to this computer, and not through Recall.ai or your tunnel.",
-    `  - It downloads Microsoft's calling kit (@azure/communication-calling ${KIT_VERSION}, about 60 MB while it installs) from npm into`,
+    `  - It downloads Microsoft's calling kit (@azure/communication-calling ${KIT_VERSION}, about 40 MB while it installs) from npm into`,
     `    ${tildePath(teamsDir(config.dataDir))}. Each file is checked against the checksum this version of AgentVoice names.`,
     "  - The kit is not AgentVoice's, and has a licence of Microsoft's own, which you accept by using it. It allows its use \"to develop",
     '    and test your applications", and does not say plainly whether everyday use is covered. Read it before you go on, and ask',
@@ -62,6 +62,7 @@ async function agreed(): Promise<boolean> {
 
 /** What is still to do before a Teams meeting can be joined with it, or ''. */
 export function teamsBotLacks(): string {
+  if (config.teamsBotProblem) return config.teamsBotProblem
   if (config.teamsBot !== 'own') return `TEAMS_BOT is not set to own: set TEAMS_BOT=own in ${WORDS.envFile}, then restart the voice service. Until then, Teams meetings go through Recall.ai.`
   return new TeamsBots({ connection: config.acsConnection, botName: identity.botName, dataDir: config.dataDir, chromePath: config.chromePath, windowUrl: () => '', onOver: () => {} }).problem()
 }
