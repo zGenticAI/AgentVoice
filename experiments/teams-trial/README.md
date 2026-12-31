@@ -29,9 +29,10 @@ It also looks at the camera picture, a shared slide, the speaking marks, the mee
 ## Set up Azure
 
 1. Sign in at [portal.azure.com](https://portal.azure.com).
-2. Choose **Create a resource**, search for **Communication Services**, and choose **Create**.
-3. Make a new resource group, for example `teams-trial`, so that everything can be deleted at once later. Give the resource any name, and pick the data location nearest you. Create it.
-4. Open the resource, then **Settings > Keys**, and copy the **Connection string** under the primary key.
+2. Search for **Resource groups** and choose **Create**. Name it `teams-trial`, pick a region near you, then **Review + create** and **Create**. Make it first: Microsoft warns that it can't always be made together with the resource. Everything can be deleted at once with it later.
+3. Choose **Create a resource**, search for **Communication Services**, choose it, and then **Create**.
+4. Choose your subscription, the `teams-trial` group, any name, and the data location nearest you. Then **Review + create** and **Create**. It takes a few minutes.
+5. Choose **Go to resource**, then **Settings > Keys**, and copy the **Connection string** under the primary key. It starts with `endpoint=https://`.
 
 You need no phone number, and nothing has to be connected to Teams.
 
