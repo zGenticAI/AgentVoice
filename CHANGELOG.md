@@ -14,6 +14,10 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 - Each meeting's page now has a secret of its own, made at the join and never stored. Before, one long-lived secret, `AGENT_PAGE_TOKEN`, was in the address of every meeting's page, which Recall and your tunnel provider see.
 
+### Fixed
+
+- With `VOICE_MODEL=v4-turbo`, Alex once said a note to itself aloud in the middle of a joke: that an expression has to be at the start of a sentence, and that it would rewrite it. It is now told never to correct itself aloud, and a line like that is dropped before it reaches the voice, along with anything it then says a second time.
+
 ### Security
 
 - `ws` 8.23.1 to 8.23.4: four denial-of-service fixes, where whoever is at the other end of a connection can crash the program, use up its memory or keep it busy (GHSA-w7p6-25gg-jppr, GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525, high). The voice service uses `ws` for its realtime connections. It checks a connection's secret before it reads anything from it, so a stranger who only knows the address could not use these.
