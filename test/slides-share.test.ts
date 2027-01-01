@@ -549,6 +549,56 @@ test("someone who links, hangs up and links again just as the next may come in e
   assert.equal(contested, 1)
 })
 
+test('a slide that left the window comes again when it is next: back a slide, then on past where it was', async t => {
+  const s = await service(t)
+  const recall = fakeRecall()
+  const control = s.svc.slides.create({ botId: 'bot-1', images: IMAGES, start: recall.start, stop: recall.stop })
+  const started = control.start(2)
+  await until(() => recall.calls.length === 1)
+  const bot = botPage(s.port, shareQuery(recall, 0))
+  assert.equal(await started, 'loaded')
+  for (const i of [3, 2, 1, 2, 3, 4, 3, 0, 1, 4, 0]) assert.equal(await control.show(i), 'shown', `slide ${i}`)
+  // Each of them before the last has gone: a slide half sent, then out of the window and in again.
+  for (const i of [2, 0, 2, 4, 2, 0]) void control.show(i)
+  assert.equal(await control.show(2), 'shown')
+  assert.deepEqual([control.state, recall.calls.length], ['loaded', 1], 'the share was never started again for it')
+  bot.page.close()
+  control.close()
+})
+
+test('what the page says of a slide late never makes the service think it holds one that it dropped', async t => {
+  const logs = captureLogs(t)
+  const s = await service(t, { slidesTiming: { ...FAST, postsPerHour: 1 } })
+  const { control, page, started } = await live(s, 2, { ack: false })
+  const sent = (i: number) => page.pieces.filter(p => p.readUInt16BE(6) === i && p.readUInt32BE(12) === 0).length
+  const seqOf = (i: number) => page.got.findLast(m => m.type === 'show' && m.i === i).seq
+  const say = (msg: object) => page.ws.send(JSON.stringify(msg))
+  await until(() => sent(2) === 1)
+  say({ type: 'shown', i: 2, seq: seqOf(2) })
+  assert.equal(await started, 'loaded')
+  // Slide 1 shown, left, and back in the window before the page's answer to the first of these comes.
+  void control.show(1, [])
+  await until(() => page.got.some(m => m.type === 'show' && m.i === 1))
+  const late = seqOf(1)
+  void control.show(4, [])
+  void control.show(2, [1])
+  say({ type: 'shown', i: 1, seq: late })
+  await until(() => sent(1) === 2)
+  assert.equal(sent(1), 2, 'sent again')
+  // One the page can't show: the log says so, and it goes again with the next show.
+  const before = sent(3)
+  const shown = control.show(3, [])
+  await until(() => sent(3) > before)
+  say({ type: 'bad', i: 3 })
+  assert.equal(await shown, 'timeout')
+  assert.match(logs.join('\n'), /slide 4 of 5 was not shown in time \(1 in a row\): its page could not show it; the page was last heard from \d+ ms ago/)
+  const again = control.show(3, [])
+  await until(() => sent(3) > before + 1)
+  say({ type: 'shown', i: 3, seq: seqOf(3) })
+  assert.equal(await again, 'shown')
+  control.close()
+})
+
 test('a share that the meeting ended is stopped and told once, and the next one starts afresh; the log says whom it asked', async t => {
   const logs = captureLogs(t)
   const s = await service(t)

@@ -4,7 +4,7 @@
 // first yes fails; ?silenced: with ?consent, someone had muted the bot long before;
 // ?later: with ?consent, the recording starts once the camera is on, which then goes off slowly; ?nocamera: with ?consent, it
 // may have no camera, and someone mutes it after its yes; ?people: Priya speaks and a phone caller comes and goes; ?noshare: it
-// may not share its screen; ?taken: someone else shares, soon after it;
+// may not share its screen; ?taken: someone else shares, soon after it; ?dropped: its share ends by itself, once (?dropped=2: each time);
 // ?shared: with ?consent, the recording starts once it shares, which Teams then ends; ?early: with ?shared, Teams
 // ends the share, and says why, 3 s before it says that it records; ?stuck: the first stop of a share fails) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
 class Events {
@@ -27,7 +27,7 @@ export class LocalAudioStream {
   }
 }
 export class LocalVideoStream extends LocalAudioStream {}
-export const Features = { Recording: 'recording', Transcription: 'transcription', Capabilities: 'capabilities' }
+export const Features = { Recording: 'recording', Transcription: 'transcription', Capabilities: 'capabilities', UserFacingDiagnostics: 'diagnostics' }
 const wait = ms => new Promise(done => setTimeout(done, ms))
 
 /** The loudest note in a stream, in Hz, or 0 for silence. */
@@ -169,11 +169,15 @@ class Call extends Events {
     this.isScreenSharingOn = true
     this.say('isScreenSharingOnChanged')
     if (this.ask.has('shared') && this.shared) void this.tell({ shareAgain: true })
-    else if (this.ask.has('shared')) setTimeout(() => void this.recordShared(), 1500)
+    else if (this.ask.has('shared') && (!this.ask.has('dropped') || this.dropped)) setTimeout(() => void this.recordShared(), 1500)
     if (this.ask.has('taken')) setTimeout(() => {
       this.remoteParticipants[0].videoStreams = [{ mediaStreamType: 'ScreenSharing', isAvailable: true }]
       this.dropShare()
     }, 2500)
+    if (this.ask.has('dropped') && (!this.dropped || this.ask.get('dropped') === '2')) {
+      this.dropped = true
+      setTimeout(() => this.dropShare(), 2500)
+    } else if (this.dropped && !this.ask.has('shared')) void this.tell({ shareAgain: true })
     void (async () => {
       while (this.sharing === screen) await this.tell({ screen: await look(screen.stream, [[0.5, 0.5], [0.05, 0.05], [0.5, 0.92]]), cameras: this.localVideoStreams.length })
     })()
@@ -210,6 +214,7 @@ class Call extends Events {
   }
   feature(name) {
     const call = this
+    if (name === 'diagnostics') return { network: { getLatest: () => ({ networkReconnect: { value: 2 }, networkSendQuality: { value: 1 } }) }, media: { getLatest: () => ({ noNetwork: { value: false } }) } }
     if (name === 'capabilities') return { capabilities: { shareScreen: this.ask.has('noshare') ? { isPresent: false, reason: 'RoleRestricted' } : this.waits ? { isPresent: false, reason: 'ExplicitConsentRequired' } : { isPresent: true, reason: 'Capable' } } }
     // ?silenced: the recording starts once the mute is old enough to be someone's wish.
     const on = this.ask.has('consent') && name === 'recording' && (!this.ask.has('silenced') || performance.now() - this.mutedAt > 11_000) && (!this.ask.has('later') || this.filmed) && (!this.ask.has('shared') || this.shared)

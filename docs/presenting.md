@@ -249,7 +249,7 @@ Anyone who says the name may start, pause, carry on, move between the slides you
 
 | Say | What happens |
 | --- | --- |
-| "Alex, start the presentation" (or "begin the slides", "present your slides", "start presenting") | It starts, from where it stopped if it had started before. |
+| "Alex, start the presentation" (or "begin the slides", "present your slides", "start presenting") | It starts, from where it stopped if it had started before. Before the slides have begun, or within two minutes of their stopping by themselves, "Alex started presentation" counts too: speech recognition often writes it so. |
 | "Alex, start from slide 4" (or "start the presentation and go to slide 4", "share the slides again and go to page 4") | It starts, or starts again, on that slide: no other is shown first. With a number it doesn't have, or an excluded slide, nothing starts: "I don't have slide 9 to show." |
 | "Alex, next slide" (or "next page", "turn the page", "move on to the next slide", "skip this slide") | The next slide in order, past the backup slides (`on-request: yes`). On a backup slide, the next backup slide; "next backup slide" goes to the first one from anywhere else. After the last one: "That's the last slide.", and in questions how to see the backup slides, if there are any. |
 | "Alex, go back" (or "previous slide", "go back to the previous slide", "one page back", "go to the one before") | The slide before, out of order: "Here's slide 4.", and it waits there. On a backup slide, the backup slide before it. On the first slide: "That's the first slide." |
@@ -330,7 +330,7 @@ Your session also gets a `presentation` event when the presentation starts, fini
 | What happens | Alex says | Your session hears | What to do |
 | --- | --- | --- | --- |
 | Recall, or Teams with a [bot of its own](teams-bot.md), refused the share | "I couldn't share my slides." | `share_failed` | Try again; the log has Recall's status. A share is never asked for while Recall may still hold the last one: a start waits up to 20 s for Recall to take the last stop, and fails if it hasn't. |
-| With a [Teams bot of its own](teams-bot.md): someone else started sharing, or someone or Teams stopped Alex's share | "My slides have stopped sharing. Say 'Alex, try again' to bring them back." | `share_failed` | "Alex, try again" (within two minutes) or "Alex, start the presentation" once nobody else shares: it goes on from there. The log says whether someone else was sharing. |
+| With a [Teams bot of its own](teams-bot.md): someone else started sharing, or Alex's share ended twice within a minute | "My slides have stopped sharing. Say 'Alex, try again' to bring them back." | `share_failed` | "Alex, try again" (within two minutes) or "Alex, start the presentation" once nobody else shares: it goes on from there. The log says whether someone else was sharing. |
 | The page never showed the first slide | "My slides didn't load, so I've stopped sharing them." | `not_loading` | Check the tunnel; the log says how far it got, and whether the public port was turning requests away. |
 | Someone said they can't see the slides | The host setting to change | `not_seen` | The host changes it ([The platform settings](#the-platform-settings)); then "Alex, start the presentation". |
 | The page stopped showing slides | "My slides seem stuck, so I've stopped sharing them." | `stuck` | Start it again. |

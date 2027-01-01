@@ -24,7 +24,7 @@ import { attention, endsOnQuestion } from '../brain/attention.ts'
 import { type HintPlatform, SLIDES_LINES, type SlidesLines } from '../consent.ts'
 import { identity } from '../identity.ts'
 import { cutText, stripBlockTags } from '../untrusted.ts'
-import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, offerToSomeone, slideCommands, slidesAgain, windowReply } from './commands.ts'
+import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, offerToSomeone, slideCommands, slidesAgain, slidesStartMisheard, windowReply } from './commands.ts'
 import { MAX_PAGE_TEXT, MAX_TITLE, type Manifest } from './manifest.ts'
 import { type Script, questionPlaces } from './script.ts'
 import type { SlideSurface, StartOutcome } from './surface.ts'
@@ -450,6 +450,8 @@ export class Presenter {
   private commandAt = 0
   private commandHeld = false
   private everStarted = false
+  /** The slides were asked for, or asked to stop, whatever came of it. */
+  private everAsked = false
   /** Narration has begun since the last start: 'started' is told once per start, whatever began it. */
   private begun = false
   /** The slide narration last began a sentence of: null until the deck's first sentence. */
@@ -689,14 +691,16 @@ export class Presenter {
         }
       }
       // The share broke off, and it is asked to try again.
-      if (this.idle() && Date.now() - this.brokeAt < this.timing.againMs) {
+      const broke = this.idle() && Date.now() - this.brokeAt < this.timing.againMs
+      if (broke) {
         const how = attention(text)
         const wanted = ctx.awaiting || how === 'asked' || how === 'nothing_asked' ? slidesAgain(text) : null
         // "Priya, can you try again? Alex, one moment." asks nothing of it.
         if (wanted === 'again' ? ctx.awaiting || how === 'asked' : wanted === 'carry_on' && !this.askedSince) return this.command({ kind: 'start' }, 'room')
         if (ctx.awaiting || how === 'asked') this.askedSince = true
       }
-      const named = slideCommands(text)
+      // Nobody has asked for the slides yet, or they broke off: "Alex started the presentation" can't be about what happened.
+      const named = slideCommands(text) ?? (broke || (this.idle() && !this.everAsked) ? slidesStartMisheard(text) : null)
       const commands = named ?? slideCommands(text, { inWindow: true })
       if (!commands) return null
       // Without the name: in a window, or a move straight after a command said with it.
@@ -1113,6 +1117,7 @@ export class Presenter {
       }
       case 'stop': {
         this.brokeAt = 0
+        this.everAsked = true
         if (this.idle()) {
           if (this.stopStray()) return 'stop (a share that was still up)'
           return owner ? null : 'stop (nothing shared)'
@@ -1436,6 +1441,7 @@ export class Presenter {
   /** Shares the slides from the bookmark: the consent line first, then the line, the share, and the check question. */
   private startFlow(): void {
     const attempt = ++this.attempt
+    this.everAsked = true
     // Only the owner gets here while the owner's pause stands: the room's start is refused.
     this.ownerPaused = false
     this.brokeAt = 0

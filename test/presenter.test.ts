@@ -1040,6 +1040,54 @@ test('"try again" after the share broke off brings the slides back where they we
   done(s)
 })
 
+test('a start that speech recognition miswrote is one, until the slides have begun and when they broke off', async () => {
+  const starts = (s: ReturnType<typeof start>) => s.surface.calls.filter(c => c.startsWith('start'))
+  for (const line of ['Alex started presentation.', 'Clinics start presentation.', 'Monics started presentation.', 'Alex, started the slides.', 'Okay Alex starts presenting', 'Alex started presentation. Thank you.']) {
+    const s = start()
+    s.said(line)
+    await until(() => starts(s).length === 1, line)
+    done(s)
+  }
+  for (const line of [
+    'Priya started the presentation.', 'We started the presentation.', 'Felix started presentation.', 'Clinics open at nine.', 'Clinics started the trial.', 'Alex started the presentation yesterday.',
+    'Has Alex started the presentation?', 'Alex started the presentation?', 'I think Alex started the presentation.', 'Alex started the presentation and it was good.', 'start presentation',
+    'Alex started the presentation. Then it stopped.', 'Alex started presenting. Priya, can you share yours instead.',
+  ]) {
+    const s = start()
+    s.said(line)
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(starts(s).length, 0, line)
+    done(s)
+  }
+  const s = start()
+  await narrating(s)
+  s.surface.fire('failed')
+  await until(() => s.presenter.current === 'stopped')
+  s.said('Alex started the presentation. Then the slides went away.')
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(starts(s).length, 1, 'a remark')
+  s.said('Alex started presentation and go to slide 2.')
+  await until(() => starts(s).length === 2)
+  assert.equal(starts(s)[1], 'start 1')
+  await until(() => s.presenter.current === 'narrating')
+  s.said('Alex, stop presenting.')
+  await until(() => s.presenter.current === 'stopped')
+  s.said('Alex started the presentation.')
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(starts(s).length, 2, 'stopped on request: a remark')
+  done(s)
+  // Stopped before the first word of it.
+  const early = start()
+  early.said('Alex, start the presentation.')
+  await until(() => starts(early).length === 1)
+  early.said('Alex, stop presenting.')
+  await until(() => early.presenter.current === 'stopped')
+  early.said('Alex started the presentation.')
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(starts(early).length, 1)
+  done(early)
+})
+
 test('a share that breaks off while a start would be refused does not say to try again', async () => {
   const s = start()
   await narrating(s)

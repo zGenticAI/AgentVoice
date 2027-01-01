@@ -48,6 +48,7 @@ test('every way of addressing Alex that counted before still counts', () => {
     'Alec, what is Acme?',
     'Ionics, can you try to explain the Acme platform?',
     'Hey Ionics, what is the timeline?',
+    'Monics, what is the timeline?',
     'ok, Elix can you check',
   ], false)
 })

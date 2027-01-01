@@ -17,6 +17,8 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 ### Fixed
 
+- After "go back", the slides could stop a slide or two further on: the next one didn't appear for some seconds, and the share started again. The page had dropped that slide and was not sent it again. This was so with Recall's bot too.
+- "Alex, start the presentation" that speech recognition wrote as "Alex started presentation", or with a word that sounds like the name ("Monics started presentation"), starts the slides. Before, Alex let it pass.
 - "Alex, please try again", "share your screen again" and "carry on", said after the slides stopped sharing by themselves, now bring them back where they were. Before, Alex explained how to ask for them.
 - "Alex, try again", "Alex, I don't understand this slide", "Alex, I want to understand the pricing" and "Alex, more about pricing" are answered. Before, Alex let them pass.
 - With `VOICE_MODEL=v4-turbo`, Alex once said a note to itself aloud in the middle of a joke: that an expression has to be at the start of a sentence, and that it would rewrite it. It is now told never to correct itself aloud, and a line like that is dropped before it reaches the voice, along with anything it then says a second time.

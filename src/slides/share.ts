@@ -141,13 +141,17 @@ export interface Share {
 interface Link {
   ws: WebSocket
   share: Share
-  /** The slides the page has (from its hello, and what was sent since). */
+  /** The slides the page has: from its hello, and what was sent since, less those it drops as they leave the window (public/slides.js). */
   have: Set<number>
   helloed: boolean
   diag: boolean
   /** The sender's queue, and whether it is running. */
   queue: number[]
   sending: boolean
+  /** The slide being sent, until it has all gone or leaves the window. */
+  now: number | null
+  /** When it was last heard from (ms). */
+  heard: number
 }
 
 /** What a show waits for. */
@@ -284,7 +288,7 @@ export class ShareControl implements SlideSurface {
       // One that was refused for what it sent is no link any more, but the next counts as taking over from it.
       const takesOver = old !== null || share.refused
       share.refused = false
-      const link: Link = { ws, share, have: new Set(), helloed: false, diag: false, queue: [], sending: false }
+      const link: Link = { ws, share, have: new Set(), helloed: false, diag: false, queue: [], sending: false, now: null, heard: this.now() }
       share.link = link
       if (share.stage === 'posted') share.stage = 'linked'
       this.wire(link)
@@ -306,15 +310,14 @@ export class ShareControl implements SlideSurface {
 
   private wire(link: Link): void {
     const { ws, share } = link
-    let heard = this.now()
     let second = 0
     let inSecond = 0
-    ws.on('pong', () => void (heard = this.now()))
+    ws.on('pong', () => void (link.heard = this.now()))
     ws.on('message', (data, isBinary) => {
       try {
         if (share.link !== link) return
-        heard = this.now()
-        const s = Math.floor(heard / 1000)
+        link.heard = this.now()
+        const s = Math.floor(link.heard / 1000)
         if (s !== second) {
           second = s
           inSecond = 0
@@ -336,7 +339,7 @@ export class ShareControl implements SlideSurface {
     const beat = setInterval(() => {
       try {
         if (share.link !== link) return clearInterval(beat)
-        if (this.now() - heard > this.timing.silenceMs) {
+        if (this.now() - link.heard > this.timing.silenceMs) {
           this.log(`share ${share.epoch}'s link went quiet, so it was cut`)
           return ws.terminate()
         }
@@ -388,9 +391,10 @@ export class ShareControl implements SlideSurface {
       const i = msg.i
       const seq = msg.seq
       if (typeof i !== 'number' || typeof seq !== 'number' || !Number.isInteger(i) || i < 0 || i >= this.count) return
-      link.have.add(i)
       const view = this.view
+      // Of an earlier show: the page may have dropped that slide since, and have been sent it again.
       if (!view || view.kind !== 'slide' || view.seq !== seq || view.i !== i) return
+      link.have.add(i)
       this.misses = 0
       if (share.stage !== 'shown') {
         share.stage = 'shown'
@@ -434,6 +438,9 @@ export class ShareControl implements SlideSurface {
     if (!view || !link.helloed) return
     if (view.kind === 'frame') return this.sendJson(link, { type: 'frame', kind: view.frame, seq: view.seq })
     if (this.asking) this.sendJson(link, { type: 'questions', on: true })
+    // The page drops what is not in the window, so a slide that comes back into it goes again.
+    for (const i of link.have) if (!view.window.includes(i)) link.have.delete(i)
+    if (link.now !== null && !view.window.includes(link.now)) link.now = null
     // The slide first, then its neighbours: never the rest.
     link.queue = view.window.filter(i => !link.have.has(i))
     this.sendJson(link, { type: 'show', i: view.i, seq: view.seq, keep: view.window })
@@ -461,17 +468,23 @@ export class ShareControl implements SlideSurface {
       if (link.have.has(i)) continue
       const image = this.deps.images[i]
       if (!image) continue
-      for (let offset = 0; offset < image.length; offset += CHUNK_BYTES) {
+      link.now = i
+      for (let offset = 0; offset < image.length && link.now === i; offset += CHUNK_BYTES) {
         if (this.over || link.share.link !== link || link.ws.readyState !== WebSocket.OPEN) return
         while (link.ws.bufferedAmount > this.timing.bufferedMax) {
           await sleep(50)
           if (this.over || link.share.link !== link || link.ws.readyState !== WebSocket.OPEN) return
         }
+        if (link.now !== i) break
         const frame = chunkFrame(i, image, offset)
         link.ws.send(frame)
+        // Before the wait, in which the page may answer that it can't show it.
+        if (offset + CHUNK_BYTES >= image.length) {
+          link.have.add(i)
+          link.now = null
+        }
         await sleep(Math.ceil(frame.length / bytesPerMs))
       }
-      link.have.add(i)
     }
   }
 
@@ -626,6 +639,12 @@ export class ShareControl implements SlideSurface {
     })
   }
 
+  /** How far a slide the page didn't show had got, for the log. */
+  private sentHow(link: Link, i: number): string {
+    if (link.now === i || link.queue.includes(i) || (link.have.has(i) && link.ws.bufferedAmount > 0)) return 'not all of it had been sent'
+    return link.have.has(i) ? 'all of it had been sent' : 'its page could not show it'
+  }
+
   private setView(i: number, also?: readonly number[]): number {
     const seq = ++this.seq
     this.view = { kind: 'slide', i, seq, window: this.windowOf(i, also) }
@@ -668,7 +687,8 @@ export class ShareControl implements SlideSurface {
       pending.resolve('timeout')
       if (this.over || this.state !== 'loaded') return
       this.misses++
-      this.log(`slide ${pending.i + 1} of ${this.count} was not shown in time (${this.misses} in a row)`)
+      const link = this.share?.link
+      this.log(`slide ${pending.i + 1} of ${this.count} was not shown in time (${this.misses} in a row): ${link ? `${this.sentHow(link, pending.i)}; the page was last heard from ${this.now() - link.heard} ms ago` : "its page's link was down"}`)
       if (this.misses >= this.timing.stuckAfter) {
         // Stopped, and said, at once: Recall's stop goes on in the background.
         void this.stop()

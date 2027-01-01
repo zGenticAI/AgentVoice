@@ -77,14 +77,14 @@ export type Names = Pick<Identity, 'name' | 'owner' | 'ownerFull' | 'company'>
 
 /**
  * The default name, with what speech recognition was seen to write for it: Alec, Alexa and Aleks anywhere, and
- * "Ionics" (heard live, for "Alex, can you ...") and "Elix" as the first word. Real first names such as Alexis,
+ * "Ionics" and "Monics" (heard live, for "Alex, can you ..." and "Alex, start ...") and "Elix" as the first word. Real first names such as Alexis,
  * Alix or Alek are left out, so the assistant doesn't answer when someone talks to a colleague. Leaving deletes
  * the meeting record, so of the mishearings only "Ionics" counts for it, as it always has.
  */
 export const ALEX_PROFILE: AgentName = Object.freeze({
   name: DEFAULT_NAME,
   variants: Object.freeze(['alec', 'alexa', 'aleks']),
-  misheard: Object.freeze(['ionics', 'elix']),
+  misheard: Object.freeze(['ionics', 'elix', 'monics']),
   leaveMisheard: Object.freeze(['ionics']),
 })
 

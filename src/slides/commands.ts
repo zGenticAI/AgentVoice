@@ -540,7 +540,15 @@ export interface SlideCommands {
   neverMindCarryOn(text: string): boolean
   /** What asks for the slides back right after the share broke off: "try again", "share it again" (again), or "carry on" (carry_on). */
   again(text: string): 'again' | 'carry_on' | null
+  /**
+   * A start as speech recognition miswrites it, where nothing is presented yet or the share broke off: "Alex started
+   * presentation.", or with a word that sounds like one of the name's mishearings. Nothing but that in the line, and the
+   * slide to start from.
+   */
+  startMisheard(text: string): SlideCommand[] | null
 }
+
+const STARTED = /^(?:(?:hey|hi|ok|okay|so|yes|um+|uh+|please)[\s,]+)?(\p{L}+)[\s,]+(?:start|started|starts|starting)\s+(?:(?:the|your|a|my)\s+)?(?:presentation|presenting|slides|slide\s+deck|deck|slideshow)(?![\p{L}\p{N}])([^?]*)$/u
 
 const ONCE_MORE = String.raw`(?:again|once\s+more|one\s+more\s+time)`
 const AGAIN = new RegExp(
@@ -656,9 +664,22 @@ export function makeSlideCommands(agent: AgentName): SlideCommands {
     })
     return asked ? 'again' : null
   }
+  // Words that end as a mishearing of the name does, but no short ones, which are more often someone's name.
+  const endings = agent.misheard.map(fold).filter(m => m.length >= 6).map(m => m.slice(-4))
+  const startMisheard: SlideCommands['startMisheard'] = text => {
+    if (text.length > 120) return null
+    const [, word, rest] = STARTED.exec(plainOf(text)) ?? []
+    if (!word || !(names.includes(word) || (word.length >= 6 && endings.some(end => word.endsWith(end))))) return null
+    const read = commands(`${agent.name}, start the presentation${rest}`)
+    if (read?.length !== 1 || read[0].kind !== 'start') return null
+    // "Alex started the presentation. Then it stopped.": a remark. Only a slide to start from, or thanks, may come after.
+    const on = /[.!;:][\s.!;:]*(\p{L}.*)$/u.exec(rest)?.[1]
+    return !on || read[0].slide !== undefined || /^(?:(?:please|now|thanks|thank\s+you)[\s,.!]*)+$/.test(on) ? read : null
+  }
   const carriesOn = (text: string) => has(CARRY_ON, plainOf(text))
   return {
     again,
+    startMisheard,
     command(text, opts = {}) {
       const read = commands(text, opts)
       return read?.length === 1 ? read[0] : null
@@ -758,6 +779,11 @@ function seeReply(line: string): WindowAnswer {
 /** Whether a line asks for the slides back after the share broke off (see SlideCommands.again). */
 export function slidesAgain(text: string): 'again' | 'carry_on' | null {
   return COMMANDS.again(text)
+}
+
+/** A start that speech recognition miswrote (see SlideCommands.startMisheard), or null. */
+export function slidesStartMisheard(text: string): SlideCommand[] | null {
+  return COMMANDS.startMisheard(text)
 }
 
 /** A yes or a no to the assistant's own question in its window (see SlideCommands.windowReply), or null. */
