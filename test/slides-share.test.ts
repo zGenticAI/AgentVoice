@@ -884,6 +884,20 @@ test('a page that never shows the first slide: the share is stopped (DELETE), an
   assert.ok(logs.some(l => /did not show its first slide .*it reached posted/.test(l)), logs.join('\n'))
 })
 
+test('asked again within our gap between POSTs, a start waits it out; a stop meanwhile gives it up', async t => {
+  const s = await service(t, { slidesTiming: { ...FAST, postGapMs: 700 } })
+  const { control, started } = await live(s, 0)
+  assert.equal(await started, 'loaded')
+  await control.stop()
+  const from = Date.now()
+  const again = control.start(0)
+  await new Promise(r => setTimeout(r, 50))
+  await control.stop()
+  assert.equal(await again, 'failed')
+  assert.ok(Date.now() - from >= 400)
+  assert.notEqual(await control.start(0), 'rate_limited')
+})
+
 test('our own limit: at least postGapMs between POSTs, and so many an hour', async t => {
   const s = await service(t, { slidesTiming: { ...FAST, postGapMs: 60_000 } })
   const { control, started } = await live(s, 0)

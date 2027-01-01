@@ -52,6 +52,33 @@ test('every way of addressing Alex that counted before still counts', () => {
   ], false)
 })
 
+test('asking it to try again, to say more, or to make something clear is a request', () => {
+  heardAs('asked', [
+    'Alex, try again.',
+    'Alex, please try that again.',
+    'Alex, try it one more time.',
+    'Alex, more about pricing.',
+    'Alex, more details on pricing please.',
+    'Alex, more details please.',
+    "Alex, I don't understand this slide.",
+    "Alex, sorry, I didn't understand that.",
+    "Alex, I'm not clear about the pricing.",
+    'Alex, I want to understand the pricing.',
+    "Alex, I'd like to understand how it ships.",
+    'Alex, more on this slide.',
+    'Alex, more about that please.',
+  ], true)
+  heardAs('nothing_asked', ['Thanks Alex, more about that later.', 'Alex, more about that later.', 'Alex, I understand.', 'Alex, we tried again.', "Alex, I'm clear on that.",
+    'Alex, more on that after the break.', 'Alex, more on that next week.', 'Alex, more about this on Monday.', 'Alex, more on that in a few minutes.', 'Alex, more details to come.',
+    'Alex, more details are on the next slide.', 'Alex, try again later.', 'Alex, try it again tomorrow.', 'Alex try again sarah', "Alex, I didn't follow up with them.",
+    "Thanks Alex, I don't get the sense we agree.", "Thanks Alex, I didn't understand it before but now I do.", 'Thanks Alex, I want to understand what Priya thinks.',
+    'Alex, more on that in a couple of minutes.', 'Alex, more on that at the end.', 'Alex, more on that when Priya joins.', 'Alex, more on pricing once we have the numbers.',
+    'Alex, more on that this afternoon.', 'Alex, more on that from Sarah.', 'Alex, I want to understand that later.', "Alex, I'm not clear about that but let's move on.",
+    "Alex, I'm not sure I understand, but that's fine.", "Alex, I don't understand it, let's move on.", "Alex, I didn't understand that before, thanks.",
+    "Alex, I didn't understand it until you explained it.", "Alex, I'd like to understand from Priya what happened.", "Alex, we'd like to learn from each other."], false)
+  heardAs('mentioned', ["I don't understand Alex.", 'We asked Alex to try again.'], false)
+})
+
 test('a question after a lead-in such as "quick question", "sorry" or "in terms of pricing" is answered, punctuated or not', () => {
   heardAs('asked', [
     'Alex, quick question: what is the timeline?',

@@ -369,7 +369,7 @@ async function keepSharing(mine) {
     return shareNow(mine, its)
   }
   dropSlides(its)
-  tell({ type: 'unshared' })
+  tell({ type: 'unshared', others: someoneShares(mine) })
 }
 
 /** The bot page, in the frame that fills this window: from when the bot is let in until it is out. */

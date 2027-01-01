@@ -170,7 +170,10 @@ class Call extends Events {
     this.say('isScreenSharingOnChanged')
     if (this.ask.has('shared') && this.shared) void this.tell({ shareAgain: true })
     else if (this.ask.has('shared')) setTimeout(() => void this.recordShared(), 1500)
-    if (this.ask.has('taken')) setTimeout(() => this.dropShare(), 2500)
+    if (this.ask.has('taken')) setTimeout(() => {
+      this.remoteParticipants[0].videoStreams = [{ mediaStreamType: 'ScreenSharing', isAvailable: true }]
+      this.dropShare()
+    }, 2500)
     void (async () => {
       while (this.sharing === screen) await this.tell({ screen: await look(screen.stream, [[0.5, 0.5], [0.05, 0.05], [0.5, 0.92]]), cameras: this.localVideoStreams.length })
     })()

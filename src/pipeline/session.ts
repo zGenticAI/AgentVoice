@@ -74,6 +74,8 @@ export interface SessionDeps {
   replyWindowMs?: number
   /** How long after someone says just "Alex?" the next line goes to Alex (ms). */
   calledWindowMs?: number
+  /** How long after a line with the name in it the log says that it got no answer (LET_PASS_MS). */
+  letPassMs?: number
   /** How long Alex waits for the owner's session before saying that it is still checking, and before each time after (ms). */
   progressAfterMs?: number
   /** How long Claude may take to start an answer before Alex says, once, that it needs a moment (ms). */
@@ -465,6 +467,15 @@ export async function endSessions(sessions: Iterable<MeetingSession>, waitMs = 1
   const deadline = Date.now() + waitMs
   while (finishing.size && Date.now() < deadline) await new Promise(r => setTimeout(r, 50))
   for (const send of [...finishing.values()]) send()
+}
+
+/** How long after a line it is clear that it got no answer (ms). */
+const LET_PASS_MS = 15_000
+/** Why a line with the assistant's name in it got no answer, for the log. */
+const LET_PASS: Partial<Record<Attention, string>> = {
+  called: 'it only called, so the next thing said goes to it',
+  nothing_asked: 'it was said to it, but asked nothing, as its rules read it',
+  mentioned: 'it was about it, not to it, as its rules read it',
 }
 
 export class MeetingSession {
@@ -1620,7 +1631,7 @@ export class MeetingSession {
     }
     // Words heard while the page is away (said just before it dropped) are kept, but not answered: Alex could not say
     // the answer, and the meeting may have moved on by the time the page is back. With its verdict.
-    if (!this.ws) return void verdict('page_away')
+    if (!this.ws) return this.logLetPass(verdict('page_away'), attention(text) === 'no_name' ? undefined : 'its page was reconnecting')
     // In a meeting with slides only: a slide command ("Alex, next slide"), or the answer to the presenter's own question.
     // Never a question for Alex, so never in the questions the meeting asked. A filler is never one, and leaves the
     // presenter's window open, as it leaves the session's: "Hmm." then silence after "Shall I carry on?" is still a yes.
@@ -1674,6 +1685,7 @@ export class MeetingSession {
     // Not for Alex: with its verdict.
     if (!addressed) {
       const left = verdict(filler ? 'filler' : how)
+      if (!filler) this.logLetPass(left, LET_PASS[how])
       if (!filler && this.withSession()) this.question!.since?.push({ text, span })
       if (!filler) this.untaken = { text, span, how, at: this.clock(), verdict: left, overView }
       if (!filler) this.hand?.heard(text, left)
@@ -1689,7 +1701,7 @@ export class MeetingSession {
     // For Alex, which was asked to stay quiet: the owner finds the question in the minutes.
     if (quiet) {
       this.questions.push(whole ? `${whole.text} ${text}` : text)
-      return void verdict(how === 'asked' ? 'asked' : whole ? 'follow_on' : window?.kind === 'reply' ? 'reply' : 'after_call', 'kept_quiet')
+      return this.logLetPass(verdict(how === 'asked' ? 'asked' : whole ? 'follow_on' : window?.kind === 'reply' ? 'reply' : 'after_call', 'kept_quiet'), attention(text) === 'no_name' ? undefined : 'it was asked to stay quiet')
     }
     // For Alex: its verdict follows what comes of it, to the end of the turn.
     const reading = how === 'asked' ? 'asked' : follows || whole ? 'follow_on' : window?.kind === 'reply' ? 'reply' : 'after_call'
@@ -1720,6 +1732,20 @@ export class MeetingSession {
       kept: follows?.question.kept ?? (awaiting ? window?.kept : undefined),
       timer: new AnswerTimer(turnEnd),
     })
+  }
+
+  /**
+   * For after the meeting, when why_not_answered is gone: the log says that a line with the name in it was let pass, and
+   * when, never what it was. In a while, since a hello, a joke or the next line may still get it an answer.
+   */
+  private logLetPass(left: Verdict, why: string | undefined): void {
+    if (!why) return
+    const at = new Date().toISOString().slice(11, 19)
+    setTimeout(() => {
+      // Nothing more of a meeting it was asked to leave.
+      if (this.leaving) return
+      if (left.outcome === 'nothing' || left.outcome === 'kept_quiet') console.log(`[turn] ${at} UTC: a line with ${identity.name}'s name in it got no answer: ${why}`)
+    }, this.deps.letPassMs ?? LET_PASS_MS).unref()
   }
 
   /**

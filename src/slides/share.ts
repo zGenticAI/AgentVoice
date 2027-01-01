@@ -162,6 +162,8 @@ const errorKind = (err: unknown): string => (err instanceof Error ? err.name : '
 const statusOf = (err: unknown): number => (err instanceof RecallError ? err.status : 0)
 
 /** Waits ms. */
+// The longest a start waits for our own gap between two POSTs (ms): postGapMs, unless a test makes that longer.
+const MAX_GAP_WAIT_MS = 10_000
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms).unref())
 
 /** A slide's piece as it goes to the page. */
@@ -481,6 +483,18 @@ export class ShareControl implements SlideSurface {
     return [...new Set([i, ...around])].filter(n => Number.isInteger(n) && n >= 0 && n < this.count)
   }
 
+  /** No more shares in this meeting: a start would be refused. */
+  get barred(): boolean {
+    return this.disabled
+  }
+
+  /** How long until our own gap between two POSTs is over (ms), where that is all that holds one back; 0 when it isn't. */
+  private gapLeft(): number {
+    const last = this.posts.at(-1)
+    if (this.over || this.disabled || last === undefined || this.posts.length >= this.timing.postsPerHour) return 0
+    return Math.max(0, this.timing.postGapMs - (this.now() - last))
+  }
+
   /** Why a POST may not go now: disabled, or our own limit. */
   private postRefusal(): 'disabled' | 'rate_limited' | '' {
     if (this.over || this.disabled) return 'disabled'
@@ -535,6 +549,15 @@ export class ShareControl implements SlideSurface {
     // From before any wait: a stop given while this start waits for Recall gives it up too.
     const generation = this.generation
     try {
+      // Asked to try again within seconds of the last share: it waits out our gap, rather than say that the slides stay off.
+      // First, so that what is stopped meanwhile is waited for below. Again when a timer is early, or a last POST was late.
+      for (let gap = this.gapLeft(); gap > 0 && gap <= MAX_GAP_WAIT_MS && (this.state === 'off' || this.state === 'stopping'); gap = this.gapLeft()) {
+        await sleep(gap)
+        if (generation !== this.generation || this.over) {
+          this.log('a share was not asked for: it was stopped first')
+          return 'failed'
+        }
+      }
       // Recall may still hold the share a stop asked it to drop: no POST goes over it. Not for long, though: a start
       // always has an answer. A restart's own stop is waited for too: a stop since the restart began gave it up, and
       // one still under way asks for its new share once Recall takes it, so this is only a show then (below).

@@ -294,7 +294,7 @@ export class TeamsBots {
         return
       }
       case 'unshared':
-        console.log(`[teams] bot ${bot.id}: Teams has ended its screen share (someone else shares now, or it may no longer)`)
+        console.log(`[teams] bot ${bot.id}: Teams has ended its screen share: ${event.others === true ? 'someone else shares now' : 'nobody else shares, so someone stopped it, or it may no longer'}`)
         this.o.onNews?.(bot.id, { unshared: true })
         return
       case 'trouble':

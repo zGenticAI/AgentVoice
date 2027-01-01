@@ -291,6 +291,7 @@ async function meeting(t: TestContext, o: Options = {}) {
     recall: { sendChat: async (_bot: string, message: string) => void posts.push(message), leaveCall: async () => {}, deleteMedia: async () => true, howBotEnded: async () => ({ kind: 'ended', sub_code: 'x' }) as const },
     writeMinutes: async () => Promise.reject(new Error('no minutes in these tests')),
     greetDelayMs: 0,
+    letPassMs: 20,
     ...(o.humour === undefined ? {} : { humour: o.humour }),
     clock: () => now,
   })
@@ -318,7 +319,10 @@ test('with Flash, which has no expressions, their names in brackets are words li
 
 test('a hello and a goodbye by name get one back, once in two minutes, and no window opens', async t => {
   const m = await meeting(t)
+  const logged = t.mock.method(console, 'log', () => {})
+  const passed = () => logged.mock.calls.filter(c => /got no answer/.test(String(c.arguments[0]))).length
   await m.says('Hi, Alex.')
+  assert.equal(passed(), 0, 'it got its answer')
   assert.deepEqual(m.said, [HELLO_LINE])
   assert.equal(m.last().did, 'greeted')
   assert.match(m.last().why, /said hello or goodbye back/)
@@ -327,6 +331,7 @@ test('a hello and a goodbye by name get one back, once in two minutes, and no wi
   await m.says('Hello Alex, nice to meet you.')
   assert.deepEqual(m.said, [HELLO_LINE], 'not again so soon')
   assert.equal(m.last().did, 'nothing')
+  assert.equal(passed(), 1)
   await m.says('Hi everyone. Bye, Priya.')
   await m.says('Thanks, Alex.')
   await m.says('I said hi to Alex yesterday.')

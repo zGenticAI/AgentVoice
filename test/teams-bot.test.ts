@@ -633,11 +633,14 @@ test('a meeting that lets it share nothing says so to its session, and the log s
 
 test('a share that Teams ends is over for its session too', withChrome, async t => {
   const m = await presenting(t, '&taken')
+  const logged: string[] = []
+  t.mock.method(console, 'log', (...a: unknown[]) => void logged.push(a.join(' ')))
   let failed = 0
   m.surface.on('failed', () => failed++)
   assert.equal(await m.surface.start(0), 'loaded')
   await until(() => failed === 1, 15_000, 'the end')
   await until(() => m.surface.state === 'off', 5000, 'the stop')
+  assert.match(logged.join('\n'), /Teams has ended its screen share: someone else shares now/)
 })
 
 for (const [what, query] of [['', ''], [', also when Teams ends it before it says that it records', '&early']])

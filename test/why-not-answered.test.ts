@@ -64,6 +64,7 @@ interface SetupOptions {
   ask?: (q: unknown, ms: unknown, signal: AbortSignal, gaveUp?: (why: GaveUp) => void) => Promise<SessionAnswer | null>
   greetDelayMs?: number
   reconnectMs?: number
+  letPassMs?: number
   /** How long the consent line takes to go out (ms). */
   consentMs?: number
   /** How long an answer plays on the page (ms): all of it goes out at once, as ElevenLabs sends faster than it plays. */
@@ -108,6 +109,7 @@ function setup(t: Ctx, reply: Reply, opts: SetupOptions = {}) {
     leaveDelayMs: 0,
     replyWindowMs: opts.replyWindowMs,
     reconnectMs: opts.reconnectMs,
+    letPassMs: opts.letPassMs,
   })
   t.after(() => session.end())
   const why = (lines = WHY_MAX_LINES) => session.whyNotAnswered(lines)
@@ -413,6 +415,25 @@ test('the lines and why are never logged', async t => {
   s.session.end()
   await settle()
   assert.ok(!logged.some(line => /Bluebird|nothing_asked|Secret|why_not_answered/.test(line)), logged.join('\n'))
+})
+
+test('the log says when a line with the name in it got no answer, and why, never what it was', async t => {
+  const s = setup(t, () => 'In March.', { letPassMs: 80 })
+  const logged: string[] = []
+  t.mock.method(console, 'log', (...args: unknown[]) => void logged.push(args.map(String).join(' ')))
+  for (const line of ['The zebra ships in March.', 'I asked Alex about the zebra.', 'Alex, the zebra was blue.']) s.flux.endTurn(line)
+  await settle()
+  s.flux.endTurn('Alex, stay quiet.')
+  s.flux.endTurn('Alex, when does the zebra ship?')
+  await new Promise(r => setTimeout(r, 200))
+  const passed = logged.filter(line => /got no answer/.test(line)).map(line => line.replace(/\d\d:\d\d:\d\d/, 'then'))
+  const said = "[turn] then UTC: a line with Alex's name in it got no answer: "
+  assert.deepEqual(passed, [
+    `${said}it was about it, not to it, as its rules read it`,
+    `${said}it was said to it, but asked nothing, as its rules read it`,
+    `${said}it was asked to stay quiet`,
+  ])
+  assert.ok(!/zebra/.test(logged.join()))
 })
 
 test('at most the latest 50 lines are kept', async t => {

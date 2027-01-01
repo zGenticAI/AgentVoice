@@ -32,5 +32,7 @@ export interface SlideSurface {
   close(): void
   /** stopping: stopped for the meeting, and Recall has not taken the stop yet (a start waits for it, for a while). */
   readonly state: 'off' | 'requested' | 'loaded' | 'stopping'
+  /** No more shares in this meeting: a start would be refused. */
+  readonly barred?: boolean
   on(event: ShareEvent, fn: () => void): void
 }

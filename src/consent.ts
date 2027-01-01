@@ -185,6 +185,8 @@ export interface SlidesLines {
   stuck: string
   /** Something else went wrong with the share: a contested link, or a fault of its own. */
   problem: string
+  /** The share ended by itself, or someone ended it: it can start again. */
+  ended: string
   /** The share was asked for too often. */
   rateLimited: string
   /** Speech recognition was lost: it never talks on when it can't hear "please leave". */
@@ -232,6 +234,7 @@ export function slidesLines(id: Pick<Names, 'name' | 'owner'>, views: ShareViews
     notLoading: "My slides didn't load, so I've stopped sharing them.",
     stuck: "My slides seem stuck, so I've stopped sharing them.",
     problem: "My slides had a problem, so I've stopped sharing them.",
+    ended: `My slides have stopped sharing. Say "${name}, try again" to bring them back.`,
     rateLimited: "I'll leave the slides off for now.",
     deaf: "I can't hear the meeting right now, so I'll pause my slides.",
     voice: "I'm having trouble with my voice; one moment.",
