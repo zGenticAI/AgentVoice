@@ -124,7 +124,7 @@ export type TeamsNews =
   /** Teams itself is making a recording or a transcription of the meeting, or both, or ('') no longer is. */
   | { recorded: string }
   /** Teams has ended the bot's screen share: someone else shares now, or it may no longer. */
-  | { unshared: true }
+  | { unshared: 'taken' | 'ended' }
 
 interface Bot extends Attendance {
   id: string
@@ -296,12 +296,9 @@ export class TeamsBots {
         })
         return
       }
-      case 'reshared':
-        console.log(`[teams] bot ${bot.id}: its screen share ended by itself, with nobody else sharing, so it shares again${signs(event.signs)}`)
-        return
       case 'unshared':
         console.log(`[teams] bot ${bot.id}: Teams has ended its screen share: ${event.others === true ? 'someone else shares now' : 'nobody else shares, so someone stopped it, or it may no longer'}${signs(event.signs)}`)
-        this.o.onNews?.(bot.id, { unshared: true })
+        this.o.onNews?.(bot.id, { unshared: event.others === true ? 'taken' : 'ended' })
         return
       case 'trouble':
         console.warn(`[teams] bot ${bot.id}: trouble with ${String(event.what).slice(0, 40)}: ${String(event.why).slice(0, 300)}`)

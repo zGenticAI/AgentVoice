@@ -631,47 +631,35 @@ test('a meeting that lets it share nothing says so to its session, and the log s
   assert.equal(m.told.some(e => 'screen' in e), false)
 })
 
-test('a share that Teams ends is over for its session too', withChrome, async t => {
-  const m = await presenting(t, '&taken')
-  const logged: string[] = []
-  t.mock.method(console, 'log', (...a: unknown[]) => void logged.push(a.join(' ')))
-  let failed = 0
-  m.surface.on('failed', () => failed++)
-  assert.equal(await m.surface.start(0), 'loaded')
-  await until(() => failed === 1, 15_000, 'the end')
-  await until(() => m.surface.state === 'off', 5000, 'the stop')
-  assert.match(logged.join('\n'), /Teams has ended its screen share: someone else shares now/)
-})
-
-for (const [what, times] of [['goes on by itself', 1], ['twice in a row is over', 2]] as const)
-  test(`a share that ends with nobody else sharing ${what}`, withChrome, async t => {
-    const m = await presenting(t, `&dropped=${times}`)
+for (const [what, query, event, said] of [
+  ['someone takes over', '&taken', 'taken', /Teams has ended its screen share: someone else shares now \(networkReconnect\)/],
+  ['someone takes over, which Teams says late,', '&dropped', 'taken', /Teams has ended its screen share: someone else shares now/],
+  ['Teams ends with nobody else sharing', '&dropped=never', 'failed', /nobody else shares, so someone stopped it, or it may no longer/],
+] as const)
+  test(`a share that ${what} is over for its session too, and never comes back by itself`, withChrome, async t => {
+    const m = await presenting(t, query)
     const logged: string[] = []
     t.mock.method(console, 'log', (...a: unknown[]) => void logged.push(a.join(' ')))
-    let failed = 0
-    m.surface.on('failed', () => failed++)
+    const told: string[] = []
+    for (const e of ['taken', 'failed'] as const) m.surface.on(e, () => told.push(e))
     assert.equal(await m.surface.start(0), 'loaded')
-    const again = () => /ended by itself, with nobody else sharing, so it shares again \(networkReconnect\)/.test(logged.join('\n'))
-    await until(again, 20_000, 'the share again')
-    if (times === 2) {
-      await until(() => failed === 1, 15_000, 'the end')
-      assert.match(logged.join('\n'), /nobody else shares, so someone stopped it, or it may no longer \(networkReconnect\)/)
-      return
-    }
-    await m.got('shareAgain')
-    assert.equal(await m.surface.show(1), 'shown')
-    await m.sees(0, [0xaa, 0x33, 0x66], 'the second slide, in the new share')
-    assert.deepEqual([failed, m.surface.state], [0, 'loaded'])
+    await until(() => told.length === 1, 15_000, 'the end')
+    await until(() => m.surface.state === 'off', 5000, 'the stop')
+    assert.deepEqual(told, [event])
+    assert.match(logged.join('\n'), said)
+    const seen = m.told.filter(e => 'screen' in e).length
+    await sleep(3000)
+    assert.ok(m.told.filter(e => 'screen' in e).length <= seen + 1, 'nothing more of it is seen')
   })
 
-for (const [what, query] of [['', ''], [', also when Teams ends it before it says that it records', '&early'], [', also soon after it was shared again by itself', '&dropped=1']])
+for (const [what, query] of [['', ''], [', also when Teams ends it before it says that it records', '&early']])
   test(`a share that Teams ends for a recording goes on after its yes${what}, and its session hears of the recording`, withChrome, async t => {
     const m = await presenting(t, `&consent&shared${query}`)
     let failed = 0
     m.surface.on('failed', () => failed++)
     assert.equal(await m.surface.start(0), 'loaded')
     await m.got('consent')
-    await until(() => m.told.filter(e => 'shareAgain' in e).length === 1, 30_000, 'the share again')
+    await until(() => m.told.filter(e => 'shareAgain' in e).length === 1, 20_000, 'the share again')
     await sleep(3000)
     assert.deepEqual([failed, m.surface.state], [0, 'loaded'])
     assert.deepEqual(m.sessions[0].recorded, ['recording'])

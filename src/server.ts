@@ -989,7 +989,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if ('person' in news) meeting.names?.event(news.person, Date.now())
     else if ('chat' in news) meeting.session?.chatMessage?.(news.chat)
     else if ('recorded' in news) meeting.session?.recordedByTeams?.((meeting.recorded = news.recorded))
-    else meeting.slides?.share.ended()
+    else meeting.slides?.share.ended(news.unshared === 'taken')
   }
 
   /** The live share (or one in its grace) whose token this is, and its meeting: none for a meeting that is ending. */

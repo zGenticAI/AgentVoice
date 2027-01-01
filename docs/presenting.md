@@ -330,7 +330,8 @@ Your session also gets a `presentation` event when the presentation starts, fini
 | What happens | Alex says | Your session hears | What to do |
 | --- | --- | --- | --- |
 | Recall, or Teams with a [bot of its own](teams-bot.md), refused the share | "I couldn't share my slides." | `share_failed` | Try again; the log has Recall's status. A share is never asked for while Recall may still hold the last one: a start waits up to 20 s for Recall to take the last stop, and fails if it hasn't. |
-| With a [Teams bot of its own](teams-bot.md): someone else started sharing, or Alex's share ended twice within a minute | "My slides have stopped sharing. Say 'Alex, try again' to bring them back." | `share_failed` | "Alex, try again" (within two minutes) or "Alex, start the presentation" once nobody else shares: it goes on from there. The log says whether someone else was sharing. |
+| With a [Teams bot of its own](teams-bot.md): someone else started sharing their screen | "Someone else is sharing now, so I've stopped my slides. Say 'Alex, start the presentation' when you want them back." | `share_failed` | "Alex, start the presentation" when they have finished: it goes on from there, and takes the screen back if they still share. |
+| With a Teams bot of its own: the share ended for another reason | "My slides have stopped sharing. Say 'Alex, try again' to bring them back." | `share_failed` | "Alex, try again" (within two minutes) or "Alex, start the presentation": it goes on from there. The log has what Microsoft's kit said was wrong. |
 | The page never showed the first slide | "My slides didn't load, so I've stopped sharing them." | `not_loading` | Check the tunnel; the log says how far it got, and whether the public port was turning requests away. |
 | Someone said they can't see the slides | The host setting to change | `not_seen` | The host changes it ([The platform settings](#the-platform-settings)); then "Alex, start the presentation". |
 | The page stopped showing slides | "My slides seem stuck, so I've stopped sharing them." | `stuck` | Start it again. |
@@ -355,7 +356,7 @@ When Alex's camera page reconnects, the slides wait, and carry on two seconds af
 
 ### What it doesn't do yet
 
-- It doesn't notice when someone else starts sharing their screen: it narrates on until someone says "Alex, pause" or "Alex, stop presenting".
+- With Recall's bot, it doesn't notice when someone else starts sharing their screen: it narrates on until someone says "Alex, pause" or "Alex, stop presenting".
 - It doesn't notice the host stopping its share either: say "Alex, stop presenting", then "Alex, start the presentation". (A [Teams bot of its own](teams-bot.md) notices both, and stops.)
 - It doesn't read PowerPoint's speaker notes, rehearse aloud, go to a slide by its title, or keep to a time budget.
 - While it checks a question with your session, the slides wait.

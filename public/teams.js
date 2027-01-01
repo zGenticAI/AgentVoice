@@ -340,9 +340,8 @@ function dropSlides(its) {
 const OFF_MS = 1500
 // The longest it waits for Teams to let it share again.
 const HELD_MS = 60_000
-// A share that went off with nobody else sharing is started again once it has been off this long, and not twice in this time.
+// Whoever takes over the screen can show a moment later than the bot's own share goes.
 const SURE_MS = 4000
-const ONCE_MORE_MS = 60_000
 /** What the kit says is wrong with the connection or the pictures, by its own names: for the log. */
 function signs(mine) {
   const its = mine.feature(Features.UserFacingDiagnostics)
@@ -352,7 +351,8 @@ function signs(mine) {
 const someoneShares = mine => mine.remoteParticipants.some(p => p.videoStreams?.some(s => s.mediaStreamType === 'ScreenSharing' && s.isAvailable))
 /**
  * The share is over once Teams has ended it: someone else shares, or the bot may no longer. Except that Teams also ends it
- * until the bot has agreed to a recording, and now and then with no reason it gives: then it goes on.
+ * until the bot has agreed to a recording, and then it goes on. Never otherwise by itself: it would push aside whoever has
+ * just taken over the screen.
  */
 async function keepSharing(mine) {
   const its = slides
@@ -360,6 +360,7 @@ async function keepSharing(mine) {
   if (!its && mine.isScreenSharingOn && now >= nextStop) return stopSharing(mine)
   if (!its?.on) return
   const justAsked = now - askedAt < 2 * AGAIN_MS
+  if (!justAsked) its.again = false
   if (mine.isScreenSharingOn) return void (its.offSince = its.heldSince = 0)
   if (held(mine)) {
     its.heldSince ||= now
@@ -372,14 +373,12 @@ async function keepSharing(mine) {
   its.offSince ||= now
   if (now - its.offSince < OFF_MS) return
   const others = someoneShares(mine)
-  if (!others && (justAsked ? now - its.asked > 2 * AGAIN_MS : now - its.again > ONCE_MORE_MS) && mine.feature(Features.Capabilities)?.capabilities?.shareScreen?.isPresent !== false) {
-    // Someone may have just taken over, which Teams can tell a moment later: their screen is never pushed aside.
-    if (!justAsked && now - its.offSince < SURE_MS) return
-    its[justAsked ? 'asked' : 'again'] = now
+  if (justAsked && !its.again && !others) {
+    its.again = true
     its.offSince = 0
-    if (!justAsked) tell({ type: 'reshared', signs: signs(mine) })
     return shareNow(mine, its)
   }
+  if (!others && now - its.offSince < SURE_MS) return
   dropSlides(its)
   tell({ type: 'unshared', others, signs: signs(mine) })
 }
@@ -476,7 +475,7 @@ globalThis.agentVoiceBot = {
     const link = new URL(address, location.href)
     link.pathname = '/slides-link'
     link.protocol = 'ws:'
-    const its = (slides = { view, link: createSlides(link.href, view), on: false, offSince: 0, heldSince: 0, asked: -Infinity, again: -Infinity, sent: null })
+    const its = (slides = { view, link: createSlides(link.href, view), on: false, offSince: 0, heldSince: 0, again: false, sent: null })
     try {
       if (mine.isScreenSharingOn) await stopSharing(mine)
       await shareNow(mine, its)

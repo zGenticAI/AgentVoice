@@ -503,6 +503,7 @@ export class Presenter {
     // What the share says by itself: each has stopped or degraded the share already.
     opts.surface.on('stuck', () => this.shareProblem('stuck', this.lines.stuck))
     opts.surface.on('contested', () => this.shareProblem('contested', this.lines.problem))
+    opts.surface.on('taken', () => this.shareProblem('share_failed', this.ownerPaused || opts.surface.barred ? this.lines.problem : this.lines.taken, 'Someone else started sharing their screen, so the share was stopped.'))
     opts.surface.on('failed', () => this.shareProblem('share_failed', this.ownerPaused || opts.surface.barred ? this.lines.problem : this.lines.ended))
     opts.surface.on('camera_suspect', () => this.emit('camera_suspect', 'The camera page dropped right after a share change: no more shares in this meeting.'))
   }
@@ -1631,7 +1632,7 @@ export class Presenter {
   }
 
   /** The share stopped itself (stuck, contested, a fault): said, and the presentation stopped with its bookmark. */
-  private shareProblem(event: PresentationEventKind, line: string): void {
+  private shareProblem(event: PresentationEventKind, line: string, what = event === 'stuck' ? 'The slides page stopped showing slides, so the share was stopped.' : 'The share had a problem, so it was stopped.'): void {
     try {
       const was = this.state
       if (was === 'disposed' || was === 'ready' || was === 'stopped' || was === 'ended' || was === 'starting') return
@@ -1648,7 +1649,7 @@ export class Presenter {
       if (was === 'narrating') this.sayNow(line)
       else this.say(line)
       this.opts.host.marker('stopped sharing the slides')
-      this.emit(event, event === 'stuck' ? 'The slides page stopped showing slides, so the share was stopped.' : 'The share had a problem, so it was stopped.')
+      this.emit(event, what)
     } catch (err) {
       this.fault('a share problem', err)
     }

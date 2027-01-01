@@ -953,13 +953,16 @@ export class ShareControl implements SlideSurface {
     }
   }
 
-  /** The meeting ended the share itself (the Teams bot of its own hears of it): stopped here too, and the owner hears. */
-  ended(): void {
+  /**
+   * The meeting ended the share itself (the Teams bot of its own hears of it), taken when someone else shares now: stopped
+   * here too, and the owner hears.
+   */
+  ended(taken = false): void {
     try {
       if (this.over || (this.state !== 'requested' && this.state !== 'loaded')) return
-      this.log(`share ${this.share?.epoch ?? 0} was ended in the meeting, so it is stopped`)
+      this.log(`share ${this.share?.epoch ?? 0} was ended in the meeting${taken ? ', as someone else shares' : ''}, so it is stopped`)
       void this.stop()
-      this.emit('failed')
+      this.emit(taken ? 'taken' : 'failed')
     } catch (err) {
       this.fault('a share that was ended could not be handled', err)
     }

@@ -978,6 +978,7 @@ test('stuck, contested and a fault of the share: the line, stopped, the event; c
     ['stuck', SLIDES_LINES.stuck, 'stuck'],
     ['contested', SLIDES_LINES.problem, 'contested'],
     ['failed', SLIDES_LINES.ended, 'share_failed'],
+    ['taken', SLIDES_LINES.taken, 'share_failed'],
   ] as const) {
     const s = start()
     await narrating(s)
