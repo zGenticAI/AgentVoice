@@ -113,6 +113,7 @@ export function initReport({ home, made, kept, fromSetting }: InitResult & { hom
     `  1. In ${at('.env')}, set OWNER_NAME, the keys (ANTHROPIC_API_KEY, DEEPGRAM_API_KEY, ELEVENLABS_API_KEY with`,
     "     ELEVENLABS_VOICE_ID, RECALL_API_KEY with RECALL_REGION), and PUBLIC_URL, your tunnel's https address. Without a",
     '     tunnel, leave PUBLIC_URL empty and run agentvoice tunnel: the service then opens a free one by itself.',
+    '     Only Teams meetings, with a bot of its own? Leave the RECALL_ settings and PUBLIC_URL empty, and run agentvoice teams-bot.',
     '     For another model than Claude, set MODEL_PROVIDER and what goes with it instead of ANTHROPIC_API_KEY.',
     `  2. Make ${at('profile.md')} yours, and fill in the shared brief, ${at('data/brief.md')}: until then they`,
     '     are the examples.',

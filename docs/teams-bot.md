@@ -2,7 +2,7 @@
 
 Alex joins meetings with Recall.ai's bot. For Microsoft Teams you can use AgentVoice's own bot instead, which runs on your computer (`TEAMS_BOT=own`). Recall.ai stays the default, and Zoom and Google Meet always use it.
 
-It is new. It has been in two real meetings, of 4 and 15 minutes. In the second it presented slides, answered a question typed in the chat and named a speaker. The slides stopped twice. Once someone else shared their screen, which ends Alex's share in Teams, and they went on when it was asked to start again; the other time was a fault since fixed. Try it in a test meeting of your own before you rely on it.
+It is new in 0.9.0. It has been in two real meetings, of 4 and 15 minutes. In the second it presented slides, answered a question typed in the chat and named a speaker. The slides stopped twice. Once someone else shared their screen, which ends Alex's share in Teams, and they went on when it was asked to start again; the other time was a fault since fixed. Try it in a test meeting of your own before you rely on it.
 
 Installed from npm, each `npm run <command> -- …` on this page is `agentvoice <command> …`, and `.env` and `data/` are in your AgentVoice folder: `~/.agentvoice/.env` and `~/.agentvoice/data/`.
 
@@ -50,7 +50,7 @@ What Alex hears still goes to Deepgram, and the rest to the other services, as [
    agentvoice teams-bot
    ```
 
-4. **Restart the voice service,** then check: `npm run check` has a line for the Teams bot, and `npm run teams-bot -- status` says what is still missing.
+4. **Restart the voice service:** run `scripts/install-service.sh` again (from npm, `agentvoice service install`), or, if you start it yourself, stop it with Ctrl-C and start it again. Then check: `npm run check` has a line for the Teams bot, and `npm run teams-bot -- status` says what is still missing.
 5. **Try it in a Teams meeting you host,** with people who know it is a test. Send Alex in as always, with `npm run join -- "<link>"` or from your coding session, and let it in from the lobby.
 
 To go back to Recall.ai, take `TEAMS_BOT` out of `.env` and restart the service. `npm run teams-bot -- off` deletes the kit.
@@ -71,7 +71,7 @@ If you use only Teams, leave `RECALL_API_KEY` and `RECALL_REGION` empty: the ser
 
 ## What Microsoft gets and keeps
 
-Each meeting gets a guest identity in your Azure resource: a random id, with a token that ends within a day. The service makes it as Alex joins and deletes it once Alex is out. Microsoft gets Alex's voice, its picture (the [bot page](make-it-yours.md#the-bot-page)) its slides while it presents, and its chat messages, as it does for anyone in a Teams meeting. With `CHAT_QUESTIONS` on, the service asks Azure for the meeting's chat messages; it keeps only the questions put to Alex, in the transcript. The chat messages stay in the meeting's chat, and Microsoft keeps a copy of Alex's last one in your resource's region, until the retention policy of Teams deletes it, or for 30 days without one. Microsoft's kit also sends usage data to Microsoft, as its licence says.
+Each meeting gets a guest identity in your Azure resource: a random id, with a token that ends within a day. The service makes it as Alex joins and deletes it once Alex is out. Microsoft gets Alex's voice, its picture (the [bot page](make-it-yours.md#the-bot-page)), its slides while it presents, and its chat messages, as it does for anyone in a Teams meeting. With `CHAT_QUESTIONS` on, the service asks Azure for the meeting's chat messages; it keeps only the questions put to Alex, in the transcript. The chat messages stay in the meeting's chat, and Microsoft keeps a copy of Alex's last one in your resource's region, until the retention policy of Teams deletes it, or for 30 days without one. Microsoft's kit also sends usage data to Microsoft, as its licence says.
 
 If the service is killed during a meeting, that meeting's guest identity stays in your resource: a random id that nobody can use once its token has ended.
 

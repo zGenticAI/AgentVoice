@@ -2,11 +2,13 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
-## Unreleased
+## 0.9.0
+
+Alex can join Microsoft Teams meetings with a bot of its own, which runs on your computer, in place of Recall.ai's. And it no longer needs a domain or a tunnel you set up yourself: the service can open one. Both are off until you turn them on, and Recall.ai stays the default. The Teams bot has been in two real meetings, and what those showed is fixed here; the fixes, and everything else in this release, have been tested with stand-ins for the services. Try a meeting you host first.
 
 ### New
 
-- Microsoft Teams without Recall.ai, if you want: with `TEAMS_BOT=own`, Alex joins Teams meetings with a bot of its own, in a Chrome window on your computer. The meeting's sound then goes from Microsoft to your computer, with no Recall.ai and no tunnel between. `npm run teams-bot` (`agentvoice teams-bot` from npm) sets it up: it needs an Azure resource of yours, and Microsoft's calling kit, whose licence you accept before it is downloaded. It listens, answers, leaves and writes minutes as before, presents slides, answers questions typed in the chat, names who spoke, and knows when Teams records the meeting. Recall.ai stays the default, and Zoom and Google Meet always use it. The bot has been in two short real meetings: try it in a test meeting first ([A Teams bot of your own](docs/teams-bot.md)).
+- Microsoft Teams without Recall.ai, if you want: with `TEAMS_BOT=own`, Alex joins Teams meetings with a bot of its own, in a Chrome window on your computer. The meeting's sound then goes from Microsoft to your computer, with no Recall.ai and no tunnel between. `npm run teams-bot` (`agentvoice teams-bot` from npm) sets it up: it needs an Azure resource of yours, and Microsoft's calling kit, whose licence you accept before it is downloaded. It listens, answers, leaves and writes minutes as before, presents slides, answers questions typed in the chat, names who spoke, and knows when Teams records the meeting. When someone else shares their screen, which ends Alex's share in Teams, it says so and waits to be asked before it shares again. Recall.ai stays the default, and Zoom and Google Meet always use it. The bot has been in two short real meetings: try it in a test meeting first ([A Teams bot of your own](docs/teams-bot.md)).
 - No tunnel and no domain? Leave `PUBLIC_URL` empty and run `npm run tunnel` (`agentvoice tunnel` from npm) once: from then on the service opens a free Cloudflare quick tunnel by itself each time it starts, with no account. It says what passes through it and asks first, and downloads Cloudflare's `cloudflared`, checked against its checksum, if this computer doesn't have it. Alex joins only once the address answers from outside. The address changes at each start, Cloudflare promises no uptime for it, and if it ends during a meeting, Alex drops out: for meetings that matter, a permanent tunnel is still the way. It has been tried with stand-ins, not in a real meeting yet ([The automatic tunnel](docs/setup.md#the-automatic-tunnel)).
 - A guide to the two ways to host it, on your own PC or on a server, with the setup and the settings for each: a tunnel on the PC; a domain name, Caddy or nginx and a systemd service on the server; and how to move from one to the other. The server steps were tried on Ubuntu 24.04 with a test certificate, not with a public domain yet ([Where to run it](docs/deployment.md)).
 
@@ -18,8 +20,9 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 ### Fixed
 
 - After "go back", the slides could stop a slide or two further on: the next one didn't appear for some seconds, and the share started again. The page had dropped that slide and was not sent it again. This was so with Recall's bot too.
-- "Alex, start the presentation" that speech recognition wrote as "Alex started presentation", or with a word that sounds like the name ("Monics started presentation"), starts the slides. Before, Alex let it pass.
-- "Alex, please try again", "share your screen again" and "carry on", said after the slides stopped sharing by themselves, now bring them back where they were. Before, Alex explained how to ask for them.
+- "Alex, start the presentation" that speech recognition wrote as "Alex started presentation", or with a word that sounds like the name ("Monics started presentation"), starts the slides. Before, Alex let it pass. "Monics" as the first word now counts as Alex's name for questions too.
+- "Alex, please try again", "share your screen again" and "carry on", said within two minutes of the slides stopping by themselves, now bring them back where they were. Before, Alex explained how to ask for them, or let it pass.
+- "Alex, start the presentation" within 10 seconds of the last share now waits for that time, then shares. Before, Alex said it would leave the slides off.
 - "Alex, try again", "Alex, I don't understand this slide", "Alex, I want to understand the pricing" and "Alex, more about pricing" are answered. Before, Alex let them pass.
 - With `VOICE_MODEL=v4-turbo`, Alex once said a note to itself aloud in the middle of a joke: that an expression has to be at the start of a sentence, and that it would rewrite it. It is now told never to correct itself aloud, and a line like that is dropped before it reaches the voice, along with anything it then says a second time.
 
@@ -29,7 +32,11 @@ The notable changes in each version. The project follows [Semantic Versioning](h
 
 ### What you need to do
 
-- Take `AGENT_PAGE_TOKEN` out of `.env` (`~/.agentvoice/.env` from npm): it does nothing now, and the service says so at each start while it is there. If you have a permanent tunnel, nothing else changes.
+- **Follow [Upgrading](README.md#upgrading) to its end**, between meetings: update, run the service's and your client's setup again, then restart your coding session.
+- **Take `AGENT_PAGE_TOKEN` out of `.env`** (`~/.agentvoice/.env` from npm): it does nothing now, and the service says so at each start while it is there.
+- **To stay with Recall.ai and your own tunnel,** nothing else.
+- **For the Teams bot of its own,** follow [A Teams bot of your own](docs/teams-bot.md#set-it-up): an Azure resource, two settings in `.env`, and `npm run teams-bot` (`agentvoice teams-bot` from npm). Read Microsoft's licence for its calling kit before you accept it: it allows use "to develop and test your applications", and doesn't say plainly whether everyday use is covered.
+- **For the automatic tunnel,** leave `PUBLIC_URL` empty and run `npm run tunnel` (`agentvoice tunnel` from npm) once.
 
 ## 0.8.0
 

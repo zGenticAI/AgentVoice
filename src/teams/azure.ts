@@ -17,12 +17,12 @@ export interface Resource {
   key: string
 }
 
-/** The resource a connection string names, or null when it isn't one. */
+/** The resource a connection string names, or null when it isn't one, or is the docs' example with its dots left in. */
 export function readConnection(text: string): Resource | null {
   const parts = new Map(text.trim().split(';').map(part => [part.slice(0, part.indexOf('=')).trim().toLowerCase(), part.slice(part.indexOf('=') + 1).trim()]))
   const url = URL.parse(parts.get('endpoint') ?? '')
   const key = parts.get('accesskey') ?? ''
-  return url?.protocol === 'https:' && key ? { endpoint: url.origin, key } : null
+  return url?.protocol === 'https:' && !url.hostname.includes('..') && /\w/.test(key) ? { endpoint: url.origin, key } : null
 }
 
 /** Azure answered, but not with success. Never what it wrote, which can quote the request. */

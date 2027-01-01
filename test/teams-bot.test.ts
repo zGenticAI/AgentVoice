@@ -72,7 +72,7 @@ test('Teams meetings go through Recall unless TEAMS_BOT says own, and a value th
 test('a connection string is read, and anything else is not one', () => {
   assert.deepEqual(readConnection(CONNECTION), { endpoint: 'https://acme.unitedstates.communication.azure.com', key: KEY })
   assert.deepEqual(readConnection(`  AccessKey=${KEY}==;Endpoint=https://acme.communication.azure.com `), { endpoint: 'https://acme.communication.azure.com', key: `${KEY}==` })
-  for (const text of ['', 'endpoint=https://acme.communication.azure.com', `endpoint=http://acme.communication.azure.com;accesskey=${KEY}`, KEY]) assert.equal(readConnection(text), null, text)
+  for (const text of ['', 'endpoint=https://acme.communication.azure.com', `endpoint=http://acme.communication.azure.com;accesskey=${KEY}`, KEY, 'endpoint=https://...;accesskey=...', `endpoint=https://...;accesskey=${KEY}`, 'endpoint=https://acme.communication.azure.com;accesskey=...']) assert.equal(readConnection(text), null, text)
 })
 
 test("Azure's requests are signed as its documentation has it, over the time, the host and the body", () => {

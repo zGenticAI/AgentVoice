@@ -6,7 +6,7 @@ A self-hosted AI meeting assistant. It joins your Zoom, Google Meet and Microsof
 
 It runs on your own computer, with your own accounts at the services it uses. Nothing is hosted for you.
 
-This is an early release (0.8): expect rough edges, and read [Responsible use](#responsible-use-consent-and-the-law) before you send it into a meeting.
+This is an early release (0.9): expect rough edges, and read [Responsible use](#responsible-use-consent-and-the-law) before you send it into a meeting.
 
 ## How it works
 
@@ -23,14 +23,14 @@ bot page ⇄ your tunnel (public HTTPS) ⇄ voice service (this repository, on y
 
 The assistant is called Alex unless you choose another name, and introduces itself as your assistant. This README says Alex, and Sam for you, its owner.
 
-- **Joining.** You send Alex into a meeting with `npm run join -- <link>` (`agentvoice join <link>` from npm), or by asking your coding session. A Recall.ai bot joins as a guest called "Alex (Sam's AI assistant)". Its camera is a web page served by your computer, which streams the meeting's audio to the voice service and plays Alex's voice.
+- **Joining.** You send Alex into a meeting with `npm run join -- <link>` (`agentvoice join <link>` from npm), or by asking your coding session. A Recall.ai bot joins as a guest called "Alex (Sam's AI assistant)". Its camera is a web page served by your computer, which streams the meeting's audio to the voice service and plays Alex's voice. For Teams meetings, a [bot of its own](docs/teams-bot.md) that runs on your computer can join instead, without Recall.ai.
 - **Telling the meeting.** As it joins, Alex says that it is an AI assistant, that it is transcribing, that it can't agree to anything for you, and how to make it leave. It also posts a notice in the meeting chat: that it is an AI assistant transcribing the meeting, that it sends you a summary, that it keeps no recording of the meeting, how long it keeps its transcripts, and how to make it leave.
 - **Answering.** Alex answers when a line is said to it by name and asks something ("Alex, what's the timeline?"), and, right after it has asked something or someone has said just "Alex?", the next thing said. It doesn't answer talk about it ("I asked Alex yesterday"), thanks or side conversation.
 - **Two tiers.** The fast tier is Claude with the brief and the recent transcript, and answers in a second or two. When a question needs more (current work, documents, decisions), Alex says it is checking and hands the question to your coding session through an MCP channel. The session's meeting-assistant agent, started when the session sends Alex in, looks in the sources you allow and replies, and Alex speaks the answer. When no meeting-assistant is running, Claude Code takes a question in the session itself, and so does OpenCode once it knows which session is yours; Codex takes them only through the meeting-assistant.
 - **Speaking up.** With `SHARE_VIEWS` on, your coding session also follows the conversation, and when it judges it has something worth hearing, has Alex raise its hand for it, or say it at a pause ([Views of its own](docs/in-a-meeting.md#views-of-its-own)). Off unless you set it: Alex speaks only when asked.
 - **Leaving.** "Alex, please leave" makes it leave at once and delete its own transcript and minutes of that meeting (in `data/`), and so does removing it from the participant list. Copies already handed to your coding session stay there (see [Where meeting data goes](#where-meeting-data-goes)). "Alex, never mind" only stops it talking.
 - **Network drops.** If the bot page's connection or speech recognition drops for a moment, it reconnects by itself and the meeting goes on, with the same transcript. What is said while the page is away isn't heard: ask again once it is back. If the page isn't back within a minute, Alex leaves the call (see [If the connection drops](docs/in-a-meeting.md#if-the-connection-drops)).
-- **Presenting.** Sent in with slides you prepared (`npm run join -- <link> --slides <script>`), Alex shares them as its screen when someone says "Alex, start the presentation", and says your script over them, word for word, stopping for questions and carrying on where it was. It never makes up narration. Presenting is off on each platform until you have run the share test there and turned it on (see [Presenting slides](docs/presenting.md)).
+- **Presenting.** Sent in with slides you prepared (`npm run join -- <link> --slides <script>`), Alex shares them as its screen when someone says "Alex, start the presentation", and says your script over them, word for word, stopping for questions and carrying on where it was. It never makes up narration. Presenting is off on each platform until you have run the share test there and turned it on, except with a [Teams bot of its own](docs/teams-bot.md), which needs neither (see [Presenting slides](docs/presenting.md)).
 - **Minutes.** When the meeting ends, Claude writes minutes from the transcript (a summary, decisions, action items and open questions), and your session sends them to you (Codex, when you next write to it). With `ACTION_ITEMS` on, it also registers the action items in your backlog ([Action items](docs/minutes-and-data.md#action-items)).
 
 `AGENT_MODEL` in `.env` chooses the Claude model for the spoken answers (Sonnet 5.5 unless set), and `MINUTES_MODEL` the one for the minutes (the same unless set). `MODEL_PROVIDER` has another service's model do both: OpenAI, Azure OpenAI, Gemini, Groq, Mistral and others, or a model on your own computer ([Choosing the model](docs/models.md)).
@@ -39,7 +39,7 @@ The assistant is called Alex unless you choose another name, and introduces itse
 
 - **A Mac or a Linux computer** with Node.js 24 or later, which stays on during your meetings: your own PC, or a server ([Where to run it](docs/deployment.md)). `npm install` takes about 175 MB, 73 MB of it pdf.js and a native canvas library for preparing slide decks; `npm install --omit=optional` leaves the canvas out if you never will.
 - **Accounts and API keys** at Anthropic (the Claude API; or [another model provider](docs/models.md)), Deepgram (speech to text), ElevenLabs (the voice: [which one to pick](docs/make-it-yours.md#the-voice)) and Recall.ai (the meeting bot). Only for Teams meetings, a [bot of its own](docs/teams-bot.md) on your computer can take Recall.ai's place, with an Azure resource of yours.
-- **A public HTTPS address that tunnels to your computer,** from which the meeting bot loads its page. For a start, the service can open a free Cloudflare quick tunnel by itself, with no account and no domain ([the automatic tunnel](docs/setup.md#the-automatic-tunnel)). For meetings that matter, set up a permanent one, for example with Cloudflare Tunnel and a domain of yours. A server with a domain name needs no tunnel.
+- **A public HTTPS address that tunnels to your computer,** from which the meeting bot loads its page. For a start, the service can open a free Cloudflare quick tunnel by itself, with no account and no domain ([the automatic tunnel](docs/setup.md#the-automatic-tunnel)). For meetings that matter, set up a permanent one, for example with Cloudflare Tunnel and a domain of yours. A server with a domain name needs no tunnel, and neither does a [Teams bot of its own](docs/teams-bot.md), if you use only Teams.
 - **For the deep tier, a coding session,** one of these. Without one, Alex answers from the brief alone.
   - **Claude Code,** signed in with a claude.ai account or a Claude Console API key. The link to your session is a Claude Code channel, which is a research preview: it needs a development flag, and isn't available when Claude Code runs on Amazon Bedrock, Google Cloud or Microsoft Foundry. On claude.ai Team and Enterprise plans, an Owner must first enable channels for the organisation. See [Claude Code's channels documentation](https://code.claude.com/docs/en/channels).
   - **Codex CLI** 0.171.0 or later, pull only: no events, and questions only through its meeting-assistant agent, whose shell is off unless you turn it on, so it answers from the brief and not from your files. See [Codex](docs/codex.md).
@@ -49,7 +49,7 @@ The assistant is called Alex unless you choose another name, and introduces itse
 
 ## Where to run it
 
-You host the service yourself, in one of two ways. The meeting bot always runs at Recall.ai, and loads its page from your service over HTTPS.
+You host the service yourself, in one of two ways. The meeting bot runs at Recall.ai, and loads its page from your service over HTTPS. For Teams meetings it can run beside your service instead, with no public address ([A Teams bot of your own](docs/teams-bot.md)).
 
 | | On your own PC | On a server |
 | --- | --- | --- |
@@ -67,6 +67,7 @@ You pay each service directly, on your own account. What uses it:
 | Service | Billed for | What uses it |
 | --- | --- | --- |
 | Recall.ai | bot time | the time the bot spends in each meeting |
+| Microsoft (Azure Communication Services), only with [`TEAMS_BOT=own`](docs/teams-bot.md) | call minutes | the time that bot spends in each Teams meeting, in Recall.ai's place |
 | Deepgram | streamed audio | all of the meeting's audio while Alex is in it |
 | Anthropic (Claude API), or the [model provider you choose](docs/models.md) | tokens | each answer (the rules, the brief and up to about 12,000 characters of transcript, with Claude, the rules and brief are cached for an hour, which costs twice the usual input price to store and a small part of it to read again; in a meeting with slides, also the outline, up to 8,000 characters, cached with them, and the slide on screen, up to 6,000), a short call when someone may be joking with Alex (unless `HUMOUR` is off) or when people have talked on before your session's answer comes, with `RAISE_HAND` on the checks for [a raised hand](docs/in-a-meeting.md#a-raised-hand), with `SHARE_VIEWS` on a short one before a view when people have talked on, and one call per meeting for the minutes |
 | ElevenLabs | characters spoken | Alex's answers, and every sentence of a script each time Alex presents it (up to 40,000 characters a script). Its fixed lines (the consent line, "let me check" and so on, and the slides' own once presenting is on) are made once per voice and kept. |
@@ -95,6 +96,7 @@ npm 11 says that esbuild's install script is "not yet covered by allowScripts", 
    - `OWNER_NAME`: your name, as Alex says it.
    - The keys: `ANTHROPIC_API_KEY` (or [another model's](docs/models.md)), `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` with `ELEVENLABS_VOICE_ID`, and `RECALL_API_KEY` with `RECALL_REGION`, your Recall account's region.
    - `PUBLIC_URL`: your tunnel's address, such as `https://assistant.example.com`, with the tunnel pointed at `http://127.0.0.1:8787`. **No tunnel?** Leave it empty and run `agentvoice tunnel` once: the service then opens [a free one](docs/setup.md#the-automatic-tunnel) by itself each time it starts.
+   - **Only Teams meetings?** With a [Teams bot of its own](docs/teams-bot.md), leave the Recall settings and `PUBLIC_URL` empty, and follow that page instead.
 2. **Edit `~/.agentvoice/profile.md`:** a sentence or two about you, which questions go to your session, where it may look, and what must never be shared.
 3. **Run `agentvoice check`.** It checks your settings, prints what Alex will say, and tries the model's, Deepgram's and ElevenLabs' keys. The Recall key is first used when Alex joins a meeting.
 4. **Start the service** with `agentvoice start`, or with `agentvoice service install` to keep it running as a launchd or systemd service. Then, from outside your network (a phone with Wi-Fi off, say), open your `PUBLIC_URL` followed by `/health`: it has to show `{"ok":true}`, or the meeting bot can't reach its page. A test from your own network can pass when the bot can't. (With the automatic tunnel, the service checks this itself before each join.)
@@ -123,6 +125,7 @@ install -m 600 profile.example.md profile.md
    - `OWNER_NAME`: your name, as Alex says it.
    - The keys: `ANTHROPIC_API_KEY` (or [another model's](docs/models.md)), `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` with `ELEVENLABS_VOICE_ID`, and `RECALL_API_KEY` with `RECALL_REGION`, your Recall account's region.
    - `PUBLIC_URL`: your tunnel's address, such as `https://assistant.example.com`, with the tunnel pointed at `http://127.0.0.1:8787`. **No tunnel?** Leave it empty and run `npm run tunnel` once: the service then opens [a free one](docs/setup.md#the-automatic-tunnel) by itself each time it starts.
+   - **Only Teams meetings?** With a [Teams bot of its own](docs/teams-bot.md), leave the Recall settings and `PUBLIC_URL` empty, and follow that page instead.
 2. **Edit `profile.md`:** a sentence or two about you, which questions go to your session, where it may look, and what must never be shared.
 3. **Run `npm run check`.** It checks your settings, prints what Alex will say, and tries the model's, Deepgram's and ElevenLabs' keys. The Recall key is first used when Alex joins a meeting.
 4. **Start the service** with `npm start`, or with `scripts/install-service.sh` to keep it running as a launchd or systemd service. Then, from outside your network (a phone with Wi-Fi off, say), open your `PUBLIC_URL` followed by `/health`: it has to show `{"ok":true}`, or the meeting bot can't reach its page. A test from your own network can pass when the bot can't. (With the automatic tunnel, the service checks this itself before each join.)
