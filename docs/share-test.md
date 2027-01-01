@@ -14,6 +14,8 @@ The decisive result is the camera page: whether it dropped, connected again, or 
 
 Presenting is off on every platform until this test has passed there: once its verdict says slides look safe on a platform, add that platform to `SLIDES_PLATFORMS` in `.env` (`zoom`, `google_meet` or `microsoft_teams`, comma-separated) and restart the service. Until then, a join with slides there is refused before any bot is created.
 
+The test is of Recall's bot. Teams meetings that Alex joins with a [bot of its own](teams-bot.md) (`TEAMS_BOT=own`) need neither it nor the setting, and the test is refused there.
+
 ## What you need
 
 - The voice service running, restarted since you updated (the test refuses a service older than it).

@@ -1,17 +1,18 @@
 // The Teams bot (TEAMS_BOT=own): AgentVoice's own meeting bot for Microsoft Teams, in place of Recall.ai's. For each
 // meeting it opens a Chrome on this computer (chrome.ts) with one page (public/teams.js), which joins as a guest through
 // Microsoft's calling kit (kit.ts) and an identity of the owner's own Azure resource (azure.ts), and holds the bot page
-// once it has been let in. The rest of AgentVoice sees what it sees of a Recall bot: createBot, leaveCall, sendChat, and
-// how the bot left. Its page is served on this computer only, so it needs no tunnel.
+// once it has been let in. The rest of AgentVoice sees what it sees of a Recall bot: createBot, leaveCall, sendChat, its
+// screen share, how the bot left, and, where the meeting's settings ask for them, who is there and what is typed in the chat. Its page is served on this computer only, so it needs no tunnel.
 // It joins openly: by the name that says it is an AI, through the lobby like anyone else. Teams may say that it is a bot,
 // and an organisation may keep bots out: nothing here gets round either.
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { WORDS } from '../commands.ts'
 import { joinChatMessage } from '../consent.ts'
-import type { BotEnding, BotPlan, JoinPatience } from '../recall.ts'
-import { AzureError, type Guest, type Resource, createGuest, deleteGuest, postMessage, readConnection } from './azure.ts'
+import { type BotEnding, type BotPlan, type JoinPatience, deckSilenceTimeout } from '../recall.ts'
+import { type EventKind, type RecallChatMessage, type RecallParticipantEvent, EVENT_KINDS, cleanName } from '../speakers/events.ts'
+import { AzureError, type Guest, type Resource, createGuest, deleteGuest, listMessages, postMessage, readConnection } from './azure.ts'
 import { Chrome, findChrome, hasScreen } from './chrome.ts'
 import { KIT_MISSING, hasKit, profilesDir } from './kit.ts'
 
@@ -78,6 +79,8 @@ export interface Attendance {
   aloneSince: number
   /** When the meeting last made a sound. */
   soundAt: number
+  /** How long a silence it stays for: SILENT_MS, and longer in a meeting with slides, which can have a break in it. */
+  silentMs?: number
 }
 export const LOBBY_MS = 10 * 60_000
 export const NOBODY_MS = 5 * 60_000
@@ -92,7 +95,7 @@ export function whyLeave(a: Attendance, now: number): string {
   if (!a.people && !a.met) return now - a.admittedAt >= NOBODY_MS ? 'nobody else came' : ''
   if (!a.people) return now - a.aloneSince >= EMPTY_MS ? 'everyone else left' : ''
   // Counted once it has been there a while, as Recall's is.
-  return now - a.admittedAt >= SETTLED_MS && now - Math.max(a.soundAt, a.admittedAt + SETTLED_MS) >= SILENT_MS ? 'nobody has said anything for a while' : ''
+  return now - a.admittedAt >= SETTLED_MS && now - Math.max(a.soundAt, a.admittedAt + SETTLED_MS) >= (a.silentMs ?? SILENT_MS) ? 'nobody has said anything for a while' : ''
 }
 
 // --- The bots ------------------------------------------------------------------------------------------
@@ -104,6 +107,24 @@ const ENDING_MS = 10_000
 // The guest is let into the meeting's chat a moment after it has joined the meeting.
 const CHAT_WAITS_MS = [1_000, 3_000, 6_000]
 const CHAT_ID_MS = 15_000
+// How long after a notice that could not be posted it is tried again.
+const NOTICE_AGAIN_MS = 30_000
+// How often the chat is read: well within Azure's limit, 200 times a minute for one guest. Less and less often while it fails.
+const CHAT_LOOK_MS = 1_500
+const CHAT_LOOK_MAX_MS = 30_000
+// What the page can say that Teams is making of the meeting (recorded in public/teams.js).
+const RECORDED = new Set(['', 'recording', 'transcription', 'recording and transcription'])
+// Longer than the page waits for a yes to a recording before it shares.
+const SHARE_MS = 30_000
+
+/** What a bot's meeting tells, for its session. Names and messages only where the bot's plan asks for them, and never logged. */
+export type TeamsNews =
+  | { person: RecallParticipantEvent }
+  | { chat: RecallChatMessage }
+  /** Teams itself is making a recording or a transcription of the meeting, or both, or ('') no longer is. */
+  | { recorded: string }
+  /** Teams has ended the bot's screen share: someone else shares now, or it may no longer. */
+  | { unshared: true }
 
 interface Bot extends Attendance {
   id: string
@@ -111,6 +132,9 @@ interface Bot extends Attendance {
   chrome?: Chrome
   chat: string
   muted: boolean
+  /** A number for everyone it has heard of, as Recall has one: by the id that the call and the chat both know them under. */
+  ids: Map<string, number>
+  salt: Buffer
   ending?: BotEnding
   /** Resolves with how it left, once that is known. */
   over: Promise<BotEnding>
@@ -133,10 +157,14 @@ export interface TeamsBotsOptions {
   windowUrl(): string
   /** A bot is out of its call without having been asked to leave: the meeting ended, it was turned away, or it left by itself. */
   onOver(botId: string, why: string): void
+  /** What the meeting of a bot tells besides. */
+  onNews?(botId: string, news: TeamsNews): void
   /** What a test can replace. */
   fetch?: typeof fetch
   chromeOptions?: readonly string[]
   chatWaitsMs?: readonly number[]
+  chatLookMs?: number
+  noticeAgainMs?: number
 }
 
 export class TeamsBots {
@@ -178,7 +206,7 @@ export class TeamsBots {
     let settle!: (ending: BotEnding) => void
     const over = new Promise<BotEnding>(resolve => (settle = resolve))
     const now = Date.now()
-    const bot: Bot = { id: `${PREFIX}${randomUUID()}`, guest, chat: '', muted: false, over, settle, askedAt: now, people: 0, met: false, aloneSince: now, soundAt: now }
+    const bot: Bot = { id: `${PREFIX}${randomUUID()}`, guest, chat: '', muted: false, ids: new Map(), salt: randomBytes(32), over, settle, askedAt: now, people: 0, met: false, aloneSince: now, soundAt: now, ...(plan.slides && { silentMs: deckSilenceTimeout(plan.slides.minutes) * 1000 }) }
     this.bots.set(bot.id, bot)
     try {
       given()
@@ -194,7 +222,7 @@ export class TeamsBots {
         'agentVoiceBot',
       )
       given()
-      const wanted = { link: plan.meetingUrl, token: guest.token, name: this.o.botName, page: plan.pageUrl }
+      const wanted = { link: plan.meetingUrl, token: guest.token, name: this.o.botName, page: plan.pageUrl, names: plan.names === true }
       await bot.chrome.ask(`agentVoiceBot.join(${JSON.stringify(wanted)})`)
       given()
     } catch (err) {
@@ -215,7 +243,15 @@ export class TeamsBots {
     return { id: bot.id }
   }
 
-  /** What the bot's window says: what happened, never what was said or by whom. */
+  /** The number of whoever has this id. The id itself, which can be a phone number, isn't kept. */
+  private numberOf(bot: Bot, who: string): number {
+    const id = createHmac('sha256', bot.salt).update(who).digest('base64')
+    const known = bot.ids.get(id)
+    if (known === undefined) bot.ids.set(id, bot.ids.size + 1)
+    return known ?? bot.ids.size
+  }
+
+  /** What the bot's window says: what happened, and who is there where the plan asks for names, but never what was said. */
   private heard(bot: Bot, plan: BotPlan, event: Record<string, unknown>): void {
     const now = Date.now()
     switch (event.type) {
@@ -245,6 +281,21 @@ export class TeamsBots {
         return
       case 'recorded':
         console.log(event.on === '' ? `[teams] bot ${bot.id}: Teams has stopped recording the meeting` : `[teams] bot ${bot.id}: Teams is making a ${event.on === 'transcription' ? 'transcription' : 'recording'} of the meeting`)
+        if (RECORDED.has(String(event.on))) this.o.onNews?.(bot.id, { recorded: String(event.on) })
+        return
+      case 'person': {
+        const { kind, id, name, phone } = event
+        if (!plan.names || bot.ending || typeof id !== 'string' || !id || !EVENT_KINDS.includes(kind as EventKind)) return
+        // No name says nothing new about someone.
+        const shown = typeof name === 'string' ? cleanName(name) || null : null
+        this.o.onNews?.(bot.id, {
+          person: { kind: kind as EventKind, pid: this.numberOf(bot, id), name: shown, isHost: null, platform: phone === true ? 'dial_in' : null, extra: { key: 'none', stableId: false }, emailPresent: false, at: now, rel: 0, botId: bot.id },
+        })
+        return
+      }
+      case 'unshared':
+        console.log(`[teams] bot ${bot.id}: Teams has ended its screen share (someone else shares now, or it may no longer)`)
+        this.o.onNews?.(bot.id, { unshared: true })
         return
       case 'trouble':
         console.warn(`[teams] bot ${bot.id}: trouble with ${String(event.what).slice(0, 40)}: ${String(event.why).slice(0, 300)}`)
@@ -257,13 +308,78 @@ export class TeamsBots {
   /** Once it has been let in: its camera, and the notice in the chat. The bot page is on its way already. */
   private async settleIn(bot: Bot, plan: BotPlan): Promise<void> {
     void bot.chrome?.ask('agentVoiceBot.film()').catch(err => bot.leaving || bot.ending || console.warn(`[teams] bot ${bot.id} has no camera picture: ${(err as Error).message}`))
-    try {
-      for (const until = Date.now() + CHAT_ID_MS; !bot.chat && !bot.ending && Date.now() < until; ) await sleep(200)
-      if (bot.ending) return
-      await this.sendChat(bot.id, joinChatMessage(undefined, undefined, { hand: plan.hand, actionItems: plan.actionItems, views: plan.views }))
-    } catch (err) {
-      if (!bot.leaving && !bot.ending) console.warn(`[teams] bot ${bot.id} could not post its notice in the meeting chat: ${(err as Error).message}`)
+    const notice = joinChatMessage(undefined, undefined, { slides: Boolean(plan.slides), names: plan.names, chat: plan.chat, hand: plan.hand, actionItems: plan.actionItems, views: plan.views })
+    for (const until = Date.now() + CHAT_ID_MS; !bot.chat && !bot.ending && Date.now() < until; ) await sleep(200)
+    // One that got no answer may be there all the same: the chat is looked at before it is posted again.
+    let unsure = false
+    for (let failed = false; !bot.leaving && !bot.ending; ) {
+      try {
+        const there = unsure && (await listMessages(this.resource as Resource, bot.guest, bot.chat, this.o.fetch)).some(m => m.from === bot.guest.id)
+        if (!there) await this.sendChat(bot.id, notice)
+        if (failed) console.log(`[teams] bot ${bot.id} has posted its notice in the meeting chat now`)
+        // Not before: the notice is what tells people that it reads the chat.
+        if (plan.chat) void this.readChat(bot)
+        return
+      } catch (err) {
+        if (!failed && !bot.leaving && !bot.ending) console.warn(`[teams] bot ${bot.id} could not post its notice in the meeting chat${plan.chat ? ', so it does not read the chat either' : ''}, and keeps trying: ${(err as Error).message}`)
+        failed = true
+        unsure ||= !!bot.chat && !(err instanceof AzureError)
+      }
+      await sleep(this.o.noticeAgainMs ?? NOTICE_AGAIN_MS, undefined, { ref: false })
     }
+  }
+
+  /**
+   * Passes on what people type in the meeting's chat, until the bot is out of it. What is older than its
+   * notice is left. Never rejects, and logs nothing of a message.
+   */
+  private async readChat(bot: Bot): Promise<void> {
+    const every = this.o.chatLookMs ?? CHAT_LOOK_MS
+    let seen: Set<string> | null = null
+    let failures = 0
+    while (!bot.ending && !bot.leaving) {
+      try {
+        const messages = await listMessages(this.resource as Resource, bot.guest, bot.chat, this.o.fetch)
+        if (bot.ending || bot.leaving) return
+        // The newest come first. At the first look, which can be a while after the notice: those above it.
+        const notice = messages.findLastIndex(m => m.from === bot.guest.id)
+        const fresh = (seen ? messages.filter(m => !seen!.has(m.id)) : messages.slice(0, Math.max(0, notice))).reverse()
+        seen ??= new Set()
+        for (const { id } of messages) seen.add(id)
+        if (failures > CHAT_WAITS_MS.length) console.log(`[teams] bot ${bot.id} can read the meeting chat again`)
+        failures = 0
+        for (const m of fresh) {
+          if (m.from === bot.guest.id) continue
+          // As chatText knows a formatted one: by its tags, at both ends.
+          const text = m.html ? `<p>${m.content}</p>` : m.content
+          this.o.onNews?.(bot.id, { chat: { pid: this.numberOf(bot, m.from || `name ${m.name}`), name: cleanName(m.name) || null, text, toEveryone: true, botId: bot.id } })
+        }
+      } catch (err) {
+        // The chat opens to the guest a little after the meeting does.
+        if (++failures === CHAT_WAITS_MS.length + 1 && !bot.ending && !bot.leaving) {
+          console.warn(`[teams] bot ${bot.id} can't read the meeting chat, so questions typed there go unanswered for now: ${(err as Error).message}`)
+        }
+      }
+      await sleep(Math.min(Math.max(every, CHAT_LOOK_MAX_MS), every * 2 ** Math.max(0, failures - CHAT_WAITS_MS.length)), undefined, { ref: false })
+    }
+  }
+
+  /** Shares the slides page at this address as the bot's screen: 200 once Teams has taken it, or 403. Throws when nobody knows. */
+  async startShare(botId: string, address: string): Promise<number> {
+    const bot = this.bots.get(botId)
+    if (!bot?.chrome || bot.ending) return 404
+    const refused = await bot.chrome.ask(`agentVoiceBot.share(${JSON.stringify(address)})`, SHARE_MS)
+    if (!refused) return 200
+    console.warn(`[teams] bot ${botId} could not share its slides: ${String(refused).replace(/https?:\/\/\S+/g, '(link)').slice(0, 300)}`)
+    return 403
+  }
+
+  /** Ends the bot's screen share, and nothing else: 200, also when there was none. */
+  async stopShare(botId: string): Promise<number> {
+    const bot = this.bots.get(botId)
+    if (!bot?.chrome || bot.ending) return 404
+    await bot.chrome.ask('agentVoiceBot.unshare()', SHARE_MS)
+    return 200
   }
 
   /** The call is over, however it ended. */

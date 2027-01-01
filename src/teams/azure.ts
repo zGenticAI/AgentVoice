@@ -1,5 +1,6 @@
 // What the Teams bot asks of the owner's Azure Communication Services resource (ACS_CONNECTION_STRING): a guest identity
-// for each meeting, with a token to call and chat as it, its messages in the meeting chat, and that identity's deletion.
+// for each meeting, with a token to call and chat as it, its messages in the meeting chat and those of others, and that
+// identity's deletion.
 // The resource's key stays in this process: it signs these requests, and Chrome is only given the guest's own token.
 // Docs: https://learn.microsoft.com/rest/api/communication/authentication (the signature),
 // https://learn.microsoft.com/rest/api/communication/identity, https://learn.microsoft.com/rest/api/communication/chat
@@ -102,4 +103,35 @@ export async function postMessage(at: Resource, guest: Guest, chat: string, name
     },
     get,
   )
+}
+
+/** A message of someone's in the meeting chat. */
+export interface ChatMessage {
+  id: string
+  /** Who wrote it, by the id the call has them under too, and the name the chat shows. */
+  from: string
+  name: string
+  /** As Teams has it: html for most. */
+  content: string
+  html: boolean
+}
+
+// The newest ones: more than people write between two looks.
+const CHAT_PAGE = 50
+
+/** The newest messages in the meeting's chat, the newest first: only those that people wrote, and that are still there. */
+export async function listMessages(at: Resource, guest: Guest, chat: string, get: typeof fetch = fetch): Promise<ChatMessage[]> {
+  const { value } = await call(
+    'read the meeting chat',
+    `${at.endpoint}/chat/threads/${encodeURIComponent(chat)}/messages?maxPageSize=${CHAT_PAGE}&api-version=${CHAT_VERSION}`,
+    { headers: { authorization: `Bearer ${guest.token}` } },
+    get,
+  )
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  return (Array.isArray(value) ? value : []).flatMap(m => {
+    const type = text(m?.type).toLowerCase()
+    if (!text(m?.id) || !['text', 'html'].includes(type) || m.deletedOn) return []
+    const who = m.senderCommunicationIdentifier ?? {}
+    return [{ id: m.id, from: text(who.rawId) || text(who.communicationUser?.id), name: text(m.senderDisplayName), content: text(m.content?.message), html: type === 'html' }]
+  })
 }

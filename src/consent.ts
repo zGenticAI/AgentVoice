@@ -305,7 +305,7 @@ export function joinLine(slides: boolean, views: ShareViews): string {
 
 /**
  * The lines the line cache keeps: the fixed lines, and the slides lines too once presenting is on for any platform
- * (SLIDES_PLATFORMS). With it off, no meeting can have slides, so nothing more is made or kept.
+ * (SLIDES_PLATFORMS), or a Teams bot of its own is. With it off, no meeting can have slides, so nothing more is made or kept.
  */
 export function cachedLines(slidesPlatforms: readonly string[] = config.slidesPlatforms): readonly string[] {
   return slidesPlatforms.length ? [...FIXED_LINES, ...SLIDES_FIXED_LINES] : FIXED_LINES

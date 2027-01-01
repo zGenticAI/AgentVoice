@@ -549,6 +549,30 @@ test("someone who links, hangs up and links again just as the next may come in e
   assert.equal(contested, 1)
 })
 
+test('a share that the meeting ended is stopped and told once, and the next one starts afresh; the log says whom it asked', async t => {
+  const logs = captureLogs(t)
+  const s = await service(t)
+  const recall = fakeRecall()
+  const control = s.svc.slides.create({ botId: 'bot-1', by: 'Teams', images: IMAGES, start: recall.start, stop: recall.stop })
+  let failed = 0
+  control.on('failed', () => failed++)
+  control.ended()
+  assert.equal(failed, 0, 'nothing is shared yet')
+  const started = control.start(0)
+  await until(() => recall.calls.some(c => c.call === 'start'))
+  actAsPage(await link(s.port, shareQuery(recall, 0)))
+  assert.equal(await started, 'loaded')
+  control.ended()
+  control.ended()
+  assert.equal(failed, 1)
+  await until(() => control.state === 'off')
+  assert.equal(recall.calls.filter(c => c.call === 'stop').length, 1)
+  void control.start(0)
+  await until(() => recall.calls.filter(c => c.call === 'start').length === 2)
+  assert.match(logs.join('\n'), /Teams answered 200/)
+  assert.doesNotMatch(logs.join('\n'), /Recall/)
+})
+
 test('stop(): the ended frame goes before the link closes, then the DELETE with exactly {"screenshare":true}; the token is dead', async t => {
   const s = await service(t)
   const { control, recall, page, started } = await live(s, 0)

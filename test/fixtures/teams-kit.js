@@ -3,7 +3,10 @@
 // ?quiet, ?anew: its sound is replaced, behind the same object, as after a dropped network; ?stubborn: with ?consent, the
 // first yes fails; ?silenced: with ?consent, someone had muted the bot long before;
 // ?later: with ?consent, the recording starts once the camera is on, which then goes off slowly; ?nocamera: with ?consent, it
-// may have no camera, and someone mutes it after its yes) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
+// may have no camera, and someone mutes it after its yes; ?people: Priya speaks and a phone caller comes and goes; ?noshare: it
+// may not share its screen; ?taken: someone else shares, soon after it;
+// ?shared: with ?consent, the recording starts once it shares, which Teams then ends; ?early: with ?shared, Teams
+// ends the share, and says why, 3 s before it says that it records; ?stuck: the first stop of a share fails) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
 class Events {
   heard = new Map()
   on(name, run) {
@@ -24,7 +27,7 @@ export class LocalAudioStream {
   }
 }
 export class LocalVideoStream extends LocalAudioStream {}
-export const Features = { Recording: 'recording', Transcription: 'transcription' }
+export const Features = { Recording: 'recording', Transcription: 'transcription', Capabilities: 'capabilities' }
 const wait = ms => new Promise(done => setTimeout(done, ms))
 
 /** The loudest note in a stream, in Hz, or 0 for silence. */
@@ -42,7 +45,38 @@ async function note(ctx, stream, ms) {
   return 0
 }
 
+/** Someone in the meeting, as the kit has them. */
+class Person extends Events {
+  constructor(state, identifier = {}, displayName = undefined) {
+    super()
+    Object.assign(this, { state, identifier, displayName, isSpeaking: false, videoStreams: [] })
+  }
+  set(change, values) {
+    Object.assign(this, values)
+    this.say(change)
+  }
+}
+
+/** What a picture shows at some points, once it has been sent for a while. */
+async function look(stream, points) {
+  const video = document.createElement('video')
+  video.muted = true
+  video.srcObject = stream
+  await video.play()
+  let pictures = 0
+  const count = () => (pictures++, video.requestVideoFrameCallback(count))
+  video.requestVideoFrameCallback(count)
+  await wait(1500)
+  const picture = document.createElement('canvas')
+  ;[picture.width, picture.height] = [video.videoWidth, video.videoHeight]
+  const g = picture.getContext('2d')
+  g.drawImage(video, 0, 0)
+  const at = (x, y) => [...g.getImageData(x * picture.width, y * picture.height, 1, 1).data].slice(0, 3)
+  return { width: picture.width, height: picture.height, pictures, colours: points.map(([x, y]) => at(x, y)) }
+}
+
 class Call extends Events {
+  isScreenSharingOn = false
   state = 'Connecting'
   remoteAudioStreams = []
   remoteParticipants = []
@@ -89,11 +123,12 @@ class Call extends Events {
     person.connect(meeting)
     if (!this.ask.has('quiet')) person.start()
     this.remoteAudioStreams = [{ getMediaStream: async () => meeting.stream }]
-    if (!this.ask.has('empty')) this.remoteParticipants = [{ state: 'Connected' }, { state: 'InLobby' }]
-    this.isMuted = this.ask.has('consent') && !this.ask.has('later')
+    if (!this.ask.has('empty')) this.remoteParticipants = [new Person('Connected'), new Person('InLobby', { rawId: '8:orgid:nova' }, 'Nova')]
+    this.isMuted = this.ask.has('consent') && !this.ask.has('later') && !this.ask.has('shared')
     this.go('Connected')
     if (this.ask.has('silenced')) this.mute()
     this.info = { threadId: '19:meeting_abc@thread.v2' }
+    if (this.ask.has('people')) void this.people()
     if (this.ask.has('anew')) {
       const later = ctx.createMediaStreamDestination()
       const other = ctx.createOscillator()
@@ -113,10 +148,68 @@ class Call extends Events {
       await wait(200)
     }
   }
+  async people() {
+    const [priya, caller] = [new Person('Connected', { rawId: '8:orgid:priya', microsoftTeamsUserId: 'priya' }, 'Priya'), new Person('Connected', { rawId: '4:+15550100', phoneNumber: '+15550100' })]
+    this.remoteParticipants = [...this.remoteParticipants, priya, caller]
+    this.say('remoteParticipantsUpdated')
+    await wait(100)
+    priya.set('isSpeakingChanged', { isSpeaking: true })
+    await wait(300)
+    priya.set('isSpeakingChanged', { isSpeaking: false })
+    priya.set('displayNameChanged', { displayName: 'Priya (Acme)' })
+    this.remoteParticipants = this.remoteParticipants.filter(p => p !== caller)
+    this.say('remoteParticipantsUpdated')
+  }
+  /** The screen share: what the meeting sees of it is told each second, until it ends. */
+  async startScreenSharing(screen) {
+    if (this.isScreenSharingOn) throw new Error('already sharing')
+    this.sharing = screen
+    this.localVideoStreams = [...this.localVideoStreams, screen]
+    await wait(300)
+    this.isScreenSharingOn = true
+    this.say('isScreenSharingOnChanged')
+    if (this.ask.has('shared') && this.shared) void this.tell({ shareAgain: true })
+    else if (this.ask.has('shared')) setTimeout(() => void this.recordShared(), 1500)
+    if (this.ask.has('taken')) setTimeout(() => this.dropShare(), 2500)
+    void (async () => {
+      while (this.sharing === screen) await this.tell({ screen: await look(screen.stream, [[0.5, 0.5], [0.05, 0.05], [0.5, 0.92]]), cameras: this.localVideoStreams.length })
+    })()
+  }
+  async recordShared() {
+    this.mute()
+    if (this.ask.has('early')) {
+      this.waits = true
+      this.dropShare()
+      await wait(3000)
+      this.waits = false
+      this.shared = true
+      return
+    }
+    this.shared = true
+    await wait(300)
+    this.dropShare()
+  }
+  dropShare() {
+    for (const track of this.sharing?.stream.getTracks() ?? []) track.stop()
+    this.localVideoStreams = this.localVideoStreams.filter(s => s !== this.sharing)
+    this.sharing = undefined
+    this.isScreenSharingOn = false
+    this.say('isScreenSharingOnChanged')
+  }
+  async stopScreenSharing() {
+    if (!this.isScreenSharingOn) throw new Error('not sharing')
+    if (this.ask.has('stuck') && !this.stuck) {
+      this.stuck = true
+      throw new Error('the network was gone')
+    }
+    this.dropShare()
+    await this.tell({ stoppedSharing: true })
+  }
   feature(name) {
     const call = this
+    if (name === 'capabilities') return { capabilities: { shareScreen: this.ask.has('noshare') ? { isPresent: false, reason: 'RoleRestricted' } : this.waits ? { isPresent: false, reason: 'ExplicitConsentRequired' } : { isPresent: true, reason: 'Capable' } } }
     // ?silenced: the recording starts once the mute is old enough to be someone's wish.
-    const on = this.ask.has('consent') && name === 'recording' && (!this.ask.has('silenced') || performance.now() - this.mutedAt > 11_000) && (!this.ask.has('later') || this.filmed)
+    const on = this.ask.has('consent') && name === 'recording' && (!this.ask.has('silenced') || performance.now() - this.mutedAt > 11_000) && (!this.ask.has('later') || this.filmed) && (!this.ask.has('shared') || this.shared)
     return {
       isRecordingActive: on,
       isTranscriptionActive: false,
@@ -141,27 +234,15 @@ class Call extends Events {
   }
   async startVideo(camera) {
     if (this.ask.has('nocamera')) throw new Error('Failed to start video')
-    this.localVideoStreams = [camera]
+    this.localVideoStreams = [...this.localVideoStreams, camera]
     if (this.ask.has('later') && !this.filmed) {
       this.filmed = true
       this.mute()
-      setTimeout(() => (this.localVideoStreams = []), 2000)
+      setTimeout(() => (this.localVideoStreams = this.localVideoStreams.filter(s => s !== camera)), 2000)
     }
-    const video = document.createElement('video')
-    video.muted = true
-    video.srcObject = camera.stream
-    await video.play()
-    let pictures = 0
-    const count = () => (pictures++, video.requestVideoFrameCallback(count))
-    video.requestVideoFrameCallback(count)
-    await wait(1500)
-    const picture = document.createElement('canvas')
-    ;[picture.width, picture.height] = [video.videoWidth, video.videoHeight]
-    const g = picture.getContext('2d')
-    g.drawImage(video, 0, 0)
     // The bot page of the test is one colour, so its middle says whether that page is what the meeting sees.
-    const [r, green, b] = g.getImageData(picture.width / 2, picture.height / 2, 1, 1).data
-    void this.tell({ camera: { width: picture.width, height: picture.height, pictures, colour: [r, green, b] } })
+    const { colours, ...picture } = await look(camera.stream, [[0.5, 0.5]])
+    void this.tell({ camera: { ...picture, colour: colours[0] } })
   }
   async hangUp(how) {
     await this.tell({ hungUp: how })

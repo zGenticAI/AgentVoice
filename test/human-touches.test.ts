@@ -133,6 +133,8 @@ test('the rules: numbers as said, how it should sound, and jokes only where they
   assert.match((await ask({ humour: false })).system[0].text, /Keep it plain in this meeting/)
   assert.match((await ask({ typed: true })).messages[0].content, /numbers and dates in figures/)
   assert.doesNotMatch((await ask({})).messages[0].content, /in figures/)
+  assert.match((await ask({ recorded: 'recording' })).messages[0].content, /Microsoft Teams itself is making a recording of this meeting/)
+  assert.equal((await ask({ recorded: '' })).messages[0].content, (await ask({})).messages[0].content)
 })
 
 // Hellos and goodbyes.

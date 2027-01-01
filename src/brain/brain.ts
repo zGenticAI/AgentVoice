@@ -302,6 +302,10 @@ const unanswered = (question: string) =>
 const NOTHING_KNOWN = 'NOTHING'
 const SAYS_NOTHING = new RegExp(`^(?:\\[[^\\]]*\\])?\\W*${NOTHING_KNOWN}\\b`)
 
+/** For "is this being recorded?": what Teams makes of the meeting is not what the assistant keeps of it. */
+const recordedByTeams = (what: string) =>
+  `Right now Microsoft Teams itself is making a ${what} of this meeting. It is not yours, and you don't know who started it: you only keep your own transcript. Say so only if you are asked.`
+
 const TYPED = `It was typed in the meeting chat, and ${POSTED}`
 const ASKED_ALOUD = `The meeting has asked you to answer in the meeting chat: ${POSTED}`
 
@@ -543,7 +547,7 @@ export class Brain {
    * meeting with slides only, what it presents (the outline goes in a cached block after the brief, the slide on screen
    * into the request). latest: with the name the meeting showed for who said it before each line, where that is known. inParts: latest is more than one line, said one straight after the other. typed: latest was typed in
    * the meeting chat, and the reply goes there. unanswered: the owner's session had this question and gave no answer in time: only
-   * what helps meanwhile is said, or nothing. Without them, the
+   * what helps meanwhile is said, or nothing. recorded: what Teams itself is making of the meeting, where that is known. Without them, the
    * request is exactly what it always was. timing: told when Claude's first words come, and whether it used the cache.
    */
   async *respond(opts: {
@@ -554,6 +558,7 @@ export class Brain {
     slides?: SlidesForBrain
     humour?: boolean
     inParts?: boolean
+    recorded?: string
     typed?: boolean
     posted?: boolean
     unanswered?: string
@@ -582,6 +587,7 @@ export class Brain {
             content:
               `Meeting transcript so far, most recent last:\n<transcript>\n${said(opts.transcript)}\n</transcript>\n\n` +
               onScreen +
+              (opts.recorded ? `${recordedByTeams(opts.recorded)}\n\n` : '') +
               `The latest line addressed you:\n<latest>${said(opts.latest)}</latest>\n\n${opts.inParts ? `${IN_PARTS}\n\n` : ''}${opts.typed ? `${TYPED}\n\n` : opts.posted ? `${ASKED_ALOUD}\n\n` : ''}${opts.unanswered ? `${unanswered(said(opts.unanswered))}\n\n` : ''}Reply now.`,
           },
         ],

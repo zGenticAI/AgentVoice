@@ -112,6 +112,8 @@ export interface ShareDeps {
   start(url: string): Promise<number>
   /** Asks Recall to stop the share only (DELETE output_media with exactly {"screenshare":true}). */
   stop(): Promise<number>
+  /** Who start and stop ask, for the log: Recall, unless it is the Teams bot of its own (src/teams/bot.ts). */
+  by?: string
   now?: () => number
   timing?: Partial<ShareTiming>
 }
@@ -223,6 +225,10 @@ export class ShareControl implements SlideSurface {
     this.count = deps.images.length
     this.now = deps.now ?? Date.now
     this.timing = { ...TIMING, ...deps.timing }
+  }
+
+  private get by(): string {
+    return this.deps.by ?? 'Recall'
   }
 
   private log(text: string): void {
@@ -533,11 +539,11 @@ export class ShareControl implements SlideSurface {
       // always has an answer. A restart's own stop is waited for too: a stop since the restart began gave it up, and
       // one still under way asks for its new share once Recall takes it, so this is only a show then (below).
       if ((this.deleting || this.state === 'stopping') && !(await this.unshared()) && !this.over) {
-        this.log(`a share was not asked for: Recall did not take the last stop in ${Math.round(this.timing.deleteWaitMs / 1000)} s`)
+        this.log(`a share was not asked for: ${this.by} did not take the last stop in ${Math.round(this.timing.deleteWaitMs / 1000)} s`)
         return 'failed'
       }
       if (generation !== this.generation) {
-        this.log('a share was not asked for: it was stopped while Recall took the last stop')
+        this.log(`a share was not asked for: it was stopped while ${this.by} took the last stop`)
         return 'failed'
       }
       const refused = this.postRefusal()
@@ -561,14 +567,14 @@ export class ShareControl implements SlideSurface {
         return 'failed'
       }
       if (!ok) {
-        this.log(`share ${share.epoch}: ${status ? `Recall answered ${status}` : 'Recall did not answer'}`)
+        this.log(`share ${share.epoch}: ${status ? `${this.by} answered ${status}` : `${this.by} did not answer`}`)
         this.retire(share)
         this.state = 'off'
         // Recall may have taken it all the same: it is asked to stop it, and the next POST waits for that.
         if (ambiguous) this.unshare()
         return 'failed'
       }
-      this.log(`share ${share.epoch}: Recall answered ${status}`)
+      this.log(`share ${share.epoch}: ${this.by} answered ${status}`)
       const outcome = await this.loaded(share)
       if (outcome === 'loaded') return 'loaded'
       if (this.over || generation !== this.generation) return 'failed'
@@ -668,7 +674,7 @@ export class ShareControl implements SlideSurface {
       // A stop gave it up, or a start asked for a share meanwhile: never a second POST.
       if (this.over || generation !== this.generation || this.state !== 'stopping') return
       if (!taken) {
-        this.log(`share ${old?.epoch ?? 0} was not restarted: Recall did not take its stop in ${Math.round(this.timing.deleteWaitMs / 1000)} s`)
+        this.log(`share ${old?.epoch ?? 0} was not restarted: ${this.by} did not take its stop in ${Math.round(this.timing.deleteWaitMs / 1000)} s`)
         this.generation++
         this.blank()
         this.emit('stuck')
@@ -690,7 +696,7 @@ export class ShareControl implements SlideSurface {
         return
       }
       if (!ok) {
-        this.log(`share ${share.epoch} (a restart): ${status ? `Recall answered ${status}` : 'Recall did not answer'}`)
+        this.log(`share ${share.epoch} (a restart): ${status ? `${this.by} answered ${status}` : `${this.by} did not answer`}`)
         this.retire(share)
         this.state = 'off'
         // Recall may have taken it all the same: it is asked to stop it, and the next POST waits for that.
@@ -698,7 +704,7 @@ export class ShareControl implements SlideSurface {
         this.emit('failed')
         return
       }
-      this.log(`share ${share.epoch} (a restart): Recall answered ${status}`)
+      this.log(`share ${share.epoch} (a restart): ${this.by} answered ${status}`)
       // The page shows the current slide when it links up; acks count as they would.
       this.state = 'loaded'
     } catch (err) {
@@ -862,17 +868,17 @@ export class ShareControl implements SlideSurface {
       this.changedAt = this.now()
       if (attempt === 0) tried?.()
       if ((status >= 200 && status < 300) || status === 400 || status === 404) {
-        this.log(`the share was stopped: Recall answered ${status}`)
+        this.log(`the share was stopped: ${this.by} answered ${status}`)
         return true
       }
       if (this.over) {
-        this.log(`the share could not be stopped (${status ? `Recall answered ${status}` : 'Recall did not answer'}), and the bot is leaving`)
+        this.log(`the share could not be stopped (${status ? `${this.by} answered ${status}` : `${this.by} did not answer`}), and the bot is leaving`)
         return false
       }
       const backoff = this.timing.deleteBackoffMs
       const wait = backoff[Math.min(attempt, backoff.length - 1)]
       if (attempt === 0 || attempt === backoff.length - 1) {
-        this.log(`the share could not be stopped (${status ? `Recall answered ${status}` : 'Recall did not answer'}): trying again in ${Math.round(wait / 1000)} s`)
+        this.log(`the share could not be stopped (${status ? `${this.by} answered ${status}` : `${this.by} did not answer`}): trying again in ${Math.round(wait / 1000)} s`)
       }
       await sleep(wait)
     }
@@ -901,6 +907,18 @@ export class ShareControl implements SlideSurface {
       this.emit('camera_suspect')
     } catch (err) {
       this.fault('a camera drop could not be handled', err)
+    }
+  }
+
+  /** The meeting ended the share itself (the Teams bot of its own hears of it): stopped here too, and the owner hears. */
+  ended(): void {
+    try {
+      if (this.over || (this.state !== 'requested' && this.state !== 'loaded')) return
+      this.log(`share ${this.share?.epoch ?? 0} was ended in the meeting, so it is stopped`)
+      void this.stop()
+      this.emit('failed')
+    } catch (err) {
+      this.fault('a share that was ended could not be handled', err)
     }
   }
 

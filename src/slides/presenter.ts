@@ -1461,7 +1461,7 @@ export class Presenter {
       }
       this.state = this.everStarted ? 'stopped' : 'ready'
       const failure: Record<Exclude<StartOutcome, 'loaded'>, [PresentationEventKind, string, string]> = {
-        failed: ['share_failed', this.lines.shareFailed, 'Recall refused the screen share.'],
+        failed: ['share_failed', this.lines.shareFailed, 'The meeting refused the screen share.'],
         not_loading: ['not_loading', this.lines.notLoading, 'The slides page did not load within 20 s, so the share was stopped.'],
         rate_limited: ['rate_limited', this.lines.rateLimited, 'The share was asked for too often in a short time.'],
         disabled: ['share_failed', this.lines.rateLimited, 'Sharing is off for this meeting after an earlier problem.'],

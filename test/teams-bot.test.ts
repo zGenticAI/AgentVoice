@@ -17,7 +17,13 @@ import { ensureLocalToken } from '../src/local-token.ts'
 import type { SessionOptions } from '../src/pipeline/session.ts'
 import type { BotPlan } from '../src/recall.ts'
 import { type ServiceConfig, type ServiceDeps, type ServiceSession, createServers } from '../src/server.ts'
-import { AzureError, createGuest, deleteGuest, postMessage, readConnection, signed } from '../src/teams/azure.ts'
+import { AzureError, createGuest, deleteGuest, listMessages, postMessage, readConnection, signed } from '../src/teams/azure.ts'
+import type { SessionSlides } from '../src/pipeline/session.ts'
+import { decksDir } from '../src/slides/deck.ts'
+import { canonicalText, parseScript } from '../src/slides/script.ts'
+import type { RecallChatMessage } from '../src/speakers/events.ts'
+import type { SpeakerNames } from '../src/speakers/names.ts'
+import { SCRIPT, writeDeck } from './fixtures/slides/deck-on-disk.ts'
 import { type Attendance, EMPTY_MS, LOBBY_MS, NOBODY_MS, SETTLED_MS, SILENT_MS, TeamsBots, callEnding, isOwnBot, joinsLink, whyLeave } from '../src/teams/bot.ts'
 import { findChrome, hasScreen } from '../src/teams/chrome.ts'
 import { hasKit, kitFile, profilesDir, removeKit, teamsDir } from '../src/teams/kit.ts'
@@ -36,12 +42,18 @@ async function until(ok: () => boolean, ms = 20_000, what = 'it'): Promise<void>
 }
 
 /** Azure, as far as the bot asks it: every request it was sent, and an answer. */
-function azure(answers: { chat?: number[]; make?: number } = {}) {
+function azure(answers: { chat?: number[]; make?: number; read?: () => object[] | number } = {}) {
   const asked: { method: string; url: URL; headers: Record<string, string>; body: string }[] = []
   const get = (async (input: string, init: RequestInit = {}) => {
     const url = new URL(input)
     asked.push({ method: init.method ?? 'GET', url, headers: init.headers as Record<string, string>, body: String(init.body ?? '') })
     if (init.method === 'DELETE') return new Response(null, { status: 204 })
+    if (url.pathname.startsWith('/chat/') && !init.method) {
+      const read = answers.read?.() ?? []
+      return typeof read === 'number' ? new Response('{}', { status: read }) : Response.json({ value: read })
+    }
+    // 0: it took the message, and its answer was lost.
+    if (url.pathname.startsWith('/chat/') && answers.chat?.[0] === 0) throw (answers.chat.shift(), new TypeError('fetch failed'))
     if (url.pathname.startsWith('/chat/')) return new Response('{"id":"1"}', { status: answers.chat?.shift() ?? 201 })
     if (answers.make) return new Response(`{"error":"${KEY}"}`, { status: answers.make })
     return Response.json({ identity: { id: '8:acs:guest_1' }, accessToken: { token: 'guest-token' } }, { status: 201 })
@@ -93,6 +105,30 @@ test('a guest is made with a token to call and chat, posts as itself, and is del
   await assert.rejects(createGuest(at, azure({ make: 401 }).get), (err: Error) => err instanceof AzureError && err.status === 401 && !err.message.includes(KEY))
 })
 
+/** A message in the meeting chat, as Azure has it. */
+const typed = (id: string, message: string, more: object = {}) => ({
+  id, type: 'html', content: { message }, senderDisplayName: 'Priya', senderCommunicationIdentifier: { rawId: '8:orgid:priya' }, ...more,
+})
+
+test("the chat is read as the guest: what people wrote, without what Teams adds or what was deleted", async () => {
+  const at = readConnection(CONNECTION)!
+  const { asked, get } = azure({
+    read: () => [
+      typed('3', '<p>Alex, what is the budget?</p>'),
+      typed('2', 'Hello', { type: 'text', senderCommunicationIdentifier: { communicationUser: { id: '8:acs:guest_1' } } }),
+      { id: '1', type: 'participantAdded', content: {} },
+      typed('0', 'gone', { deletedOn: '2027-01-01T10:00:00Z' }),
+    ],
+  })
+  assert.deepEqual(await listMessages(at, { id: 'g', token: 'guest-token' }, '19:meeting_abc@thread.v2', get), [
+    { id: '3', from: '8:orgid:priya', name: 'Priya', content: '<p>Alex, what is the budget?</p>', html: true },
+    { id: '2', from: '8:acs:guest_1', name: 'Priya', content: 'Hello', html: false },
+  ])
+  assert.equal(asked[0].headers.authorization, 'Bearer guest-token')
+  const odd = (async () => Response.json({ value: 'none' })) as unknown as typeof fetch
+  assert.deepEqual(await listMessages(at, { id: 'g', token: 't' }, 'c', odd), [])
+})
+
 test('where Azure gives no chat, the guest is made for the call alone; a refused key is not tried again', async () => {
   const at = readConnection(CONNECTION)!
   const scopes: string[][] = []
@@ -131,6 +167,9 @@ test('it leaves a lobby nobody opens, a meeting nobody comes to, one that has em
   assert.equal(whyLeave(at(), SETTLED_MS + SILENT_MS - 1), '')
   assert.equal(whyLeave(at(), SETTLED_MS + SILENT_MS), 'nobody has said anything for a while')
   assert.equal(whyLeave(at({ soundAt: SETTLED_MS + 1000 }), SETTLED_MS + SILENT_MS), '')
+  // A meeting with slides can have a longer break in it.
+  assert.equal(whyLeave(at({ silentMs: 2 * SILENT_MS }), SETTLED_MS + 2 * SILENT_MS - 1), '')
+  assert.equal(whyLeave(at({ silentMs: 2 * SILENT_MS }), SETTLED_MS + 2 * SILENT_MS), 'nobody has said anything for a while')
 })
 
 test('its wait for an empty meeting starts as the last one goes, not as something last changed', t => {
@@ -257,6 +296,16 @@ class Session implements ServiceSession {
     return { ok: true, lines: [] }
   }
   async reachedTimeLimit() {}
+  readonly typed: RecallChatMessage[] = []
+  chatMessage(m: RecallChatMessage) {
+    this.typed.push(m)
+  }
+  recorded: string[] = []
+  recordedByTeams(what: string) {
+    this.recorded.push(what)
+  }
+  slides?: SessionSlides
+  names?: SpeakerNames
 }
 
 async function serve(t: TestContext, teams: ServiceDeps<Session>['teams'], more: Partial<ServiceConfig> = {}) {
@@ -272,8 +321,8 @@ async function serve(t: TestContext, teams: ServiceDeps<Session>['teams'], more:
     {
       createBot: async plan => (recalled.push(plan), { id: `bot-${recalled.length}` }),
       leaveCall: async () => {},
-      startSession: (ws, opts) => {
-        const session = new Session(ws, opts)
+      startSession: (ws, opts, { slides, speakerNames }) => {
+        const session = Object.assign(new Session(ws, opts), { slides, names: speakerNames })
         sessions.push(session)
         return session
       },
@@ -305,6 +354,8 @@ function pretendBots(problem = '') {
     problem: () => problem,
     createBot: async (plan: BotPlan) => (plans.push(plan), { id: `teams-${plans.length}` }),
     leaveCall: async (id: string) => void left.push(id),
+    startShare: async () => 200,
+    stopShare: async () => 200,
     kitFile: '/nowhere/kit.js',
   }
 }
@@ -316,9 +367,9 @@ test('Teams meetings are joined with the bot of its own, with no public address,
   assert.equal(status, 200, JSON.stringify(body))
   assert.equal(s.recalled.length, 0)
   assert.equal(teams.plans.length, 1)
-  // Its page is this computer's own, and there are no participant events, so the notice says nothing of names or the chat.
+  // Its page is this computer's own, and it tells of names and the chat itself: there is no address for Recall's events.
   assert.match(teams.plans[0].pageUrl, /^\/agent\?key=[\w-]+&token=[\w-]+$/)
-  assert.deepEqual([teams.plans[0].eventsUrl, teams.plans[0].names, teams.plans[0].chat, teams.plans[0].hand], [undefined, undefined, undefined, true])
+  assert.deepEqual([teams.plans[0].eventsUrl, teams.plans[0].names, teams.plans[0].chat, teams.plans[0].hand], [undefined, true, true, true])
   // Not let in: the meeting is over at once, with no wait for its page.
   s.service.teamsBotOver('teams-1', 'it was not let in')
   await until(() => teams.left.includes('teams-1'))
@@ -331,9 +382,11 @@ test('Zoom still goes to Recall; and without Recall, or for what the Teams bot h
   assert.deepEqual([s.recalled.length, teams.plans.length], [1, 0])
   const refused = async (body: object, why: RegExp) => assert.match(JSON.stringify((await s.join(body)).body), why)
   await refused({ meetingUrl: 'https://teams.live.com/meet/123?p=abc' }, /personal use/)
-  await refused({ meetingUrl: LINK, slides: { script: 'x' } }, /can't present slides yet/)
-  await refused({ meetingUrl: LINK, speaker_probe: true }, /can't run the speaker probe yet/)
-  await refused({ meetingUrl: LINK, share_test: true }, /can't run the screen-share test yet/)
+  await refused({ meetingUrl: LINK, speaker_probe: true }, /The speaker probe is for Recall\.ai's bot/)
+  await refused({ meetingUrl: LINK, share_test: true }, /The screen-share test is for Recall\.ai's bot/)
+  // Slides need no SLIDES_PLATFORMS here: only the script is looked at.
+  const { body } = await s.join({ meetingUrl: LINK, slides: { script: 'x' } })
+  assert.doesNotMatch(JSON.stringify(body), /screen-share test|SLIDES_PLATFORMS/)
   assert.equal(teams.plans.length, 0)
   const without = await serve(t, pretendBots('The kit is missing.'), { recallProblem: 'RECALL_REGION is not set.' })
   assert.match(JSON.stringify((await without.join({ meetingUrl: 'https://us02web.zoom.us/j/123' })).body), /Only Microsoft Teams meetings can be joined without Recall\.ai\. RECALL_REGION is not set/)
@@ -366,7 +419,7 @@ const CHROME = findChrome(process.env.CHROME_PATH || (fs.existsSync('/opt/pw-bro
 const withChrome = { skip: CHROME ? false : 'needs Google Chrome or Chromium on this computer', timeout: 90_000 }
 
 /** The service with the real bot, and a pretend meeting that tells what it got. */
-async function meeting(t: TestContext, answers: Parameters<typeof azure>[0] = {}) {
+async function meeting(t: TestContext, answers: Parameters<typeof azure>[0] = {}, more: Partial<ServiceConfig> = {}) {
   const told: Record<string, any>[] = []
   let end: [number, number] | null = null
   const ear = http.createServer((req, res) => {
@@ -386,13 +439,14 @@ async function meeting(t: TestContext, answers: Parameters<typeof azure>[0] = {}
     connection: CONNECTION, botName: "Alex (Sam's AI assistant)", dataDir, chromePath: CHROME, window: false,
     windowUrl: () => service.service.teamsWindowUrl,
     onOver: (id, why) => (over.push(why), service.service.teamsBotOver(id, why)),
-    fetch: cloud.get, chromeOptions: ['--no-sandbox'], chatWaitsMs: [50, 50],
+    onNews: (id, news) => service.service.teamsNews(id, news),
+    fetch: cloud.get, chromeOptions: ['--no-sandbox'], chatWaitsMs: [50, 50], chatLookMs: 100, noticeAgainMs: 1000,
   })
-  service = await serve(t, Object.assign(bots, { kitFile: path.join(import.meta.dirname, 'fixtures/teams-kit.js') }))
+  service = await serve(t, Object.assign(bots, { kitFile: path.join(import.meta.dirname, 'fixtures/teams-kit.js') }), more)
   fs.mkdirSync(teamsDir(dataDir), { recursive: true })
   fs.writeFileSync(kitFile(dataDir), '')
-  const joined = async (query = '') => {
-    const { status, body } = await service.join({ meetingUrl: `${LINK}?tell=${encodeURIComponent(`http://127.0.0.1:${(ear.address() as AddressInfo).port}/`)}${query}` })
+  const joined = async (query = '', body_: object = {}) => {
+    const { status, body } = await service.join({ meetingUrl: `${LINK}?tell=${encodeURIComponent(`http://127.0.0.1:${(ear.address() as AddressInfo).port}/`)}${query}`, ...body_ })
     assert.equal(status, 200, JSON.stringify(body))
     const id = body.bot_id as string
     t.after(() => bots.leaveCall(id))
@@ -442,6 +496,168 @@ test('in a meeting: it hears the others, is heard and seen, posts its notice, an
   assert.deepEqual(fs.readdirSync(m.profiles), [])
   assert.deepEqual(await m.bots.howBotEnded(id), { kind: 'ended', sub_code: 'it left the call' })
   assert.deepEqual(m.over, [], 'it was asked to')
+})
+
+test('it tells who speaks and what is typed, by the names the meeting shows, and says so in its notice', withChrome, async t => {
+  const chat: object[] = [typed('1', '<p>Alex, this is from before.</p>')]
+  const m = await meeting(t, { read: () => chat }, { speakerNames: ['microsoft_teams'], chatQuestions: true })
+  const logged: string[] = []
+  for (const how of ['log', 'warn', 'error'] as const) t.mock.method(console, how, (...a: unknown[]) => void logged.push(a.join(' ')))
+  await m.joined('&people')
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  const [session] = m.sessions
+  const notice = () => m.cloud.asked.find(a => a.method === 'POST' && a.url.pathname.startsWith('/chat/'))
+  await until(() => !!notice(), 20_000, 'the notice')
+  assert.match(notice()!.body, /names shown here/)
+  assert.match(notice()!.body, /say or type/)
+  await until(() => m.cloud.asked.filter(a => a.url.searchParams.has('maxPageSize')).length > 1, 10_000, 'the chat')
+  chat.unshift(typed('3', 'mine', { senderCommunicationIdentifier: { rawId: '8:acs:guest_1' } }), typed('2', 'Alex, what is <b>the budget</b>?'))
+  await until(() => session.typed.length > 0, 10_000, 'the question')
+  await sleep(300)
+  const { pid, ...rest } = session.typed[0]
+  assert.deepEqual([session.typed.length, rest], [1, { name: 'Priya', text: '<p>Alex, what is <b>the budget</b>?</p>', toEveryone: true, botId: session.botId }])
+  // Whoever types is who spoke: the one id both have.
+  await until(() => session.names!.nameOf(pid) === 'Priya (Acme)', 10_000, 'the name')
+  const people = [...(session.names as any).people.values()] as { label: string | null; present: boolean; spoke: { start: number; end: number | null }[] }[]
+  const priya = people.find(p => p.label === 'Priya (Acme)')!
+  assert.equal(priya.spoke.length, 1)
+  assert.ok(priya.spoke[0].end! - priya.spoke[0].start > 100)
+  // The caller has gone, and never had a number; the one in the lobby is nobody here yet, nor is one the kit gives no id.
+  assert.deepEqual(people.map(p => [p.label, p.present]), [['Priya (Acme)', true], ['Phone caller 1', false]])
+  assert.doesNotMatch(logged.join('\n'), /Priya|Nova|budget|5550100/)
+})
+
+test('it reads the chat only once its notice is there, which it goes on trying to post', withChrome, async t => {
+  const chat: object[] = []
+  const m = await meeting(t, { chat: [403, 403, 403, 500], read: () => chat }, { chatQuestions: true })
+  const warned: string[] = []
+  t.mock.method(console, 'warn', (...a: unknown[]) => void warned.push(a.join(' ')))
+  await m.joined()
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  await until(() => warned.some(w => /could not post its notice/.test(w)), 20_000, 'the warning')
+  chat.unshift(typed('1', 'Alex, before anyone was told?'))
+  const isRead = (a: { url: URL }) => a.url.searchParams.has('maxPageSize')
+  await until(() => m.cloud.asked.some(isRead), 20_000, 'the chat')
+  const before = m.cloud.asked.slice(0, m.cloud.asked.findIndex(isRead))
+  assert.equal(before.filter(a => a.method === 'POST' && a.url.pathname.startsWith('/chat/')).length, 5, 'four that failed, and the notice')
+  chat.unshift(typed('2', 'Alex, and now?'))
+  await until(() => m.sessions[0].typed.length > 0, 10_000, 'the question')
+  assert.deepEqual(m.sessions[0].typed.map(q => q.text), ['<p>Alex, and now?</p>'])
+  assert.equal(warned.filter(w => /could not post its notice/.test(w)).length, 1)
+})
+
+test('a notice whose answer was lost is not posted again, and what was typed under it since is answered', withChrome, async t => {
+  const mine = typed('2', 'the notice', { senderCommunicationIdentifier: { rawId: '8:acs:guest_1' } })
+  const chat: object[] = [typed('1', 'Alex, from before?')]
+  let fails = 3
+  const m = await meeting(t, { chat: [0], read: () => (chat.length > 1 && fails-- > 0 ? 503 : chat) }, { chatQuestions: true })
+  t.mock.method(console, 'warn', () => {})
+  await m.joined()
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  const posts = () => m.cloud.asked.filter(a => a.method === 'POST' && a.url.pathname.startsWith('/chat/')).length
+  await until(() => posts() === 1, 20_000, 'the notice')
+  chat.unshift(typed('3', 'Alex, and this?'), mine)
+  await until(() => m.sessions[0].typed.length > 0, 20_000, 'the question')
+  await sleep(300)
+  assert.deepEqual(m.sessions[0].typed.map(q => q.text), ['<p>Alex, and this?</p>'])
+  assert.equal(posts(), 1)
+})
+
+test('a chat that fails is read less often, said once, and read on from where it was', withChrome, async t => {
+  let fails = false
+  const chat: object[] = []
+  const m = await meeting(t, { read: () => (fails ? 429 : chat) }, { chatQuestions: true })
+  const warned: string[] = []
+  t.mock.method(console, 'warn', (...a: unknown[]) => void warned.push(a.join(' ')))
+  await m.joined()
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  const reads = () => m.cloud.asked.filter(a => a.url.searchParams.has('maxPageSize')).length
+  await until(() => reads() > 1, 20_000, 'the chat')
+  fails = true
+  await until(() => warned.some(w => /can't read the meeting chat/.test(w)), 10_000, 'the warning')
+  chat.unshift(typed('1', 'Alex, still there?'))
+  await sleep(1000)
+  const before = reads()
+  await sleep(500)
+  assert.ok(reads() - before <= 2, 'less often')
+  fails = false
+  await until(() => m.sessions[0].typed.length === 1, 20_000, 'the question')
+  assert.equal(warned.filter(w => /can't read/.test(w)).length, 1)
+})
+
+const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 25)
+/** A meeting with slides, with its page there: what the meeting sees of its screen, and its session's share. */
+async function presenting(t: TestContext, query = '') {
+  const m = await meeting(t)
+  writeDeck(decksDir(m.dataDir))
+  const id = await m.joined(query, { slides: { script: canonicalText(parseScript(SCRIPT).script!) } })
+  await until(() => m.sessions.length === 1, 20_000, 'the page')
+  const surface = m.sessions[0].slides!.surface
+  const screen = () => m.told.findLast(e => 'screen' in e)?.screen
+  const sees = (i: number, colour: number[], what: string) => until(() => !!screen() && near(screen().colours[i], colour), 20_000, what)
+  return { ...m, id, surface, screen, sees }
+}
+
+test('it shares its slides beside its camera, says when it takes questions, and stops', withChrome, async t => {
+  const m = await presenting(t)
+  await m.got('camera')
+  assert.equal(await m.surface.start(0), 'loaded')
+  await m.sees(0, [0x33, 0x66, 0xaa], 'the first slide')
+  assert.deepEqual([m.screen().width, m.screen().height], [1280, 720])
+  assert.ok(m.screen().pictures >= 3, `a slide that stands still is sent again and again (${m.screen().pictures})`)
+  assert.equal(m.told.findLast(e => 'cameras' in e)!.cameras, 2, 'its camera stays on')
+  assert.equal(await m.surface.show(1), 'shown')
+  await m.sees(0, [0xaa, 0x33, 0x66], 'the second')
+  m.surface.questions(true)
+  await until(() => !near(m.screen().colours[2], [0xaa, 0x33, 0x66]), 10_000, 'that it takes questions')
+  assert.ok(near(m.screen().colours[1], [0xaa, 0x33, 0x66]))
+  m.surface.frame('paused')
+  await m.sees(1, [0x0b, 0x0d, 0x12], 'the pause')
+  await m.surface.stop()
+  await m.got('stoppedSharing')
+  assert.equal(m.surface.state, 'off')
+  assert.equal(m.told.filter(e => 'camera' in e).length, 1, 'its camera was never off')
+  const notice = m.cloud.asked.find(a => a.method === 'POST' && a.url.pathname.startsWith('/chat/'))!
+  assert.match(notice.body, /present slides/)
+})
+
+test('a meeting that lets it share nothing says so to its session, and the log says why', withChrome, async t => {
+  const m = await presenting(t, '&noshare')
+  const warned: string[] = []
+  t.mock.method(console, 'warn', (...a: unknown[]) => void warned.push(a.join(' ')))
+  assert.equal(await m.surface.start(0), 'failed')
+  assert.equal(m.surface.state, 'off')
+  assert.match(warned.join('\n'), /could not share its slides: the meeting doesn't let it share its screen \(RoleRestricted\)/)
+  assert.equal(m.told.some(e => 'screen' in e), false)
+})
+
+test('a share that Teams ends is over for its session too', withChrome, async t => {
+  const m = await presenting(t, '&taken')
+  let failed = 0
+  m.surface.on('failed', () => failed++)
+  assert.equal(await m.surface.start(0), 'loaded')
+  await until(() => failed === 1, 15_000, 'the end')
+  await until(() => m.surface.state === 'off', 5000, 'the stop')
+})
+
+for (const [what, query] of [['', ''], [', also when Teams ends it before it says that it records', '&early']])
+  test(`a share that Teams ends for a recording goes on after its yes${what}, and its session hears of the recording`, withChrome, async t => {
+    const m = await presenting(t, `&consent&shared${query}`)
+    let failed = 0
+    m.surface.on('failed', () => failed++)
+    assert.equal(await m.surface.start(0), 'loaded')
+    await m.got('consent')
+    await until(() => m.told.filter(e => 'shareAgain' in e).length === 1, 20_000, 'the share again')
+    await sleep(3000)
+    assert.deepEqual([failed, m.surface.state], [0, 'loaded'])
+    assert.deepEqual(m.sessions[0].recorded, ['recording'])
+  })
+
+test('a share that could not be ended is ended again', withChrome, async t => {
+  const m = await presenting(t, '&stuck')
+  assert.equal(await m.surface.start(0), 'loaded')
+  await m.surface.stop()
+  await m.got('stoppedSharing')
 })
 
 test('removed by someone: the session is told so, and everything is cleaned up', withChrome, async t => {

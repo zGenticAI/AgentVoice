@@ -18,6 +18,8 @@ Until then, a join with slides on that platform is refused before any bot is cre
 Presenting slides is off on Zoom. Run the screen-share test in a Zoom meeting you host first (docs/share-test.md). Once it passes, add zoom to SLIDES_PLATFORMS in .env (it lists none yet) and restart the service.
 ```
 
+Teams meetings that Alex joins with a [bot of its own](teams-bot.md) (`TEAMS_BOT=own`) need neither the test nor the setting: the test is of Recall's bot.
+
 A meeting bot also shares its screen only where the host allows it, and the setting differs on each platform: see [The platform settings](#the-platform-settings).
 
 ## The steps
@@ -214,7 +216,7 @@ agentvoice join "<meeting link>" --slides decks/q4-roadmap.script.md --brief dec
 
 Or ask your coding session: "send Alex into this meeting with the Q4 slides: <link>". It reads the script itself and passes its text to `join_meeting` as `slides` (and `slides_from` for `--from`): never a path. With Claude Code and `ZOOM_JOIN_TELEGRAM_CHATS`, you can ask from your own Telegram chat too, with the link and the deck's name in the same message: the session finds the script in your `decks/` folder itself, and replies there saying which deck Alex is presenting ([Presentations](claude-code.md#presentations) in docs/claude-code.md).
 
-Before anything is sent, `npm run join` checks the script as `check` does, against its prepared deck (the channel checks the script on its own, and leaves the deck to the service): any error refuses the join, `check: changed` included, so narration written for an old slide is never presented over a new one. Then it sends only the script's canonical text: the front matter, the headings, the keys and the paragraphs, with every comment taken out. Your comments, Marp notes and "On the slide" text never reach the voice service or the meeting; the service refuses a script that still has a comment in it. It checks the script again, reads the slides the script shows (and only those: an excluded slide's image never leaves `data/decks`), and refuses the join before any bot is created when the platform is not in `SLIDES_PLATFORMS`, the deck is gone or can't be used, or the script has an error. A service older than the command says it can't present slides: restart it.
+Before anything is sent, `npm run join` checks the script as `check` does, against its prepared deck (the channel checks the script on its own, and leaves the deck to the service): any error refuses the join, `check: changed` included, so narration written for an old slide is never presented over a new one. Then it sends only the script's canonical text: the front matter, the headings, the keys and the paragraphs, with every comment taken out. Your comments, Marp notes and "On the slide" text never reach the voice service or the meeting; the service refuses a script that still has a comment in it. It checks the script again, reads the slides the script shows (and only those: an excluded slide's image never leaves `data/decks`), and refuses the join before any bot is created when the platform is not in `SLIDES_PLATFORMS` (which a [Teams bot of its own](teams-bot.md) doesn't need), the deck is gone or can't be used, or the script has an error. A service older than the command says it can't present slides: restart it.
 
 What it prints (after a line saying how many warnings the script has, if it has any):
 
@@ -327,12 +329,13 @@ Your session also gets a `presentation` event when the presentation starts, fini
 
 | What happens | Alex says | Your session hears | What to do |
 | --- | --- | --- | --- |
-| Recall refused the share | "I couldn't share my slides." | `share_failed` | Try again; the log has Recall's status. A share is never asked for while Recall may still hold the last one: a start waits up to 20 s for Recall to take the last stop, and fails if it hasn't. |
+| Recall, or Teams with a [bot of its own](teams-bot.md), refused the share | "I couldn't share my slides." | `share_failed` | Try again; the log has Recall's status. A share is never asked for while Recall may still hold the last one: a start waits up to 20 s for Recall to take the last stop, and fails if it hasn't. |
+| With a [Teams bot of its own](teams-bot.md): someone else started sharing, or someone stopped Alex's share | "My slides had a problem, so I've stopped sharing them." | `share_failed` | "Alex, start the presentation" once nobody else shares: it goes on from there. |
 | The page never showed the first slide | "My slides didn't load, so I've stopped sharing them." | `not_loading` | Check the tunnel; the log says how far it got, and whether the public port was turning requests away. |
 | Someone said they can't see the slides | The host setting to change | `not_seen` | The host changes it ([The platform settings](#the-platform-settings)); then "Alex, start the presentation". |
 | The page stopped showing slides | "My slides seem stuck, so I've stopped sharing them." | `stuck` | Start it again. |
-| Someone else took the page's link, again and again | "My slides had a problem, so I've stopped sharing them." | `contested` | No more shares in that meeting: a start after it gets "I'll leave the slides off for now." and `share_failed`. Two copies of the slides page in the bot's own browser would look the same: if it happens with nobody else holding the link, take the platform out of `SLIDES_PLATFORMS`. |
-| The camera page dropped just after a share started or stopped | Nothing. Slides already shared carry on once the page is back, but no new share is made in that meeting: a start after it gets "I'll leave the slides off for now." | `camera_suspect`, then `share_failed` for that start | Take the platform out of `SLIDES_PLATFORMS` and run the share test again. |
+| Someone else took the page's link, again and again | "My slides had a problem, so I've stopped sharing them." | `contested` | No more shares in that meeting: a start after it gets "I'll leave the slides off for now." and `share_failed`. Two copies of the slides page in the bot's own browser would look the same: if it happens with nobody else holding the link, take the platform out of `SLIDES_PLATFORMS` (with Recall's bot). |
+| The camera page dropped just after a share started or stopped | Nothing. Slides already shared carry on once the page is back, but no new share is made in that meeting: a start after it gets "I'll leave the slides off for now." | `camera_suspect`, then `share_failed` for that start | With Recall's bot, take the platform out of `SLIDES_PLATFORMS` and run the share test again. |
 | Shares asked for too often | "I'll leave the slides off for now." | `rate_limited` | Wait: at most one every 10 s, and 12 an hour. |
 | Speech recognition lost | At the end of the sentence it is saying (what was queued after it isn't played, and it carries on from there): "I can't hear the meeting right now, so I'll pause my slides." Once it hears again: "Shall I carry on?" | `deaf` | Nothing: Alex never talks on when it can't hear "please leave". Your `resume` or a move meanwhile changes the slide in silence, and it carries on once it hears again. |
 | ElevenLabs failed twice | "I'm having trouble with my voice; one moment." | `voice_failed` | "Alex, carry on", or `resume`. |
@@ -353,13 +356,14 @@ When Alex's camera page reconnects, the slides wait, and carry on two seconds af
 ### What it doesn't do yet
 
 - It doesn't notice when someone else starts sharing their screen: it narrates on until someone says "Alex, pause" or "Alex, stop presenting".
-- It doesn't notice the host stopping its share either: say "Alex, stop presenting", then "Alex, start the presentation".
+- It doesn't notice the host stopping its share either: say "Alex, stop presenting", then "Alex, start the presentation". (A [Teams bot of its own](teams-bot.md) notices both, and stops.)
 - It doesn't read PowerPoint's speaker notes, rehearse aloud, go to a slide by its title, or keep to a time budget.
 - While it checks a question with your session, the slides wait.
 
 ### Where your slides go
 
 - **Recall** shows the slides in the bot's browser while they are shared, and anyone with access to your Recall dashboard can watch them there through Remote DevTools. The bot's record keeps the page's address, with a token that dies when the share stops. Zero data retention covers the share: no recording of it is kept.
+- **With a [Teams bot of its own](teams-bot.md)**, neither Recall nor a tunnel gets them: they go from your computer to Microsoft, as the bot's screen.
 - **Your tunnel provider** carries the slide images in transit: only the slide on screen and its neighbours, never the whole deck.
 - **The voice service** gets your script without its comments, and the slides it shows, in memory only, until the bot is out of the call.
 - **Anthropic** (or the [model provider](models.md) you chose), with each answer during the meeting: the outline (each slide's title and first sentence) and the slide on screen (your script for it and its text); with the minutes request, the presentation's title.

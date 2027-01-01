@@ -35,6 +35,7 @@ import { INSTALL_MODE, OWNER_DIR, ROOT, type ShareViews, type SlidesPlatform, co
 import { cachedLines } from './consent.ts'
 import { prepareControlSocket } from './control-socket.ts'
 import { identity } from './identity.ts'
+import { PACK } from './languages.ts'
 import { ensureLocalToken, prepareCloneFiles, prepareDataDir, prepareOwnerDir } from './local-token.ts'
 import { checkNameAtStartup } from './name-check.ts'
 import { hasLocalToken, sameSecret } from './network.ts'
@@ -50,7 +51,7 @@ import { type MeetingDeck, SlidesRefused, meetingDeck } from './slides/join.ts'
 import { loadSlidesPage } from './slides/page.ts'
 import { slidesNote, slidesPlatformProblem } from './slides/platforms.ts'
 import { MAX_SCRIPT_CHARS } from './slides/script.ts'
-import { SLIDES_SCRIPT_PATH, type ShareControl, type ShareTiming, SlideShares, type SlidesPage } from './slides/share.ts'
+import { SLIDES_LINK_PATH, SLIDES_SCRIPT_PATH, type ShareControl, type ShareTiming, SlideShares, type SlidesPage } from './slides/share.ts'
 import { type ShareTestPage, loadShareTestPage, shareTestHeaders } from './sharetest/page.ts'
 import {
   LINK_MAX_BYTES, SHARE_TEST_ACTIONS, SHARE_TEST_LINK_PATH, SHARE_TEST_PAGE_PATH, type ShareTestAction, type TestLineOutcome,
@@ -61,7 +62,7 @@ import type { RecallChatMessage } from './speakers/events.ts'
 import { SpeakerNames } from './speakers/names.ts'
 import { PROBE_OFF, PROBE_ON, SpeakerProbe } from './speakers/probe.ts'
 import { RECORD_DIRS, sweepOldRecords } from './transcript.ts'
-import { TeamsBots, isOwnBot, joinsLink } from './teams/bot.ts'
+import { type TeamsNews, TeamsBots, isOwnBot, joinsLink } from './teams/bot.ts'
 import { kitFile } from './teams/kit.ts'
 import { automaticTunnel, tunnelOutdated } from './tunnel/program.ts'
 import { QuickTunnel, endLeftoverTunnel } from './tunnel/quick.ts'
@@ -346,6 +347,8 @@ export interface ServiceSession extends LiveSession {
   attach(ws: WebSocket, from: { got?: number }): void
   /** A message from the meeting chat, for a meeting that answers what is typed there (CHAT_QUESTIONS). */
   chatMessage?(m: RecallChatMessage): void
+  /** Teams itself is making a recording or a transcription of the meeting ("recording and transcription"), or ('') no longer is. */
+  recordedByTeams?(what: string): void
   /** For the screen-share test: whether the consent line has been said in full. */
   readonly consentDone?: boolean
   /** For the screen-share test: says a fixed line through the normal speech path, and how it went. */
@@ -382,7 +385,7 @@ export interface ServiceDeps<S extends ServiceSession> {
    */
   screenshare?: { start(botId: string, url: string): Promise<number>; stop(botId: string): Promise<number> }
   /** The Teams bot of its own (TEAMS_BOT=own, src/teams/bot.ts), if it is on: Teams meetings are joined with it, and not with Recall's. */
-  teams?: Pick<TeamsBots, 'problem' | 'createBot' | 'leaveCall'> & { kitFile: string }
+  teams?: Pick<TeamsBots, 'problem' | 'createBot' | 'leaveCall' | 'startShare' | 'stopShare'> & { kitFile: string }
   /** The automatic tunnel (src/tunnel/quick.ts), if it is on: asked for the public address when there is no PUBLIC_URL. */
   tunnel?: Pick<QuickTunnel, 'url' | 'problem' | 'ready'>
 }
@@ -406,6 +409,8 @@ export interface Service<S extends ServiceSession> {
   readonly teamsWindowUrl: string
   /** A Teams bot of its own is out of its call without having been asked to leave: a meeting that still waits for its page is over. */
   teamsBotOver(botId: string, why: string): void
+  /** What a Teams bot of its own tells of its meeting: who is there, what is typed in the chat, that Teams records it, or that its share was ended. */
+  teamsNews(botId: string, news: TeamsNews): void
   /** Whether any meeting's page is connected now, or may still come back. */
   pageConnected(): boolean
   /**
@@ -483,6 +488,8 @@ interface Meeting<S> {
   probe?: SpeakerProbe
   /** On a platform SPEAKER_NAMES lists: who is in it, and when each of them spoke (in memory). */
   names?: SpeakerNames
+  /** What Teams itself is making of it, as a Teams bot of its own tells: "recording", "transcription", both, or ''. */
+  recorded?: string
   /** Joined with the screen-share test (npm run join --share-test): its shares, and what its camera page did (in memory). */
   shareTest?: ShareTest
   /**
@@ -631,6 +638,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     // probe measured stays with the meeting's session, which writes it as it ends. (Every end of a meeting comes here,
     // but the service stopping: stop() cuts them.)
     meeting.events?.stop()
+    meeting.names?.stopEvents()
     // Nor the screen-share test: its tokens die, and its page's link closes. The share goes with the bot.
     meeting.shareTest?.end()
     // Nor the slides, the same way.
@@ -789,8 +797,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const teams = platform === 'microsoft_teams' ? deps.teams : undefined
     if (teams) {
       if (!joinsLink(meetingUrl)) throw new JoinError(TEAMS_PERSONAL)
-      const cannot = given !== undefined && given !== null ? 'present slides' : probing ? 'run the speaker probe' : sharing ? 'run the screen-share test' : ''
-      if (cannot) throw new JoinError(`AgentVoice's own Teams bot (TEAMS_BOT=own) can't ${cannot} yet. Set TEAMS_BOT to recall for this meeting, and restart the voice service.`)
+      // Both measure what Recall's bot does.
+      const cannot = probing ? 'speaker probe' : sharing ? 'screen-share test' : ''
+      if (cannot) throw new JoinError(`The ${cannot} is for Recall.ai's bot, and Teams meetings are joined with AgentVoice's own (TEAMS_BOT=own). To run it, set TEAMS_BOT to recall, and restart the voice service.`)
       const problem = teams.problem()
       if (problem) throw new JoinError(problem)
     } else if (cfg.recallProblem) throw new JoinError(`Only Microsoft Teams meetings can be joined without Recall.ai. ${cfg.recallProblem}`)
@@ -799,7 +808,8 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const presenting = given !== undefined && given !== null
     if (presenting) {
       if (sharing) throw new JoinError('A meeting is joined with slides or with the screen-share test, not both.')
-      const off = slidesPlatformProblem(platform, (cfg.slidesPlatforms ?? config.slidesPlatforms) as readonly SlidesPlatform[])
+      // The test is of Recall's bot: the Teams bot of its own shares beside its camera and its voice, which are its own doing.
+      const off = !teams ? slidesPlatformProblem(platform, (cfg.slidesPlatforms ?? config.slidesPlatforms) as readonly SlidesPlatform[]) : PACK ? 'Slides are presented in English only, and MEETING_LANGUAGE names another language.' : ''
       if (off) throw new JoinError(off)
       if (slides.pageProblem) throw new JoinError(`The slides page can't be served, so no presentation could load: ${slides.pageProblem}`)
     }
@@ -850,12 +860,13 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     const key = randomUUID()
     const pageUrl = `${publicUrl}/agent?key=${key}&token=${pageToken(pageSecret, key)}`
     // Speaker names, where SPEAKER_NAMES is on. Never beside the speaker probe, which changes nothing of a meeting.
-    const naming = !probing && !teams && (cfg.speakerNames ?? config.speakerNames).includes(platform)
+    const naming = !probing && (cfg.speakerNames ?? config.speakerNames).includes(platform)
     // Nor are questions typed in the chat answered in a meeting with the probe.
-    const chatting = !probing && !teams && cfg.chatQuestions === true
+    const chatting = !probing && cfg.chatQuestions === true
     // The connection for Recall's participant events has a token of its own, new for each meeting: never the page token,
     // and never logged. Without names, chat questions or the probe, the bot is asked for exactly what it always was.
-    const eventsToken = probing || naming || chatting ? randomBytes(32).toString('base64url') : ''
+    // The Teams bot of its own tells of them itself (teamsNews).
+    const eventsToken = !teams && (probing || naming || chatting) ? randomBytes(32).toString('base64url') : ''
     // With slides, the chat notice that says so and a silence timer that allows for a presentation; without, exactly
     // what it always was.
     // Views nobody asks for, where SHARE_VIEWS is on. Settled here for the whole meeting, as it is told on joining: not beside the
@@ -887,6 +898,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     }
     const pageWait = cfg.pageWaitMs ?? PAGE_WAIT_MS
     const meeting: Meeting<S> = { key, botId: bot.id, ...(teams ? {} : { publicUrl }), platform, state: 'waiting', deadline: Date.now() + pageWait, brief: own, ...(views ? { views } : {}) }
+    if (teams && naming) meeting.names = new SpeakerNames({ platform })
     if (eventsToken) {
       // "Please leave", or a removal: Recall's connection goes at once, and takes nothing more.
       const onDiscard = () => meeting.events?.terminate()
@@ -903,7 +915,9 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if (sharing) meeting.shareTest = newShareTest(bot.id, publicUrl)
     if (deck) {
       const botId = bot.id
-      const share = slides.create({ publicUrl, botId, images: deck.images, start: url => screenshare.start(botId, url), stop: () => screenshare.stop(botId) })
+      const share = teams
+        ? slides.create({ publicUrl: `http://${localHost()}`, botId, images: deck.images, by: 'Teams', start: url => teams.startShare(botId, url), stop: () => teams.stopShare(botId) })
+        : slides.create({ publicUrl, botId, images: deck.images, start: url => screenshare.start(botId, url), stop: () => screenshare.stop(botId) })
       meeting.slides = { deck, share, platform }
     }
     meetings.set(key, meeting)
@@ -967,6 +981,15 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     // One whose page is, or was, connected hears of it from its session, which asks how the bot left.
     const meeting = [...meetings.values()].find(m => m.botId === botId)
     if (meeting?.state === 'waiting') leave(meeting, why)
+  }
+
+  function teamsNews(botId: string, news: TeamsNews): void {
+    const meeting = [...meetings.values()].find(m => m.botId === botId)
+    if (!meeting || meeting.state === 'leaving') return
+    if ('person' in news) meeting.names?.event(news.person, Date.now())
+    else if ('chat' in news) meeting.session?.chatMessage?.(news.chat)
+    else if ('recorded' in news) meeting.session?.recordedByTeams?.((meeting.recorded = news.recorded))
+    else meeting.slides?.share.ended()
   }
 
   /** The live share (or one in its grace) whose token this is, and its meeting: none for a meeting that is ending. */
@@ -1174,12 +1197,15 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
     if (!url || req.method !== 'GET' || req.headers.host !== localHost()) return send(res, 404, 'not found')
     const own = teamsFiles.get(url.pathname)
     if (own) return void fs.promises.readFile(own.file, 'utf8').then(body => send(res, 200, body, own.type), () => send(res, 404, 'not found'))
+    // Its slides too, which the window draws itself: with a live share's id and token, as on the public port.
+    const slide = slides.request(req.method, url)
+    if (slide) return send(res, slide.status, slide.body, slide.type, slide.headers)
     const file = served.get(url.pathname)
     return file ? send(res, 200, file.body, file.type) : send(res, 404, 'not found')
   }
 
   function onLocalUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
-    if (req.headers.host !== localHost() || requestUrl(req)?.pathname !== '/audio') return refuse(socket, 404, 'not found')
+    if (req.headers.host !== localHost() || !['/audio', SLIDES_LINK_PATH].includes(requestUrl(req)?.pathname ?? '')) return refuse(socket, 404, 'not found')
     onPublicUpgrade(req, socket, head)
   }
 
@@ -1275,6 +1301,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       clearTimeout(meeting.timer)
       meeting.state = 'live'
       meeting.session = session
+      if (meeting.recorded) session.recordedByTeams?.(meeting.recorded)
       meeting.page = ws
       meeting.attempt = attempt
       meeting.shareTest?.cameraAttached()
@@ -1626,6 +1653,7 @@ export function createServers<S extends ServiceSession>(cfg: ServiceConfig, deps
       return localServer?.listening ? `http://${localHost()}${TEAMS_WINDOW_PATH}` : ''
     },
     teamsBotOver,
+    teamsNews,
     // Through the public address: the Teams bot's own page has no part in it.
     pageConnected: () => [...meetings.values()].some(m => !isOwnBot(m.botId) && (m.page !== undefined || m.state === 'away')),
     async listen() {
@@ -1781,8 +1809,8 @@ async function main(): Promise<void> {
   const brain = new Brain()
   // The assistant's fixed lines play from audio made once per voice and kept in data/tts-cache. Only those lines:
   // never anything said in a meeting, nor Claude's answers.
-  // With presenting on for a platform (SLIDES_PLATFORMS), the lines of a meeting with slides too.
-  const kept = cachedLines(config.slidesPlatforms)
+  // With presenting on for a platform (SLIDES_PLATFORMS), or a Teams bot of its own, the lines of a meeting with slides too.
+  const kept = cachedLines(ownTeams && !PACK ? [...config.slidesPlatforms, 'microsoft_teams'] : config.slidesPlatforms)
   const lines = new LineCache({ dir: path.join(config.dataDir, 'tts-cache'), lines: kept })
 
   // Without a PUBLIC_URL, the automatic tunnel, if the owner has turned it on (npm run tunnel). Started once the service
@@ -1807,6 +1835,7 @@ async function main(): Promise<void> {
         window: config.teamsBotWindow,
         windowUrl: () => service.teamsWindowUrl,
         onOver: (botId, why) => service.teamsBotOver(botId, why),
+        onNews: (botId, news) => service.teamsNews(botId, news),
       })
     : undefined
 

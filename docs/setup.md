@@ -54,7 +54,7 @@ If Recall.ai has no bot free, the service asks again by itself for up to 2 minut
 
 Google Meet and Microsoft Teams links work the same way (`npm run join -- "https://meet.google.com/abc-defg-hij"`). Some company accounts block guests or bots. If Alex is never offered for admission, the meeting's organiser has to allow external guests.
 
-To have Alex present slides, each platform needs one more step: run the share test in a meeting you host there, then add the platform to `SLIDES_PLATFORMS` in `.env` (`~/.agentvoice/.env` from npm) and restart the service. Until then, a join with slides there is refused. See [Presenting slides](presenting.md#before-your-first-presentation) and [Testing a screen share](share-test.md).
+To have Alex present slides, each platform needs one more step: run the share test in a meeting you host there, then add the platform to `SLIDES_PLATFORMS` in `.env` (`~/.agentvoice/.env` from npm) and restart the service. Until then, a join with slides there is refused. Teams meetings with a [bot of its own](teams-bot.md) need neither. See [Presenting slides](presenting.md#before-your-first-presentation) and [Testing a screen share](share-test.md).
 
 ## The automatic tunnel
 

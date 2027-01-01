@@ -47,7 +47,8 @@ export function whatTheBotIs(): string {
     "  - The kit is not AgentVoice's, and has a licence of Microsoft's own, which you accept by using it. It allows its use \"to develop",
     '    and test your applications", and does not say plainly whether everyday use is covered. Read it before you go on, and ask',
     `    Microsoft if you are not sure: ${KIT_LICENCE}`,
-    `  - What it can't do yet: present slides, answer questions typed in the chat, or name who spoke. ${WORDS.doc('teams-bot')} has the rest.`,
+    "  - It can't join Teams meetings for personal use (teams.live.com links), and Zoom and Google Meet stay with Recall.ai.",
+    `    ${WORDS.doc('teams-bot')} has the rest.`,
   ].join('\n')
 }
 

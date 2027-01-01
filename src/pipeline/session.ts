@@ -1061,6 +1061,13 @@ export class MeetingSession {
     this.leave().catch(err => console.error('[leave]', (err as Error).message))
   }
 
+  // What Teams itself is making of the meeting, for whoever asks: '' or unknown, nothing is said of it.
+  private recorded = ''
+  /** Teams is making a recording or a transcription of the meeting, or ('') no longer is: a Teams bot of its own sees that. */
+  recordedByTeams(what: string): void {
+    this.recorded = what
+  }
+
   /**
    * A message from the meeting chat (CHAT_QUESTIONS). One that asks Alex something is answered in the chat, not aloud, so
    * nobody is talked over: it goes into the transcript, as the answer does. "Alex, please leave" and "Alex, never mind"
@@ -1180,6 +1187,7 @@ export class MeetingSession {
     const said: string[] = []
     const written = () => this.cleared(said.join(' '))
     const events = this.deps.brain.respond({
+      recorded: this.recorded,
       transcript: this.window(),
       latest: text,
       ...(aloud ? { posted: true, ...(aloud.question.inParts ? { inParts: true } : {}) } : { typed: true }),
@@ -2188,6 +2196,7 @@ export class MeetingSession {
     // In a meeting with slides: what it presents, for answers about them (an outline, and the slide on screen).
     const slides = this.presenter ? { slides: this.presenter.forBrain() } : {}
     const events = this.deps.brain.respond({
+      recorded: this.recorded,
       transcript: this.window(),
       latest: this.attributed(question.lines) ?? question.text,
       ...(question.inParts ? { inParts: true } : {}),
@@ -2279,6 +2288,7 @@ export class MeetingSession {
       if (this.movedOn(question)) return
       waits()
       const events = this.deps.brain.respond({
+        recorded: this.recorded,
         transcript: this.window(),
         latest: this.attributed(question.lines) ?? question.text,
         brief: this.deps.brief(),
