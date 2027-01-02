@@ -14,7 +14,7 @@ How well the platforms' events line up with what Alex hears isn't documented any
 
 ## How a line gets its name
 
-- Recall tells the service, live, who joins and leaves, and when each of them starts and stops speaking. Deepgram says when the first and last word of each line were said. A line gets someone's name when their speaking covers enough of it, and at least twice as much of it as anyone else's.
+- Recall tells the service, live, who joins and leaves, and when each of them starts and stops speaking. Deepgram says when the first and last word of each line were said. (A [Teams bot of its own](teams-bot.md) has Microsoft's word for it instead, and no tunnel between.) A line gets someone's name when their speaking covers enough of it, and at least twice as much of it as anyone else's.
 - Otherwise it stays "Speaker": two people talking at once, a line under a second ("Yes."), or no word from Recall. A missing name is better than a wrong one.
 - Recall's word can come late, so each line is looked at again 3 seconds later, and its name can appear or change then. Alex's answers never wait for that.
 - A phone caller is "Phone caller 1", "Phone caller 2" and so on, never the number. "Guest" and other placeholders stay "Speaker". Two people with the same name, or one that only looks the same, are told apart: "Sam Lee" and "Sam Lee (2)".
@@ -40,5 +40,5 @@ Anyone can show any name in a meeting, and a match can be wrong. Alex and the mi
 ## What it changes for the people in the meeting
 
 - The chat notice says it: "I transcribe this meeting, noting who said what by the names shown here, to answer questions when asked by name". The spoken line doesn't change. Whether that is enough where you are is yours to judge: see [Responsible use](../README.md#responsible-use-consent-and-the-law).
-- The participants' display names, platform ids and speaking reach the service from Recall through your tunnel. The names then go wherever the transcript goes: to Anthropic (or the [model provider](models.md) you chose) with each answer and for the minutes, and to your coding session.
+- The participants' display names, platform ids and speaking reach the service from Recall through your tunnel, or, with a [Teams bot of its own](teams-bot.md), from Microsoft's kit on the same computer. The names then go wherever the transcript goes: to Anthropic (or the [model provider](models.md) you chose) with each answer and for the minutes, and to your coding session.
 - The service keeps the names in memory while the meeting lasts, and the ids and emails not at all. The log never has a name. "Alex, please leave", or removing Alex, drops them with the transcript.

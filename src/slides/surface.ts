@@ -6,8 +6,8 @@
 export type StartOutcome = 'loaded' | 'failed' | 'not_loading' | 'rate_limited' | 'disabled'
 
 /** What the share says by itself: the page stopped acknowledging, someone else holds its link, the camera page dropped
- * right after a share change, or a fault of its own. Each has stopped or degraded the share already. */
-export type ShareEvent = 'stuck' | 'contested' | 'camera_suspect' | 'failed'
+ * right after a share change, someone in the meeting took over the screen, or a fault of its own. Each has stopped or degraded the share already. */
+export type ShareEvent = 'stuck' | 'contested' | 'camera_suspect' | 'taken' | 'failed'
 
 export interface SlideSurface {
   /** How many slides the meeting has: indexes 0 to count - 1, in page order. */
@@ -32,5 +32,7 @@ export interface SlideSurface {
   close(): void
   /** stopping: stopped for the meeting, and Recall has not taken the stop yet (a start waits for it, for a while). */
   readonly state: 'off' | 'requested' | 'loaded' | 'stopping'
+  /** No more shares in this meeting: a start would be refused. */
+  readonly barred?: boolean
   on(event: ShareEvent, fn: () => void): void
 }

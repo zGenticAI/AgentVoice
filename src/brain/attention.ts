@@ -262,13 +262,25 @@ const REQUESTS = new Set([
   'show', 'spell', 'start', 'suggest', 'sum', 'summarise', 'summarize', 'take', 'talk', 'tell', 'translate', 'walk', 'weigh', 'write',
 ])
 
+// What puts a topic off, or hands it to someone: "Alex, more on pricing later."
+const PUT_OFF_TO = `(?!.* (?:later|soon|shortly|next|tomorrow|today|tonight|after|afterwards|offline|when|once|until|till|before|from|another|to come|at the end|this (?:morning|afternoon|evening|week|month)|(?:mon|tues|wednes|thurs|fri|satur|sun)day|in (?:\\S+ ){0,4}?(?:bit|moment|seconds?|minutes?|hours?|days?|weeks?|months?|meeting|call|session)) )`
+// What closes the matter after "I don't understand": "but that's fine", "let's move on", "until you explained it".
+const LET_GO = `(?!.* (?:but|later|until|till|let'?s|move on|moving on|never mind|(?:that|it)(?:'?s| is) (?:fine|ok|okay)|(?:before|now|earlier|at first)(?: thanks| thank you)* $) ?)`
+
 // Requests whose first word alone could start a remark ("let me see", "get well soon", "open question", "we need to move
 // on"), so they count only with what follows. Not after a greeting or thanks: "Thanks Alex, let us know." is a goodbye.
+// "More about pricing" is one, not "more on that after the break" or "more details to come". So is not understanding ("Alex, I
+// don't understand this slide."), not "I didn't follow up with them" or "I don't get the sense we agree".
 const REQUEST_PHRASES = new RegExp(`^ (?:${[
   'let (?:me|us) know', 'get (?:me|us) ', 'update (?:me|us|everyone|everybody|the)', 'open (?:the|up the)', 'put together',
   'set (?:out|up) (?:the|a|an|our|your)', 'speak (?:up|louder|slower|more|a (?:bit|little))',
   "(?:i|we) need (?:the|an?|some|your) ", "(?:i|we)(?:'?d| would) like (?:the|an?|some|your) ",
   "let'?s (?:hear|have|get) your", "let'?s hear what you",
+  'try (?:(?:it|that|this) )?(?:again|once more|one more time) (?:(?:please|now|thanks|thank you) )*$',
+  `more (?:about|on|details? (?:about|on)) (?:(?:that|this|it|these|those) (?:please )?$|(?!that |it |these |those |this (?!slide|part|point|one|page))${PUT_OFF_TO})`, 'more details? please $',
+  `i (?:don'?t|do not|didn'?t|did not) (?:quite |really |fully )?(?:understand |(?:follow|get) (?:(?:it|that|this|you) )?$|get (?:how|why|what) )${LET_GO}`,
+  `(?:i'?m|i am) (?:still )?not (?:quite |really |very |entirely )?(?:clear (?:on|about|why|how|what)|sure i (?:understand|follow)) ${LET_GO}`,
+  `(?:(?:i|we)(?:'?d| would) like|(?:i|we) want) to (?:understand|learn (?:more )?about) (?!from |each |our )${PUT_OFF_TO}`,
 ].join('|')})`)
 
 // Something to take down, or to correct: "Alex, action item for Priya: update the deck.", "Alex, change that to Monday.".

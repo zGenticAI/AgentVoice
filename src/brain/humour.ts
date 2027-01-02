@@ -5,6 +5,7 @@
 // ("Alex, no jokes").
 import { type AgentName, fold, identity } from '../identity.ts'
 import { type LanguagePack, PACK } from '../languages.ts'
+import { noteToSelf } from './expressions.ts'
 import { spoken } from './spoken.ts'
 
 /** After one light line of its own, how long before the next (ms), and the most of them in a meeting. */
@@ -92,5 +93,5 @@ export function lightLine(raw: string | null): string | null {
   const [first = '', ...more] = (raw ?? '').trim().split(/\n+/)
   if (more.some(line => line.trim())) return null
   const line = spoken(first.replace(/^["“”']+|["“”']+$/g, ''))
-  return !line || line.length > LIGHT_CHARS || line.includes('?') || /^none\b/i.test(line) ? null : line
+  return !line || line.length > LIGHT_CHARS || line.includes('?') || /^none\b/i.test(line) || noteToSelf(line) ? null : line
 }

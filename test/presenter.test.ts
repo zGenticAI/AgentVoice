@@ -977,7 +977,8 @@ test('stuck, contested and a fault of the share: the line, stopped, the event; c
   for (const [event, line, told] of [
     ['stuck', SLIDES_LINES.stuck, 'stuck'],
     ['contested', SLIDES_LINES.problem, 'contested'],
-    ['failed', SLIDES_LINES.problem, 'share_failed'],
+    ['failed', SLIDES_LINES.ended, 'share_failed'],
+    ['taken', SLIDES_LINES.taken, 'share_failed'],
   ] as const) {
     const s = start()
     await narrating(s)
@@ -991,6 +992,110 @@ test('stuck, contested and a fault of the share: the line, stopped, the event; c
   await narrating(s)
   s.surface.fire('camera_suspect')
   assert.ok(s.events.some(e => e.event === 'camera_suspect'))
+  done(s)
+})
+
+test('"try again" after the share broke off brings the slides back where they were, whatever was said meanwhile', async () => {
+  const starts = (s: ReturnType<typeof start>) => s.surface.calls.filter(c => c.startsWith('start')).length
+  const broken = async (opts: Parameters<typeof start>[0] = {}) => {
+    const s = start(opts)
+    await narrating(s)
+    s.surface.fire('failed')
+    await until(() => s.presenter.current === 'stopped')
+    return s
+  }
+  for (const lines of [
+    ['Alex, please try again.'], ['Please try again, Alex.'], ['Can you try again, Alex?'], ['Hey Alex, try again.'], ['Okay, Alex, try again please, thank you.'],
+    ['Alex, um, try again.'], ['Alex, can you share your screen again?'], ['Alex, your slides stopped. Please try again.'], ['Alex, carry on.'],
+    ["Alex's slides stopped.", 'Alex, try again.'], ['Thanks Alex.', 'Alex, try again.'], ['Alex?', 'Try again.'], ['Alex, what happened?', 'Alex, try again.'],
+  ]) {
+    const s = await broken()
+    s.said('Try again.')
+    assert.equal(starts(s), 1, 'not said to it')
+    for (const line of lines) s.said(line)
+    await until(() => starts(s) === 2, lines.join(' '))
+    done(s)
+  }
+  // Said to the room, or to someone else; about what was asked since; after a stop; or long after.
+  for (const [lines, againMs] of [
+    [["Thanks Alex, let's carry on."], 60_000], [["Thanks, Alex. Let's continue."], 60_000], [['We asked Alex to try again.'], 60_000],
+    [['Hi Alex. Priya, we lost you. Can you share your screen again?'], 60_000], [["Priya, we can't hear you. Can you try again? Alex, one moment."], 60_000],
+    [['Thanks Alex. Can we start again?'], 60_000], [['Alex, what is the price?', 'Sorry Alex, go ahead.'], 60_000],
+    [['Alex, stop presenting.', 'Alex, carry on.'], 60_000], [['Alex, no more slides.', 'Alex, try again.'], 60_000],
+    [['Alex, try again.'], 0], [['Alex, carry on.'], 0],
+  ] as const) {
+    const s = await broken({ timing: { againMs } })
+    for (const line of lines) s.said(line)
+    await new Promise(r => setTimeout(r, 30))
+    assert.equal(starts(s), 1, lines.join(' '))
+    done(s)
+  }
+  // Someone asked it to stop: nothing broke.
+  const s = start()
+  await narrating(s)
+  s.said('Alex, stop presenting.')
+  await until(() => s.presenter.current === 'stopped')
+  s.said('Alex, try again.')
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(starts(s), 1)
+  done(s)
+})
+
+test('a start that speech recognition miswrote is one, until the slides have begun and when they broke off', async () => {
+  const starts = (s: ReturnType<typeof start>) => s.surface.calls.filter(c => c.startsWith('start'))
+  for (const line of ['Alex started presentation.', 'Clinics start presentation.', 'Monics started presentation.', 'Alex, started the slides.', 'Okay Alex starts presenting', 'Alex started presentation. Thank you.']) {
+    const s = start()
+    s.said(line)
+    await until(() => starts(s).length === 1, line)
+    done(s)
+  }
+  for (const line of [
+    'Priya started the presentation.', 'We started the presentation.', 'Felix started presentation.', 'Clinics open at nine.', 'Clinics started the trial.', 'Alex started the presentation yesterday.',
+    'Has Alex started the presentation?', 'Alex started the presentation?', 'I think Alex started the presentation.', 'Alex started the presentation and it was good.', 'start presentation',
+    'Alex started the presentation. Then it stopped.', 'Alex started presenting. Priya, can you share yours instead.',
+  ]) {
+    const s = start()
+    s.said(line)
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(starts(s).length, 0, line)
+    done(s)
+  }
+  const s = start()
+  await narrating(s)
+  s.surface.fire('failed')
+  await until(() => s.presenter.current === 'stopped')
+  s.said('Alex started the presentation. Then the slides went away.')
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(starts(s).length, 1, 'a remark')
+  s.said('Alex started presentation and go to slide 2.')
+  await until(() => starts(s).length === 2)
+  assert.equal(starts(s)[1], 'start 1')
+  await until(() => s.presenter.current === 'narrating')
+  s.said('Alex, stop presenting.')
+  await until(() => s.presenter.current === 'stopped')
+  s.said('Alex started the presentation.')
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(starts(s).length, 2, 'stopped on request: a remark')
+  done(s)
+  // Stopped before the first word of it.
+  const early = start()
+  early.said('Alex, start the presentation.')
+  await until(() => starts(early).length === 1)
+  early.said('Alex, stop presenting.')
+  await until(() => early.presenter.current === 'stopped')
+  early.said('Alex started the presentation.')
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(starts(early).length, 1)
+  done(early)
+})
+
+test('a share that breaks off while a start would be refused does not say to try again', async () => {
+  const s = start()
+  await narrating(s)
+  Object.assign(s.surface, { barred: true })
+  s.surface.fire('failed')
+  await until(() => s.spoken.includes(SLIDES_LINES.problem))
+  assert.ok(!s.spoken.includes(SLIDES_LINES.ended))
   done(s)
 })
 

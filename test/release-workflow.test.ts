@@ -97,7 +97,8 @@ test('release.yml runs when a GitHub release is published, in three jobs: pack, 
   // Each job's keys, and each step's: no job or step is let fail unnoticed (continue-on-error), and only pack and publish
   // have a condition of their own, the ones above.
   assert.deepEqual(Object.keys(job('pack')), ['name', 'if', 'runs-on', 'permissions', 'outputs', 'steps'])
-  assert.deepEqual(Object.keys(job('test')), ['name', 'needs', 'runs-on', 'permissions', 'env', 'steps'])
+  assert.deepEqual(Object.keys(job('test')), ['name', 'needs', 'runs-on', 'timeout-minutes', 'permissions', 'env', 'steps'])
+  assert.equal(job('test')['timeout-minutes'], 30)
   assert.deepEqual(Object.keys(job('publish')), ['name', 'needs', 'if', 'runs-on', 'environment', 'permissions', 'env', 'steps'])
   for (const name of Object.keys(JOBS)) {
     for (const step of steps(name)) {
@@ -193,9 +194,10 @@ test("CI: the tests on Linux and macOS with Node 24 and 26, and the package job'
     assert.match(uses, new RegExp(`^${action.replace('/', '\\/')}@[0-9a-f]{40}$`), `${name}: ${action}`)
     return uses
   }
-  const jobOf = (name: string, title: string, runs: Step[]) => ({
+  const jobOf = (name: string, title: string, minutes: number, runs: Step[]) => ({
     name: title,
     'runs-on': '${{ matrix.os }}',
+    'timeout-minutes': minutes,
     strategy: { 'fail-fast': false, matrix: { os: ['ubuntu-latest', 'macos-latest'], node: [24, 26] } },
     steps: [
       { uses: pinned(name, 'actions/checkout'), with: { 'persist-credentials': false } },
@@ -203,12 +205,12 @@ test("CI: the tests on Linux and macOS with Node 24 and 26, and the package job'
       ...runs,
     ],
   })
-  assert.deepEqual(ciJob('test'), jobOf('test', 'Node ${{ matrix.node }} on ${{ matrix.os }}', [{ run: 'npm ci' }, { run: 'npm run typecheck' }, { run: 'npm test' }]))
+  assert.deepEqual(ciJob('test'), jobOf('test', 'Node ${{ matrix.node }} on ${{ matrix.os }}', 30, [{ run: 'npm ci' }, { run: 'npm run typecheck' }, { run: 'npm test' }]))
   // The package job: the file list with the npm Node bundles (npm 11 for both), then with npm 12, npm's latest, which
   // packs some lists differently (it once left .env.example out), then the tarball installed and run.
   assert.deepEqual(
     ciJob('package'),
-    jobOf('package', 'Package on Node ${{ matrix.node }} on ${{ matrix.os }}', [
+    jobOf('package', 'Package on Node ${{ matrix.node }} on ${{ matrix.os }}', 15, [
       { run: 'npm ci' },
       { run: 'npm run check-package' },
       {

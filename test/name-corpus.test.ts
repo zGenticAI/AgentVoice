@@ -31,7 +31,7 @@ test('the corpus is the default profile with about 1,900 lines, each a template,
   // one (test/private-terms.test.ts checks every file for them), and no link at all.
   assert.deepEqual(findTerms(JSON.stringify(corpus), [...GENERIC_TERMS, ...(loadPrivateTerms().terms ?? [])]), [])
   assert.doesNotMatch(JSON.stringify(corpus), /https?:/i)
-  assert.doesNotMatch(text.replace(/\{\w+\}/g, ''), /\b(?:alex|alec|alexa|aleks|ionics|elix)\b/i, 'every name is a slot')
+  assert.doesNotMatch(text.replace(/\{\w+\}/g, ''), /\b(?:alex|alec|alexa|aleks|ionics|elix|monics)\b/i, 'every name is a slot')
 })
 
 test('with the default profile every line gives exactly the recorded results, so a grammar change shows up here', () => {

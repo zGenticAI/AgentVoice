@@ -12,7 +12,7 @@ import { DEFAULT_HAND_OFF, type OwnerProfile, PROFILE, inlineList, paragraph } f
 import { CUT_OFF } from '../pipeline/playback.ts'
 import { type SlidesForBrain, placeIn } from '../slides/presenter.ts'
 import { cutText, stripBlockTags } from '../untrusted.ts'
-import { type Expression, LIGHT_EXPRESSION_RULE, expressed, expressionRule, isLaugh, withoutExpressions } from './expressions.ts'
+import { type Expression, LIGHT_EXPRESSION_RULE, expressed, expressionRule, isLaugh, noteToSelf, withoutExpressions } from './expressions.ts'
 import { DETAILS_TOOL_NAME, SOURCES, type Source, detailsToPost, linksLeftOut, ownersTexts } from './details.ts'
 import { SentenceSplitter } from './text.ts'
 
@@ -91,7 +91,7 @@ export function systemPrompt(id: Names, profile: Pick<OwnerProfile, 'sections'> 
 ${context ? `${context} ` : ''}You speak only because someone just addressed you by name, or answered a question you asked.
 
 How to answer:
-- Your words are spoken aloud. Answer in one to three short sentences of plain speech: no lists, markdown, URLs or emoji. Write numbers, dates, times and units as they are said aloud ("four point two million euros", "the ninth of March"), and only the ones people need.${language}
+- Your words are spoken aloud as you write them, so nothing can be taken back: never stop to correct, redo or comment on how you wrote something. Answer in one to three short sentences of plain speech: no lists, markdown, URLs or emoji. Write numbers, dates, times and units as they are said aloud ("four point two million euros", "the ninth of March"), and only the ones people need.${language}
 - Talk as a good colleague does in a meeting: the answer first, in everyday words, with contractions. Don't repeat the question, praise it, announce what you are about to say, mention the brief or being an AI unless someone asks, or end by offering more help. Whoever asked is "you". When the question picks up something just said, tie your answer to it in a few words, without adding a guess or a comment of your own. Look at your earlier answers in the transcript, and don't start this one the same way. Always call ${owner} by name, never by a pronoun. Only the wording is relaxed: keep every condition, and say so when something isn't certain or decided. If someone asks, you are an AI.
 - Write for the ear: one thought to a sentence, with no clause hung on its end. These show the tone, and hold no facts:
     Not "The launch has been moved to May, allowing additional time for testing." but "The launch moved to May. That gives us time to test."
@@ -301,6 +301,10 @@ const unanswered = (question: string) =>
   `say that now in one or two short sentences. If they don't, reply with the word ${NOTHING_KNOWN} alone. Call no tool.`
 const NOTHING_KNOWN = 'NOTHING'
 const SAYS_NOTHING = new RegExp(`^(?:\\[[^\\]]*\\])?\\W*${NOTHING_KNOWN}\\b`)
+
+/** For "is this being recorded?": what Teams makes of the meeting is not what the assistant keeps of it. */
+const recordedByTeams = (what: string) =>
+  `Right now Microsoft Teams itself is making a ${what} of this meeting. It is not yours, and you don't know who started it: you only keep your own transcript. Say so only if you are asked.`
 
 const TYPED = `It was typed in the meeting chat, and ${POSTED}`
 const ASKED_ALOUD = `The meeting has asked you to answer in the meeting chat: ${POSTED}`
@@ -543,7 +547,7 @@ export class Brain {
    * meeting with slides only, what it presents (the outline goes in a cached block after the brief, the slide on screen
    * into the request). latest: with the name the meeting showed for who said it before each line, where that is known. inParts: latest is more than one line, said one straight after the other. typed: latest was typed in
    * the meeting chat, and the reply goes there. unanswered: the owner's session had this question and gave no answer in time: only
-   * what helps meanwhile is said, or nothing. Without them, the
+   * what helps meanwhile is said, or nothing. recorded: what Teams itself is making of the meeting, where that is known. Without them, the
    * request is exactly what it always was. timing: told when Claude's first words come, and whether it used the cache.
    */
   async *respond(opts: {
@@ -554,6 +558,7 @@ export class Brain {
     slides?: SlidesForBrain
     humour?: boolean
     inParts?: boolean
+    recorded?: string
     typed?: boolean
     posted?: boolean
     unanswered?: string
@@ -582,6 +587,7 @@ export class Brain {
             content:
               `Meeting transcript so far, most recent last:\n<transcript>\n${said(opts.transcript)}\n</transcript>\n\n` +
               onScreen +
+              (opts.recorded ? `${recordedByTeams(opts.recorded)}\n\n` : '') +
               `The latest line addressed you:\n<latest>${said(opts.latest)}</latest>\n\n${opts.inParts ? `${IN_PARTS}\n\n` : ''}${opts.typed ? `${TYPED}\n\n` : opts.posted ? `${ASKED_ALOUD}\n\n` : ''}${opts.unanswered ? `${unanswered(said(opts.unanswered))}\n\n` : ''}Reply now.`,
           },
         ],
@@ -594,12 +600,22 @@ export class Brain {
     // One on a line of its own goes with the sentence after it.
     let before: Expression | undefined
     let nothing = false
+    let redone = false
+    const saidNow = new Set<string>()
     const say = (sentence: string): BrainEvent[] => {
       // And whatever it says about having nothing.
       nothing ||= !!opts.unanswered && SAYS_NOTHING.test(sentence)
       if (nothing) return []
-      if (!config.voiceExpressions) return [{ kind: 'say', text: sentence }]
-      const { text, tone = before } = expressed(sentence)
+      if (noteToSelf(sentence)) {
+        redone = true
+        return []
+      }
+      const { text, tone = before } = config.voiceExpressions ? expressed(sentence) : { text: sentence }
+      // It wrote its answer again after that: what the meeting has heard already is not said twice.
+      const words = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+      if (redone && words && saidNow.has(words)) return []
+      saidNow.add(words)
+      if (!config.voiceExpressions) return [{ kind: 'say', text }]
       before = text ? undefined : tone
       // Nothing to say yet, so not the start of an answer.
       if (!text) return []

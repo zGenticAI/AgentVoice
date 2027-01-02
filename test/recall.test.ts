@@ -351,7 +351,8 @@ test('a screen share starts with the page as a webpage, and stops with exactly {
   assert.ok(Object.isFrozen(STOP_SCREENSHARE))
   // Nothing else in the service stops an output: the only DELETE is the screen share's, with that body.
   for (const file of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, encoding: 'utf8' })) {
-    if (!file.endsWith('.ts')) continue
+    // (The Teams bot of its own deletes its guest identity at Azure: nothing of Recall's.)
+    if (!file.endsWith('.ts') || file === path.join('teams', 'azure.ts')) continue
     const text = fs.readFileSync(path.join(ROOT, 'src', file), 'utf8')
     for (const m of text.matchAll(/'DELETE'/g)) {
       const line = text.slice(text.lastIndexOf('\n', m.index) + 1, text.indexOf('\n', m.index))

@@ -101,7 +101,7 @@ test('with nothing set, or Alex and no lists, the built-in profile applies exact
   for (const env of [{}, { AGENT_NAME: 'Alex' }, { AGENT_NAME: ' alex ', AGENT_NAME_VARIANTS: ' , ', AGENT_NAME_MISHEARD: '' }]) {
     const names = agentName(env)
     assert.deepEqual(names.variants, ['alec', 'alexa', 'aleks'])
-    assert.deepEqual(names.misheard, ['ionics', 'elix'])
+    assert.deepEqual(names.misheard, ['ionics', 'elix', 'monics'])
     assert.deepEqual(names.leaveMisheard, ['ionics'], 'of the mishearings only Ionics ever counted for leaving')
   }
   assert.equal(agentName({ AGENT_NAME: ' alex ' }).name, 'alex', 'the name is kept as written')
@@ -229,7 +229,7 @@ test('the self-check: "<Name>, please leave" leaves, "<Name>, what is the timeli
   // A name that passes the word checks reads as the default does; the checks would name the line that failed.
   for (const name of ['Nova', 'Juniper', 'Zoë', 'Kai']) assert.equal(errorsFor(name), '', name)
   assert.equal(describeName(named('Nova', ['novah'], ['novel'])), '"Nova" (spellings novah; mishearings novel)')
-  assert.equal(describeName(ALEX_PROFILE), '"Alex" (spellings alec, alexa, aleks; mishearings ionics, elix)')
+  assert.equal(describeName(ALEX_PROFILE), '"Alex" (spellings alec, alexa, aleks; mishearings ionics, elix, monics)')
 })
 
 test('at start-up, warnings are written and it goes on; errors are written to stderr and it stops', t => {

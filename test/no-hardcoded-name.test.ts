@@ -7,7 +7,7 @@ import { literals } from './source-literals.ts'
 
 // The default name, its spellings and mishearings. Only src/identity.ts may say them in code: everything the
 // assistant says, shows or is told is built from the configured name. Comments may still use Alex as the example.
-const DEFAULT_NAMES = /\b(?:alex|alec|alexa|aleks|ionics|elix)\b/i
+const DEFAULT_NAMES = /\b(?:alex|alec|alexa|aleks|ionics|elix|monics)\b/i
 const ALLOWED = new Set(['src/identity.ts'])
 // Nothing is let through: the installed service's name (SERVICE_LABEL) and its log (data/agent-voice.log) are the
 // project's, not the assistant's.

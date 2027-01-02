@@ -24,7 +24,7 @@ import { attention, endsOnQuestion } from '../brain/attention.ts'
 import { type HintPlatform, SLIDES_LINES, type SlidesLines } from '../consent.ts'
 import { identity } from '../identity.ts'
 import { cutText, stripBlockTags } from '../untrusted.ts'
-import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, offerToSomeone, slideCommands, windowReply } from './commands.ts'
+import { type OfferKind, type SlideCommand, type WindowKind, invitesQuestion, lateNo, offerCarriesOn, offerReply, offerToSomeone, slideCommands, slidesAgain, slidesStartMisheard, windowReply } from './commands.ts'
 import { MAX_PAGE_TEXT, MAX_TITLE, type Manifest } from './manifest.ts'
 import { type Script, questionPlaces } from './script.ts'
 import type { SlideSurface, StartOutcome } from './surface.ts'
@@ -292,6 +292,8 @@ export const PRESENTER_TIMING = Object.freeze({
   questionsMs: 8000,
   /** A second command this soon after one said by name needs no name: "Alex, start the presentation." "Go to page four." (ms). */
   secondCommandMs: 4000,
+  /** How long after the share broke off "try again" means the slides (ms). */
+  againMs: 120_000,
   /** After side talk, the quiet before "Shall I carry on?" (ms), and how long its window stays open. */
   talkQuietMs: 2500,
   carryOnWindowMs: 6000,
@@ -448,6 +450,8 @@ export class Presenter {
   private commandAt = 0
   private commandHeld = false
   private everStarted = false
+  /** The slides were asked for, or asked to stop, whatever came of it. */
+  private everAsked = false
   /** Narration has begun since the last start: 'started' is told once per start, whatever began it. */
   private begun = false
   /** The slide narration last began a sentence of: null until the deck's first sentence. */
@@ -457,6 +461,10 @@ export class Presenter {
   private finished = false
   /** The owner's own pause stands (Decision 2a): only narration the owner starts lifts it, and a stop keeps it. */
   private ownerPaused = false
+  /** When the share broke off or could not start, or 0: for againMs, "try again" means the slides, unless someone says stop. */
+  private brokeAt = 0
+  /** Something else was asked of it since: "carry on" may then be about that. */
+  private askedSince = false
   /** Speech recognition is lost now; and the fixed line that says so is still to be said (once per loss). */
   private deafNow = false
   private deafPending = false
@@ -495,7 +503,8 @@ export class Presenter {
     // What the share says by itself: each has stopped or degraded the share already.
     opts.surface.on('stuck', () => this.shareProblem('stuck', this.lines.stuck))
     opts.surface.on('contested', () => this.shareProblem('contested', this.lines.problem))
-    opts.surface.on('failed', () => this.shareProblem('share_failed', this.lines.problem))
+    opts.surface.on('taken', () => this.shareProblem('share_failed', this.ownerPaused || opts.surface.barred ? this.lines.problem : this.lines.taken, 'Someone else started sharing their screen, so the share was stopped.'))
+    opts.surface.on('failed', () => this.shareProblem('share_failed', this.ownerPaused || opts.surface.barred ? this.lines.problem : this.lines.ended))
     opts.surface.on('camera_suspect', () => this.emit('camera_suspect', 'The camera page dropped right after a share change: no more shares in this meeting.'))
   }
 
@@ -682,7 +691,17 @@ export class Presenter {
           return 'talk over "shall I carry on"'
         }
       }
-      const named = slideCommands(text)
+      // The share broke off, and it is asked to try again.
+      const broke = this.idle() && Date.now() - this.brokeAt < this.timing.againMs
+      if (broke) {
+        const how = attention(text)
+        const wanted = ctx.awaiting || how === 'asked' || how === 'nothing_asked' ? slidesAgain(text) : null
+        // "Priya, can you try again? Alex, one moment." asks nothing of it.
+        if (wanted === 'again' ? ctx.awaiting || how === 'asked' : wanted === 'carry_on' && !this.askedSince) return this.command({ kind: 'start' }, 'room')
+        if (ctx.awaiting || how === 'asked') this.askedSince = true
+      }
+      // Nobody has asked for the slides yet, or they broke off: "Alex started the presentation" can't be about what happened.
+      const named = slideCommands(text) ?? (broke || (this.idle() && !this.everAsked) ? slidesStartMisheard(text) : null)
       const commands = named ?? slideCommands(text, { inWindow: true })
       if (!commands) return null
       // Without the name: in a window, or a move straight after a command said with it.
@@ -1098,6 +1117,8 @@ export class Presenter {
         return 'start'
       }
       case 'stop': {
+        this.brokeAt = 0
+        this.everAsked = true
         if (this.idle()) {
           if (this.stopStray()) return 'stop (a share that was still up)'
           return owner ? null : 'stop (nothing shared)'
@@ -1421,8 +1442,10 @@ export class Presenter {
   /** Shares the slides from the bookmark: the consent line first, then the line, the share, and the check question. */
   private startFlow(): void {
     const attempt = ++this.attempt
+    this.everAsked = true
     // Only the owner gets here while the owner's pause stands: the room's start is refused.
     this.ownerPaused = false
+    this.brokeAt = 0
     this.state = 'starting'
     this.holdOnceShown = false
     this.holding = null
@@ -1461,12 +1484,14 @@ export class Presenter {
       }
       this.state = this.everStarted ? 'stopped' : 'ready'
       const failure: Record<Exclude<StartOutcome, 'loaded'>, [PresentationEventKind, string, string]> = {
-        failed: ['share_failed', this.lines.shareFailed, 'Recall refused the screen share.'],
+        failed: ['share_failed', this.lines.shareFailed, 'The meeting refused the screen share.'],
         not_loading: ['not_loading', this.lines.notLoading, 'The slides page did not load within 20 s, so the share was stopped.'],
         rate_limited: ['rate_limited', this.lines.rateLimited, 'The share was asked for too often in a short time.'],
         disabled: ['share_failed', this.lines.rateLimited, 'Sharing is off for this meeting after an earlier problem.'],
       }
       const [event, line, note] = failure[outcome]
+      this.brokeAt = Date.now()
+      this.askedSince = false
       this.say(line)
       this.emit(event, note)
     })().catch(err => this.fault('starting', err))
@@ -1607,12 +1632,14 @@ export class Presenter {
   }
 
   /** The share stopped itself (stuck, contested, a fault): said, and the presentation stopped with its bookmark. */
-  private shareProblem(event: PresentationEventKind, line: string): void {
+  private shareProblem(event: PresentationEventKind, line: string, what = event === 'stuck' ? 'The slides page stopped showing slides, so the share was stopped.' : 'The share had a problem, so it was stopped.'): void {
     try {
       const was = this.state
       if (was === 'disposed' || was === 'ready' || was === 'stopped' || was === 'ended' || was === 'starting') return
       this.run++
       this.state = 'stopped'
+      this.brokeAt = Date.now()
+      this.askedSince = false
       this.holding = null
       this.shut()
       this.view = null
@@ -1622,7 +1649,7 @@ export class Presenter {
       if (was === 'narrating') this.sayNow(line)
       else this.say(line)
       this.opts.host.marker('stopped sharing the slides')
-      this.emit(event, event === 'stuck' ? 'The slides page stopped showing slides, so the share was stopped.' : 'The share had a problem, so it was stopped.')
+      this.emit(event, what)
     } catch (err) {
       this.fault('a share problem', err)
     }

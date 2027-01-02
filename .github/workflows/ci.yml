@@ -12,6 +12,8 @@ jobs:
   test:
     name: Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # About three times what it takes: one that hangs then ends, and its log can be read.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +36,7 @@ jobs:
   package:
     name: Package on Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

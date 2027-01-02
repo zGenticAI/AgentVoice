@@ -61,10 +61,10 @@ test('the repository packs exactly the files test/fixtures/package-files.txt lis
   assert.deepEqual(problems, [])
   assert.equal(name, PACKAGE_NAME)
   assert.deepEqual(files, fs.readFileSync(path.join(ROOT, FILE_LIST), 'utf8').trim().split('\n'))
-  // The rule the list follows: the tracked src/**/*.ts but the corpus recorder, the bin, the served pages, the corpus,
+  // The rule the list follows: the tracked src/**/*.ts but the corpus recorder, the lock file of Microsoft's kit, the bin, the served pages, the corpus,
   // the client templates, the examples, the docs and the notices.
   const tracked = trackedFiles() ?? []
-  const src = tracked.filter(file => /^src\/.*\.ts$/.test(file) && file !== 'src/cli/record-name-corpus.ts')
+  const src = tracked.filter(file => (/^src\/.*\.ts$/.test(file) || file === 'src/teams/kit-lock.json') && file !== 'src/cli/record-name-corpus.ts')
   assert.deepEqual(files.filter(file => file.startsWith('src/')), src.sort())
   assert.deepEqual(files.filter(file => file.startsWith('docs/')), tracked.filter(file => /^docs\/[^/]+\.md$/.test(file)).sort())
   assert.ok(!files.includes('src/cli/record-name-corpus.ts'))

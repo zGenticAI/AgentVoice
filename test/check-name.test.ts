@@ -110,7 +110,7 @@ test(".env's own identity warnings are not printed for a different name; .env's 
   assert.equal(alex.stderr, '', alex.stderr)
   assert.doesNotMatch(alex.stdout, /but AGENT_NAME is "Nova"/)
   assert.match(alex.stdout, /! ALEX_BOT_NAME is now called AGENT_BOT_NAME/)
-  assert.match(alex.stdout, /^Name: "Alex" \(spellings alec, alexa, aleks; mishearings ionics, elix\)\n/, "Alex's own lists, not Nova's")
+  assert.match(alex.stdout, /^Name: "Alex" \(spellings alec, alexa, aleks; mishearings ionics, elix, monics\)\n/, "Alex's own lists, not Nova's")
   assert.match(alex.stdout, /\.env's AGENT_NAME_VARIANTS and AGENT_NAME_MISHEARD were not used: they are for "Nova", \.env's AGENT_NAME/)
   assert.equal(alex.status, 0, alex.stdout)
   // The name .env has: its lists come with it, so "Over" (a word the rules use) is refused, as npm start would.

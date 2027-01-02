@@ -110,6 +110,8 @@ test('the fixed lines of a meeting with slides: as written, named for another as
       notLoading: "My slides didn't load, so I've stopped sharing them.",
       stuck: "My slides seem stuck, so I've stopped sharing them.",
       problem: "My slides had a problem, so I've stopped sharing them.",
+      taken: 'Someone else is sharing now, so I\'ve stopped my slides. Say "Alex, start the presentation" when you want them back.',
+      ended: 'My slides have stopped sharing. Say "Alex, try again" to bring them back.',
       rateLimited: "I'll leave the slides off for now.",
       deaf: "I can't hear the meeting right now, so I'll pause my slides.",
       voice: "I'm having trouble with my voice; one moment.",
@@ -130,7 +132,7 @@ test('the fixed lines of a meeting with slides: as written, named for another as
     microsoft_teams:
       'It looks like I can\'t share my screen here. The organizer can make me a presenter from the participant list; then say "Alex, start the presentation" again.',
   })
-  assert.equal(SLIDES_FIXED_LINES.length, 29)
+  assert.equal(SLIDES_FIXED_LINES.length, 31)
   assert.equal(new Set(SLIDES_FIXED_LINES).size, SLIDES_FIXED_LINES.length)
   for (const line of SLIDES_FIXED_LINES) {
     assert.doesNotMatch(line, /Back to|Here's slide|Moving to slide|don't have slide/, 'said live: they would put deck content on disk')

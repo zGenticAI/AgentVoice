@@ -54,7 +54,7 @@ If Recall.ai has no bot free, the service asks again by itself for up to 2 minut
 
 Google Meet and Microsoft Teams links work the same way (`npm run join -- "https://meet.google.com/abc-defg-hij"`). Some company accounts block guests or bots. If Alex is never offered for admission, the meeting's organiser has to allow external guests.
 
-To have Alex present slides, each platform needs one more step: run the share test in a meeting you host there, then add the platform to `SLIDES_PLATFORMS` in `.env` (`~/.agentvoice/.env` from npm) and restart the service. Until then, a join with slides there is refused. See [Presenting slides](presenting.md#before-your-first-presentation) and [Testing a screen share](share-test.md).
+To have Alex present slides, each platform needs one more step: run the share test in a meeting you host there, then add the platform to `SLIDES_PLATFORMS` in `.env` (`~/.agentvoice/.env` from npm) and restart the service. Until then, a join with slides there is refused. Teams meetings with a [bot of its own](teams-bot.md) need neither. See [Presenting slides](presenting.md#before-your-first-presentation) and [Testing a screen share](share-test.md).
 
 ## The automatic tunnel
 
@@ -112,5 +112,5 @@ A clone keeps working as it is, so this is only if you would rather have the npm
 2. Install AgentVoice from npm (step 1 above), but don't run `agentvoice init` yet.
 3. Copy your files from the clone into `~/.agentvoice`, keeping their modes, and leave the control socket behind: in the clone's folder, `mkdir -m 700 ~/.agentvoice`, then `cp -Rp .env profile.md ~/.agentvoice/` and `cp -Rp data briefs ~/.agentvoice/` (the ones you have; `cp` may say it doesn't copy `data/control.sock`, which is right), then `rm -f ~/.agentvoice/data/control.sock`. Then `agentvoice init`, which keeps every file that is there and makes only what is missing.
 4. In `~/.agentvoice/.env`, check `PROFILE_FILE`, `CONTROL_SOCKET` and `AGENT_PAGE_FILE`: a relative path now goes from `~/.agentvoice`, not from the clone. `~/.agent-voice` (with a hyphen), the folder the long-socket advice in [Ports and security](security.md) suggests, is a different folder from `~/.agentvoice`: leave it as it is, or set `CONTROL_SOCKET` back to the default.
-5. `agentvoice check`, then `agentvoice service install --replace`, which replaces the clone's service of the same label.
+5. `agentvoice check`, then `agentvoice service install --replace`, which replaces the clone's service of the same label. If you use the automatic tunnel, run `agentvoice tunnel` first: until then it uses the `cloudflared` in the clone's folder, and ends when you delete that.
 6. Link your coding session again, in a new session folder: `agentvoice setup claude-code`, `setup codex` or `setup opencode` (see [Your Claude Code session](claude-code.md), [Codex](codex.md) or [OpenCode](opencode.md)). The clone's own registration stays with the clone's folder.

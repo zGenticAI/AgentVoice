@@ -29,6 +29,7 @@ docs/setup.md
 docs/share-test.md
 docs/speaker-names.md
 docs/speaker-probe.md
+docs/teams-bot.md
 opencode.json
 package.json
 profile.example.md
@@ -38,6 +39,8 @@ public/pcm-worklet.js
 public/share-test.html
 public/slides.html
 public/slides.js
+public/teams.html
+public/teams.js
 src/addresses.ts
 src/brain/additions.ts
 src/brain/attention-local.ts
@@ -82,6 +85,7 @@ src/cli/slides-control.ts
 src/cli/slides-status.ts
 src/cli/slides.ts
 src/cli/speaker-report.ts
+src/cli/teams-bot.ts
 src/cli/tunnel.ts
 src/commands.ts
 src/config.ts
@@ -159,6 +163,11 @@ src/speakers/events.ts
 src/speakers/names.ts
 src/speakers/probe.ts
 src/speakers/report.ts
+src/teams/azure.ts
+src/teams/bot.ts
+src/teams/chrome.ts
+src/teams/kit-lock.json
+src/teams/kit.ts
 src/terminal.ts
 src/transcript.ts
 src/tunnel/outside.ts

@@ -319,6 +319,13 @@ export function retiredSettings(env: NodeJS.ProcessEnv): string[] {
   return warnings
 }
 
+/** Which bot joins Microsoft Teams meetings: Recall.ai's, or AgentVoice's own (src/teams/), only when it is asked for by name. */
+export const teamsBotSetting = (value: string): 'recall' | 'own' => (value.trim().toLowerCase() === 'own' ? 'own' : 'recall')
+
+/** Why TEAMS_BOT can't be used, or ''. The service then doesn't start, and never guesses: it decides which company the meeting's sound goes to. */
+export const teamsBotProblem = (value: string): string =>
+  ['', 'recall', 'own'].includes(value.trim().toLowerCase()) ? '' : `TEAMS_BOT is "${value.trim()}": use own (AgentVoice's own Teams bot, on this computer) or recall (Recall.ai's, the default).`
+
 /** The regions Recall runs in. A Recall API key works in its own region only, so there is no default. */
 export const RECALL_REGIONS = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'] as const
 
@@ -390,8 +397,16 @@ export const config = {
   minutesModel: models.minutesModel,
   // AGENT_BOT_NAME (or the older ALEX_BOT_NAME), else made from the name: see src/identity.ts.
   botName: identity.botName,
-  // No default: the service refuses to start until it is one of RECALL_REGIONS (recallRegionProblem).
+  // No default: the service refuses to start until it is one of RECALL_REGIONS (recallRegionProblem), unless it has a
+  // Teams bot of its own and nothing of Recall's is set.
   recallRegion: optional('RECALL_REGION'),
+  // The bot for Teams meetings (src/teams/): the Azure resource it joins with, the Chrome it runs in, and whether that
+  // Chrome shows its window.
+  teamsBot: teamsBotSetting(optional('TEAMS_BOT')),
+  teamsBotProblem: teamsBotProblem(optional('TEAMS_BOT')),
+  acsConnection: optional('ACS_CONNECTION_STRING'),
+  chromePath: optional('CHROME_PATH') && pathSetting(optional('CHROME_PATH')),
+  teamsBotWindow: optional('TEAMS_BOT_WINDOW').toLowerCase() !== 'false',
   // How long transcripts and minutes are kept.
   retentionDays: Number(optional('TRANSCRIPT_RETENTION_DAYS', '30')),
   // How long a prepared slide deck (data/decks) is kept after it was last used: prepared, checked or sent into a

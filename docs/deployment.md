@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-AgentVoice is one service that you host yourself. It runs on your own PC (a Mac or a Linux computer), or on a Linux server you rent or own. The meeting bot itself always runs at Recall.ai: it joins the meeting, and loads its page from your service over HTTPS. So the difference between the two is how that page gets a public address, and where your coding session runs.
+AgentVoice is one service that you host yourself. It runs on your own PC (a Mac or a Linux computer), or on a Linux server you rent or own. The meeting bot itself runs at Recall.ai: it joins the meeting, and loads its page from your service over HTTPS. (For Teams meetings it can be a [bot of its own](teams-bot.md) instead, which runs beside the service and needs no public address.) So the difference between the two is how that page gets a public address, and where your coding session runs.
 
 | | On your own PC | On a server |
 | --- | --- | --- |
@@ -76,6 +76,7 @@ These steps are for Ubuntu 24.04 with systemd, and were tried on it with a local
 - **A domain name** for it, such as `assistant.example.com`, with a DNS record (A, and AAAA if the server has IPv6) that points at the server.
 - **Ports 80 and 443** open to the internet, in the server's firewall and in your hosting provider's. Port 8787 stays closed.
 - **The accounts** the [README](../README.md#what-you-need) lists. Choose a region near your Recall region where you can: what people hear from Alex goes through both.
+- **Google Chrome on the server,** only for a [Teams bot of its own](teams-bot.md). It runs there without a window, which hasn't been tried in a real meeting yet.
 
 ### 1. Prepare the server, as the administrator
 

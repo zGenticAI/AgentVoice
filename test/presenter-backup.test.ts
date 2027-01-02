@@ -483,7 +483,7 @@ test('a share that fails as the last slide is presented again leaves the present
   await until(() => s.spoken.length > from)
   s.surface.state = 'off'
   s.surface.fire('failed')
-  await until(() => s.presenter.current === 'stopped' && s.spoken.includes(SLIDES_LINES.problem))
+  await until(() => s.presenter.current === 'stopped' && s.spoken.includes(SLIDES_LINES.ended))
   s.said('Alex, present the backup slides.')
   await until(() => s.spoken.includes('Thank you.') && s.presenter.current === 'qa', 'questions, not held', 5000)
   assert.equal(s.events.filter(e => e.event === 'finished').length, 1)

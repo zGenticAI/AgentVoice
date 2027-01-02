@@ -16,7 +16,7 @@ process.env.HUMOUR = ''
 process.env.CHAT_DETAILS = ''
 const { ASK_TOOL_NAME, Brain, lightReplyPrompt, systemPrompt } = await import('../src/brain/brain.ts')
 const { DETAILS_TOOL_NAME } = await import('../src/brain/details.ts')
-const { EXPRESSIONS, LAUGH_GAP_MS, expressed } = await import('../src/brain/expressions.ts')
+const { EXPRESSIONS, LAUGH_GAP_MS, expressed, noteToSelf } = await import('../src/brain/expressions.ts')
 const { spoken } = await import('../src/brain/spoken.ts')
 const { VOICE_MODELS, config, voiceExpressionsSetting } = await import('../src/config.ts')
 const { JOIN_LINE } = await import('../src/consent.ts')
@@ -101,6 +101,16 @@ test("an answer has one expression at most, none in the chat, and no laugh where
   const handed = (question: string) => answer('', {}, [{ type: 'tool_use', name: ASK_TOOL_NAME, input: { question } }])
   assert.deepEqual(await handed('[curious] When is the launch?'), [{ question: 'When is the launch?' }])
   assert.deepEqual(await handed('[curious]'), [])
+})
+
+test('what Claude writes to itself about how it writes is never said, nor anything twice after it', async () => {
+  // As heard in a meeting, when a joke had its expression in the middle of a sentence.
+  const noted = "Why did the bot cross the road? It was [chuckles] told to. Wait, expression must be at start of sentence. Let me rewrite. Why did the bot cross the road? [chuckles] Someone told it to."
+  assert.deepEqual(await answer(noted), [{ text: 'Why did the bot cross the road?' }, { text: 'It was told to.' }, { text: 'Someone told it to.', tone: 'chuckles' }])
+  for (const note of ['The tag has to be at the beginning of the sentence.', "I'll redo that properly.", 'Oops, let me rewrite it:', 'Actually, I need to restart.']) assert.equal(noteToSelf(note), true, note)
+  for (const said of ['Let me rewrite the intro and send it to Sam.', "I'll redo the numbers on Monday.", 'We should restart the service at the start of the sentence review.', 'Wait, the launch moved to May.', 'The price tag goes at the start of the list.', 'I have to restart it after the update.']) {
+    assert.equal(noteToSelf(said), false, said)
+  }
 })
 
 test('v4 Turbo is given the expression before the line, and any other bracket is still taken out', async t => {

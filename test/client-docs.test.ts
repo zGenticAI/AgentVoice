@@ -123,7 +123,7 @@ const PAGES = ['README.md', ...fs.readdirSync(path.join(ROOT, 'docs')).filter(f 
 const USER_PAGES = PAGES.filter(page => page !== 'docs/development.md')
 // What an installed command says, as the code words it (src/commands.ts), for the default AgentVoice folder.
 const INSTALLED = commandWords('installed', path.join(os.homedir(), '.agentvoice'), '0.3.0')
-const SCRIPTS: readonly Script[] = ['join', 'check', 'slides', 'check-name', 'speaker-report', 'flux-probe', 'tunnel']
+const SCRIPTS: readonly Script[] = ['join', 'check', 'slides', 'check-name', 'speaker-report', 'flux-probe', 'tunnel', 'teams-bot']
 /** The command lines of a page's ```bash blocks, comments taken off. */
 const commandLines = (text: string) =>
   [...text.matchAll(/^[ \t]*```bash\n([\s\S]*?)^[ \t]*```$/gm)].flatMap(m => m[1].split('\n').map(line => line.replace(/\s+#.*$/, '').trim()).filter(Boolean))

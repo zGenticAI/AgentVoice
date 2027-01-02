@@ -1,5 +1,5 @@
-// The bot page's audio, inside the Recall.ai bot: streams the meeting's audio to the voice service as
-// 16 kHz PCM16, and plays the assistant's voice back into the meeting. Its link to the service mends itself when the
+// The bot page's audio, inside the meeting bot (Recall.ai's, or the Teams bot of its own, public/teams.js): streams the
+// meeting's audio to the voice service as 16 kHz PCM16, and plays the assistant's voice back into the meeting. Its link to the service mends itself when the
 // network drops (createLink).
 const RATE = 16000
 const CHUNK = 1280 // 80 ms, as Deepgram Flux recommends
@@ -26,6 +26,15 @@ export const GIVE_UP_MS = 75_000
 // other close, and any refusal (which a browser only sees as 1006), the page tries again.
 export const FINAL_CODES = new Set([4000, 4003])
 
+/** The Teams bot that holds this page in a frame (public/teams.js), or undefined inside Recall's bot. */
+function teamsBot() {
+  try {
+    return window.parent === window ? undefined : window.parent.agentVoiceBot
+  } catch {
+    return undefined // in a frame of some other site
+  }
+}
+
 export async function startAgent({ onState, onOutput }) {
   const params = new URLSearchParams(location.search)
   const wsUrl = new URL('/audio', location.href)
@@ -38,7 +47,8 @@ export async function startAgent({ onState, onOutput }) {
   await ctx.audioWorklet.addModule('/pcm-worklet.js')
 
   // In the bot, this is the meeting's audio (without the assistant).
-  const stream = await navigator.mediaDevices.getUserMedia({
+  const bot = teamsBot()
+  const stream = bot ? bot.hear() : await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true },
   })
   const source = ctx.createMediaStreamSource(stream)
@@ -49,7 +59,9 @@ export async function startAgent({ onState, onOutput }) {
   const output = ctx.createAnalyser()
   output.fftSize = 256
   output.smoothingTimeConstant = 0.6
-  output.connect(ctx.destination)
+  const out = bot ? ctx.createMediaStreamDestination() : ctx.destination
+  output.connect(out)
+  bot?.speak(out.stream)
   onOutput?.(output)
 
   // From here on a failure is the link's to mend, and the page's to show: startAgent has started.

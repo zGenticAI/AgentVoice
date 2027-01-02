@@ -133,6 +133,8 @@ test('the rules: numbers as said, how it should sound, and jokes only where they
   assert.match((await ask({ humour: false })).system[0].text, /Keep it plain in this meeting/)
   assert.match((await ask({ typed: true })).messages[0].content, /numbers and dates in figures/)
   assert.doesNotMatch((await ask({})).messages[0].content, /in figures/)
+  assert.match((await ask({ recorded: 'recording' })).messages[0].content, /Microsoft Teams itself is making a recording of this meeting/)
+  assert.equal((await ask({ recorded: '' })).messages[0].content, (await ask({})).messages[0].content)
 })
 
 // Hellos and goodbyes.
@@ -289,6 +291,7 @@ async function meeting(t: TestContext, o: Options = {}) {
     recall: { sendChat: async (_bot: string, message: string) => void posts.push(message), leaveCall: async () => {}, deleteMedia: async () => true, howBotEnded: async () => ({ kind: 'ended', sub_code: 'x' }) as const },
     writeMinutes: async () => Promise.reject(new Error('no minutes in these tests')),
     greetDelayMs: 0,
+    letPassMs: 20,
     ...(o.humour === undefined ? {} : { humour: o.humour }),
     clock: () => now,
   })
@@ -316,7 +319,10 @@ test('with Flash, which has no expressions, their names in brackets are words li
 
 test('a hello and a goodbye by name get one back, once in two minutes, and no window opens', async t => {
   const m = await meeting(t)
+  const logged = t.mock.method(console, 'log', () => {})
+  const passed = () => logged.mock.calls.filter(c => /got no answer/.test(String(c.arguments[0]))).length
   await m.says('Hi, Alex.')
+  assert.equal(passed(), 0, 'it got its answer')
   assert.deepEqual(m.said, [HELLO_LINE])
   assert.equal(m.last().did, 'greeted')
   assert.match(m.last().why, /said hello or goodbye back/)
@@ -325,6 +331,7 @@ test('a hello and a goodbye by name get one back, once in two minutes, and no wi
   await m.says('Hello Alex, nice to meet you.')
   assert.deepEqual(m.said, [HELLO_LINE], 'not again so soon')
   assert.equal(m.last().did, 'nothing')
+  assert.equal(passed(), 1)
   await m.says('Hi everyone. Bye, Priya.')
   await m.says('Thanks, Alex.')
   await m.says('I said hi to Alex yesterday.')
