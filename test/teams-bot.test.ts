@@ -34,7 +34,13 @@ const LINK = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40threa
 
 function folder(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-teams-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  // One that can't be deleted stays in the temp folder: thrown, it would have the rest of the clean-up passed over, and
+  // whatever that closes would keep this file from ever ending.
+  t.after(() => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    } catch {}
+  })
   return dir
 }
 async function until(ok: () => boolean, ms = 20_000, what = 'it'): Promise<void> {
@@ -309,6 +315,8 @@ class Session implements ServiceSession {
 }
 
 async function serve(t: TestContext, teams: ServiceDeps<Session>['teams'], more: Partial<ServiceConfig> = {}) {
+  // Before the folder goes: what is run after a test runs in the order it was asked for.
+  t.after(() => service.close())
   const dataDir = folder(t)
   const recalled: BotPlan[] = []
   const sessions: Session[] = []
@@ -330,7 +338,6 @@ async function serve(t: TestContext, teams: ServiceDeps<Session>['teams'], more:
     },
   )
   await service.listen()
-  t.after(() => service.close())
   const join = (body: object) =>
     new Promise<{ status: number; body: any }>((resolve, reject) => {
       const req = http.request(
@@ -430,7 +437,14 @@ async function meeting(t: TestContext, answers: Parameters<typeof azure>[0] = {}
     })
   })
   await new Promise<void>(resolve => ear.listen(0, '127.0.0.1', resolve))
-  t.after(() => (ear.closeAllConnections(), ear.close()))
+  const ids: string[] = []
+  // Before any folder is deleted: each Chrome writes in one.
+  t.after(async () => {
+    await Promise.all(ids.map(id => bots.leaveCall(id)))
+    await service?.service.close()
+    ear.closeAllConnections()
+    ear.close()
+  })
   const cloud = azure(answers)
   const dataDir = folder(t)
   const over: string[] = []
@@ -449,7 +463,7 @@ async function meeting(t: TestContext, answers: Parameters<typeof azure>[0] = {}
     const { status, body } = await service.join({ meetingUrl: `${LINK}?tell=${encodeURIComponent(`http://127.0.0.1:${(ear.address() as AddressInfo).port}/`)}${query}`, ...body_ })
     assert.equal(status, 200, JSON.stringify(body))
     const id = body.bot_id as string
-    t.after(() => bots.leaveCall(id))
+    ids.push(id)
     return id
   }
   const got = async (what: string) => (await until(() => told.some(e => what in e), 30_000, what), told.find(e => what in e)![what])

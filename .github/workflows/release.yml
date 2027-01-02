@@ -95,6 +95,8 @@ jobs:
     name: Test the tarball
     needs: pack
     runs-on: ubuntu-latest
+    # As in ci.yml: one that hangs then ends.
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
