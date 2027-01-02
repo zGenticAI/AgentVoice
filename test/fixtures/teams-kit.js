@@ -6,7 +6,8 @@
 // may have no camera, and someone mutes it after its yes; ?people: Priya speaks and a phone caller comes and goes; ?noshare: it
 // may not share its screen; ?taken: someone else shares, soon after it; ?dropped: its share ends, and who shares instead shows only 2.5 s later, or never (?dropped=never);
 // ?shared: with ?consent, the recording starts once it shares, which Teams then ends; ?early: with ?shared, Teams
-// ends the share, and says why, 3 s before it says that it records; ?stuck: the first stop of a share fails) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
+// ends the share, and says why, 3 s before it says that it records; ?stuck: the first stop of a share fails; ?frozen: Chrome
+// gives no picture of its window the first time) and where it tells the test what it got (?tell=<address>), which can also have it end the call, with the code it gives.
 class Events {
   heard = new Map()
   on(name, run) {
@@ -88,6 +89,13 @@ class Call extends Events {
     super()
     this.ask = new URL(link).searchParams
     this.sound = sound
+    if (this.ask.has('frozen')) {
+      const real = navigator.mediaDevices.getDisplayMedia
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        navigator.mediaDevices.getDisplayMedia = real
+        return document.createElement('canvas').captureStream(0)
+      }
+    }
     void this.run(who)
   }
   mute() {

@@ -46,7 +46,10 @@ export interface ChromeOptions {
   more?: readonly string[]
 }
 
-const START_MS = 30_000
+// The first Chrome after a computer starts can take long, more so on a busy one.
+const START_MS = 60_000
+// What it is asked as it starts can go unanswered for good: it is asked again after this.
+const AGAIN_MS = 5_000
 const CALL_MS = 30_000
 const CLOSE_MS = 3_000
 
@@ -145,7 +148,7 @@ export class Chrome {
     if (reply.id !== undefined) {
       this.waiting.get(reply.id)?.(reply)
       this.waiting.delete(reply.id)
-    } else if (reply.method === 'Runtime.bindingCalled' && reply.params?.name === this.hears.name) {
+    } else if (reply.method === 'Runtime.bindingCalled' && reply.params?.name === this.hears.name && reply.sessionId === this.session) {
       let event: unknown
       try {
         event = JSON.parse(reply.params.payload ?? '')
@@ -163,7 +166,7 @@ export class Chrome {
     if (this.over) return Promise.reject(new Error('Chrome has closed'))
     const id = ++this.last
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => (this.waiting.delete(id), reject(new Error('Chrome did not answer in time'))), ms)
+      const timer = setTimeout(() => (this.waiting.delete(id), reject(new Error(`Chrome did not answer in time (${method})`))), ms)
       this.waiting.set(id, reply => {
         clearTimeout(timer)
         if (reply.error) reject(new Error(reply.error.message ?? 'Chrome refused'))
@@ -176,23 +179,37 @@ export class Chrome {
   private async attach(object: string): Promise<void> {
     const until = Date.now() + START_MS
     for (;;) {
-      const page = (await this.send('Target.getTargets')).targetInfos?.find(t => t.type === 'page')
-      if (page) {
-        this.session = (await this.send('Target.attachToTarget', { targetId: page.targetId, flatten: true })).sessionId ?? ''
-        break
+      let why = ''
+      try {
+        why = await this.reach(object)
+        if (!why) return
+      } catch (err) {
+        // The page can still be loading, which ends whatever was asked of the one before it.
+        why = (err as Error).message
       }
-      if (Date.now() > until) throw new Error('Chrome opened no window')
-      await sleep(100)
-    }
-    await this.send('Runtime.enable')
-    await this.send('Runtime.addBinding', { name: this.hears.name })
-    for (;;) {
-      // The page can still be loading, which ends whatever was asked of the one before it.
-      if ((await this.ask(`typeof ${object}`).catch(() => '')) === 'object') return
       if (this.over) throw new Error('Chrome has closed')
-      if (Date.now() > until) throw new Error('Chrome did not open its page')
+      if (Date.now() > until) throw new Error(why)
       await sleep(100)
     }
+  }
+
+  /** One try at reaching its page: '' once the page has made `object`, or what is missing. */
+  private async reach(object: string): Promise<string> {
+    if (!this.session) {
+      const page = (await this.send('Target.getTargets', {}, AGAIN_MS)).targetInfos?.find(t => t.type === 'page')
+      if (!page) return 'Chrome opened no window'
+      const session = (await this.send('Target.attachToTarget', { targetId: page.targetId, flatten: true }, AGAIN_MS)).sessionId ?? ''
+      this.session = session
+      try {
+        await this.send('Runtime.enable', {}, AGAIN_MS)
+        await this.send('Runtime.addBinding', { name: this.hears.name }, AGAIN_MS)
+      } catch (err) {
+        // Reached anew next time: what this one says from now on is let pass.
+        this.session = ''
+        throw err
+      }
+    }
+    return (await this.ask(`typeof ${object}`, AGAIN_MS)) === 'object' ? '' : 'Chrome did not open its page'
   }
 
   /** Runs this in the page, as if someone had clicked there, and resolves with what it comes to. */

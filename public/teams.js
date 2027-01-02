@@ -9,6 +9,8 @@ const WIDTH = 1280
 const HEIGHT = 720
 // The pictures a second the camera sends: the bot page's wave is drawn at 15.
 const FPS = 15
+// The longest it waits for the first picture of its window.
+const FIRST_MS = 4000
 // A slide stands still: a few pictures a second are enough for whoever joins later.
 const SLIDES_FPS = 5
 // From this loudness on (0 to 1, about -50 dB), what the meeting sends counts as someone saying something.
@@ -435,13 +437,19 @@ globalThis.agentVoiceBot = {
     const [picture, g] = newPicture()
     const video = document.createElement('video')
     video.muted = true
-    video.srcObject = await navigator.mediaDevices.getDisplayMedia({
+    const filming = navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: FPS, width: { max: WIDTH }, height: { max: HEIGHT } },
       audio: false,
       preferCurrentTab: true,
       selfBrowserSurface: 'include',
     })
-    await video.play()
+    const shown = filming.then(stream => ((video.srcObject = stream), video.play())).then(() => true)
+    // Now and then Chrome never gives the first picture of a window that stands still. The service then asks again.
+    if (!(await Promise.race([shown, wait(FIRST_MS)]))) {
+      shown.catch(() => {})
+      filming.then(stream => stream.getTracks().forEach(track => track.stop())).catch(() => {})
+      throw new Error('Chrome gave no picture of its window')
+    }
     // Drawn again and again, by a clock that doesn't slow down when the window is covered: a window that doesn't change
     // gives no new pictures, and someone who joins later would see none.
     const paint = () => {

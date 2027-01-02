@@ -2,6 +2,13 @@
 
 The notable changes in each version. The project follows [Semantic Versioning](https://semver.org/): until 1.0, a minor version may change settings or behaviour, and says so here.
 
+## Unreleased
+
+### Fixed
+
+- The Teams bot's camera could stay off for a whole meeting: now and then Chrome gives no first picture of a page that stands still. The bot now films its page again.
+- On a busy computer, the Teams bot could fail to start with "Chrome did not answer in time". It now asks Chrome again, and gives it a minute to start. Should it still fail, the message says at which step.
+
 ## 0.9.0
 
 Alex can join Microsoft Teams meetings with a bot of its own, which runs on your computer, in place of Recall.ai's. And it no longer needs a domain or a tunnel you set up yourself: the service can open one. Both are off until you turn them on, and Recall.ai stays the default. The Teams bot has been in two real meetings, and what those showed is fixed here; the fixes, and everything else in this release, have been tested with stand-ins for the services. Try a meeting you host first.

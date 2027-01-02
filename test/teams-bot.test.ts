@@ -25,7 +25,7 @@ import type { RecallChatMessage } from '../src/speakers/events.ts'
 import type { SpeakerNames } from '../src/speakers/names.ts'
 import { SCRIPT, writeDeck } from './fixtures/slides/deck-on-disk.ts'
 import { type Attendance, EMPTY_MS, LOBBY_MS, NOBODY_MS, SETTLED_MS, SILENT_MS, TeamsBots, callEnding, isOwnBot, joinsLink, whyLeave } from '../src/teams/bot.ts'
-import { findChrome, hasScreen } from '../src/teams/chrome.ts'
+import { Chrome, findChrome, hasScreen } from '../src/teams/chrome.ts'
 import { hasKit, kitFile, profilesDir, removeKit, teamsDir } from '../src/teams/kit.ts'
 
 const KEY = Buffer.from('a key for the tests only').toString('base64')
@@ -420,6 +420,39 @@ test("the bot's window is served to this computer only, by its own name, and nev
   assert.equal((await serve(t, undefined)).service.teamsWindowUrl, '')
 })
 
+// A Chrome that answers each thing it is asked as it starts only the second time, and then tells of an event by each of its two sessions.
+const HALTING = `#!${process.execPath}
+const fs = require('node:fs')
+const asked = new Map()
+let sessions = 0
+let rest = ''
+const say = it => fs.writeSync(4, JSON.stringify(it) + '\\0')
+fs.createReadStream(null, { fd: 3 }).on('end', () => process.exit()).on('data', data => {
+  const parts = (rest + data).split('\\0')
+  rest = parts.pop()
+  for (const { id, method, params, sessionId } of parts.map(p => JSON.parse(p))) {
+    asked.set(method, (asked.get(method) ?? 0) + 1)
+    if (asked.get(method) === 1 && ['Target.getTargets', 'Runtime.addBinding'].includes(method)) continue
+    if (method === 'Target.getTargets') say({ id, result: { targetInfos: [{ targetId: 't', type: 'page' }] } })
+    else if (method === 'Target.attachToTarget') say({ id, result: { sessionId: 's' + ++sessions } })
+    else if (method === 'Runtime.evaluate') {
+      for (const s of ['s1', 's2']) say({ method: 'Runtime.bindingCalled', sessionId: s, params: { name: 'hears', payload: JSON.stringify({ from: s }) } })
+      say({ id, sessionId, result: { result: { value: 'object' } } })
+    } else say({ id, sessionId, result: {} })
+  }
+})
+`
+
+test('a Chrome that leaves what it is asked as it starts unanswered is asked again, and heard once', { timeout: 60_000 }, async t => {
+  const dir = folder(t)
+  const program = path.join(dir, 'chrome')
+  fs.writeFileSync(program, HALTING, { mode: 0o700 })
+  const heard: Record<string, unknown>[] = []
+  const chrome = await Chrome.open({ program, url: 'http://localhost/', profiles: path.join(dir, 'profiles'), hears: { name: 'hears', run: event => heard.push(event) } }, 'it')
+  t.after(() => chrome.close())
+  assert.deepEqual(heard, [{ from: 's2' }])
+})
+
 // --- With a real Chrome ---------------------------------------------------------------------------------
 
 const CHROME = findChrome(process.env.CHROME_PATH || (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : ''))
@@ -727,12 +760,20 @@ test('muted by someone long before the recording, it agrees and stays muted', wi
   assert.equal(m.told.filter(e => 'consent' in e).length, 1)
 })
 
+test('a window that Chrome gives no picture of is filmed again', withChrome, async t => {
+  const m = await meeting(t)
+  const id = await m.joined('&frozen')
+  const camera = await m.got('camera')
+  for (const [i, v] of [200, 30, 100].entries()) assert.ok(Math.abs(camera.colour[i] - v) < 25, `the meeting sees the bot page (${camera.colour})`)
+  await m.bots.leaveCall(id)
+})
+
 test('a camera that Teams stops slowly for the recording comes back after its yes', withChrome, async t => {
   const m = await meeting(t)
   await m.joined('&consent&later')
   await until(() => m.sessions.length === 1, 20_000, 'the page')
   m.sessions[0].ws.send(voice(1000, 2))
-  await until(() => m.told.filter(e => 'camera' in e).length === 2, 20_000, 'the camera again')
+  await until(() => m.told.filter(e => 'camera' in e).length === 2, 30_000, 'the camera again')
   await until(() => m.told.findLast(e => 'muted' in e)?.muted === false, 10_000, 'its voice')
 })
 

@@ -101,6 +101,9 @@ export function whyLeave(a: Attendance, now: number): string {
 // --- The bots ------------------------------------------------------------------------------------------
 
 const LOOK_MS = 5_000
+// How long its page has to film itself, and how often it may try.
+const FILM_MS = 10_000
+const FILM_TRIES = 5
 const LEAVE_MS = 5_000
 // How long howBotEnded and botLeftCall wait for the kit to say: the page's link can close a moment before its word comes.
 const ENDING_MS = 10_000
@@ -308,9 +311,22 @@ export class TeamsBots {
     }
   }
 
+  /** Its camera. Chrome doesn't always give a picture at once, and each try has to be asked for from here (as if clicked). */
+  private async film(bot: Bot): Promise<void> {
+    for (let tries = 1; !bot.leaving && !bot.ending; tries++) {
+      try {
+        return void (await bot.chrome?.ask('agentVoiceBot.film()', FILM_MS))
+      } catch (err) {
+        if (bot.leaving || bot.ending) return
+        if (tries === FILM_TRIES) return console.warn(`[teams] bot ${bot.id} has no camera picture: ${(err as Error).message}`)
+        await sleep(500)
+      }
+    }
+  }
+
   /** Once it has been let in: its camera, and the notice in the chat. The bot page is on its way already. */
   private async settleIn(bot: Bot, plan: BotPlan): Promise<void> {
-    void bot.chrome?.ask('agentVoiceBot.film()').catch(err => bot.leaving || bot.ending || console.warn(`[teams] bot ${bot.id} has no camera picture: ${(err as Error).message}`))
+    void this.film(bot)
     const notice = joinChatMessage(undefined, undefined, { slides: Boolean(plan.slides), names: plan.names, chat: plan.chat, hand: plan.hand, actionItems: plan.actionItems, views: plan.views })
     for (const until = Date.now() + CHAT_ID_MS; !bot.chat && !bot.ending && Date.now() < until; ) await sleep(200)
     // One that got no answer may be there all the same: the chat is looked at before it is posted again.
